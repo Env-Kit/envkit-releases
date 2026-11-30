@@ -6,13 +6,13 @@
 
 **Your local stack, one place.**
 
-A free local development environment for Windows and macOS: nginx or Apache, any PHP
-version, MySQL, PostgreSQL, Redis and trusted `.test` HTTPS, from one desktop app.
-A Laragon, XAMPP and Herd alternative.
+A free local development environment for Windows, macOS and Linux: nginx or Apache, any
+PHP version, MySQL, PostgreSQL, Redis and trusted `.test` HTTPS, from one desktop app.
+A Laragon, XAMPP and Herd alternative. EnvKit 1.0 is out.
 
 [![Release](https://img.shields.io/github/v/release/Env-Kit/envkit-releases?color=2dd4aa&label=release)](https://github.com/Env-Kit/envkit-releases/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Env-Kit/envkit-releases/total?color=0d9488)](https://github.com/Env-Kit/envkit-releases/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0d9488)](#install)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0d9488)](#install)
 [![Price](https://img.shields.io/badge/price-free-2563eb)](#install)
 [![Docs](https://img.shields.io/badge/docs-envkit.net-2dd4aa)](https://envkit.net/docs)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/2ArBwMX8pV)
@@ -20,6 +20,8 @@ A Laragon, XAMPP and Herd alternative.
 
 **[Download for Windows](https://stats.envkit.net/d/win?c=gh-readme)** ·
 **[Download for macOS](https://stats.envkit.net/d/mac?c=gh-readme)** ·
+**[Download for Linux](https://stats.envkit.net/d/linux?c=gh-readme)** ·
+[All platforms](https://envkit.net/download) ·
 [Website](https://envkit.net) ·
 [Docs](https://envkit.net/docs) ·
 [Changelog](https://envkit.net/changelog)
@@ -38,8 +40,12 @@ first-run wizard ends with a working site open in your browser over HTTPS.
 
 Free, with no limit on sites and no upgrade popups. Moving from another tool? See how it
 compares to [Laragon](https://envkit.net/laragon-alternative),
-[Herd](https://envkit.net/herd-alternative) and
-[XAMPP](https://envkit.net/xampp-alternative).
+[Herd](https://envkit.net/herd-alternative),
+[XAMPP](https://envkit.net/xampp-alternative),
+[WampServer](https://envkit.net/wampserver-alternative),
+[MAMP](https://envkit.net/mamp-alternative) and
+[DDEV](https://envkit.net/ddev-alternative), or read the
+[guide to local development on Windows in 2026](https://envkit.net/guides/best-local-development-environment-windows-2026).
 
 ## Features
 
@@ -67,8 +73,8 @@ compares to [Laragon](https://envkit.net/laragon-alternative),
   Settings.
 - 📦 **Node.js with nvm.** Per-project versions from `.nvmrc`, plus npm, pnpm, Yarn and Bun.
   Python, Go and Deno are one click away.
-- 🧷 **Custom versions.** Install any version of MySQL/MariaDB, nginx, Node.js, MongoDB,
-  Redis, PostgreSQL or Python by typing its number.
+- 🧷 **Custom versions.** Need a version that isn't in the list? Type its number under
+  the service's Settings → Custom version.
 - 📄 **`envkit.json`.** Commit a project's required PHP extensions and `php.ini` values, with
   a per-developer `envkit.local.json` on top.
 
@@ -104,15 +110,17 @@ compares to [Laragon](https://envkit.net/laragon-alternative),
   cron, in light or dark.
 - 🌏 **Six languages.** English, العربية, Deutsch, فارسی, Español and Bahasa Indonesia,
   with right-to-left layout where needed.
-- 🔁 **Import from Laragon.** Projects **and** databases, in a guided detect-and-import flow.
-- ⬆️ **Silent auto-update** on both platforms, with small differential downloads.
+- 🔁 **Import from Laragon, XAMPP, WampServer and Laravel Herd.** Laragon projects come with
+  their databases, in a guided detect-and-import flow.
+- ⬆️ **Auto-update** on Windows, macOS and the Linux AppImage. Every update is
+  signature-checked before it installs.
 
 ## AI integration (MCP)
 
 EnvKit ships a built-in [Model Context Protocol](https://modelcontextprotocol.io/) server,
 so an AI assistant can run your local stack for you. Turn it on in **Settings → AI** and
 click **Set up AI clients**: EnvKit registers itself with Claude Code and Claude Desktop,
-Cursor, Windsurf, VS Code, Zed, OpenCode, Gemini CLI and PhpStorm (via Junie).
+Codex, Cursor, Windsurf, VS Code, Zed, OpenCode, Gemini CLI and PhpStorm (via Junie).
 
 Then just ask:
 
@@ -135,7 +143,7 @@ runs while EnvKit is open.
 
 |                                   | **EnvKit** | Laravel Herd | Laragon | XAMPP |
 |-----------------------------------|:----------:|:------------:|:-------:|:-----:|
-| Windows **and** macOS             | ✅ | ✅ | ❌ | ✅ |
+| Windows, macOS **and** Linux      | ✅ | ❌ | ❌ | ✅ |
 | Free, no license or paid tier     | ✅ | ❌ | ❌ | ✅ |
 | nginx **and** Apache              | ✅ | ❌ | ✅ | ❌ |
 | Per-site PHP version              | ✅ | ✅ | 🟡 | ❌ |
@@ -160,8 +168,9 @@ snapshot from late 2026; tell us if something is out of date.</sub>
 Windows 10 or 11.
 
 > [!NOTE]
-> EnvKit is self-signed for now, so SmartScreen may warn on the first run. Click
-> **More info → Run anyway**.
+> The installer and the programs it installs are signed with a Certum code-signing
+> certificate. A newly signed app can still lack SmartScreen reputation, so Windows may
+> warn on the first run. Click **More info → Run anyway**.
 
 <details>
 <summary>Install from PowerShell instead</summary>
@@ -200,11 +209,40 @@ brew install --cask env-kit/tap/envkit
 **EnvKit** to Applications. The app is signed and notarized by Apple, so it opens like any
 other Mac app.
 
-Windows and macOS builds are released separately, so the very latest release is sometimes
-Windows-only. The installer script and the in-app updater pick the newest Mac build
-automatically.
+</details>
+
+### Linux (x86_64)
+
+[Download the AppImage](https://stats.envkit.net/d/linux?c=gh-readme), make it executable
+and run it:
+
+```bash
+chmod +x EnvKit-*-x86_64.AppImage
+./EnvKit-*-x86_64.AppImage
+```
+
+The AppImage updates itself from inside the app.
+
+<details>
+<summary>Install the .deb or .rpm instead</summary>
+
+Every [release](https://github.com/Env-Kit/envkit-releases/releases/latest) also has a
+`.deb` and an `.rpm`:
+
+```bash
+sudo apt install ./envkit_<version>_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./envkit-<version>-1.x86_64.rpm     # Fedora, RHEL
+```
+
+A `.deb` or `.rpm` install tells you when an update is out but doesn't install it: update
+it with your package manager or a new download. The Linux packages are not GPG-signed;
+compare a file's SHA-256 with the digest GitHub shows next to it on the release page.
 
 </details>
+
+Every release here carries all three platforms, and
+[`/releases/latest`](https://github.com/Env-Kit/envkit-releases/releases/latest) is always
+the current version.
 
 ## Quick start
 
@@ -221,10 +259,12 @@ Upgrading? Your sites, databases, certificates and settings carry over automatic
 
 ## What's new
 
-Latest release ([full notes](https://github.com/Env-Kit/envkit-releases/releases/latest)):
-a Light, Dark or System theme, `php` and `composer` on PATH in the fish shell too, and a
-round of macOS fixes (apps outside /Applications are found, files open in your default
-app). Every release: [envkit.net/changelog](https://envkit.net/changelog).
+**EnvKit 1.0** ([full notes](https://github.com/Env-Kit/envkit-releases/releases/latest)) is
+the first stable release of the new EnvKit, rebuilt from scratch, and it's free. It runs on
+Windows, macOS and now Linux. On Windows, EnvKit's own programs are signed with a Certum
+certificate (so Smart App Control no longer blocks them after an update), and the installer
+no longer adds Microsoft Defender exclusions. Every release:
+[envkit.net/changelog](https://envkit.net/changelog).
 
 ## Screenshots
 
@@ -260,24 +300,32 @@ in its data folder.
 <details>
 <summary>The full list (Windows)</summary>
 
-- **Windows Defender exclusions** for EnvKit's own install, `services` and `tools` folders
-  and the bundled service executables, so scanning doesn't lock or quarantine them. The
-  installer's exclusion is removed on uninstall.
-- **Trusted certificates.** EnvKit's code-signing certificate (so auto-updates verify;
-  removed on uninstall) and the local CA that signs your `.test` certificates.
+- **No Microsoft Defender exclusions.** Since 1.0 the installer adds none, and the app adds
+  none when it runs or downloads a tool. On every install and update the installer removes
+  the exclusions older versions added for the install folder and 20 process names
+  (`php.exe`, `node.exe`, `mysqld.exe` and others). The classic app's exclusions for the
+  `services` and `tools` data folders are not removed yet.
+- **Trusted certificates.** The local CA that signs your `.test` certificates, and the
+  self-signed code-signing certificate the classic EnvKit builds used (removed on uninstall
+  if this installer added it).
 - **hosts file.** One `127.0.0.1 <site>.test` line per site, removed with the site.
 - **PATH.** The bundled tools are added to your user PATH (or machine PATH if you choose)
   and kept in sync. Settings → Environment shows the exact folders and lets you opt out.
-- **No Windows services, firewall rules or drivers.** Services run as child processes of
-  the app and stop when it quits. Portable stacks that hold the same ports (Laragon, XAMPP,
-  WAMP) are stopped only while EnvKit installs something.
+- **No Windows services, firewall rules or drivers.** Services run under EnvKit's own
+  background process and stop when you quit the app. Portable stacks that hold the same
+  ports (Laragon, XAMPP, WAMP) are stopped only while EnvKit installs something.
 
 </details>
+
+Everything EnvKit changes on Windows, macOS and Linux, what it connects to and what
+telemetry sends: [envkit.net/security](https://envkit.net/security).
 
 ## Documentation
 
 📖 **[envkit.net/docs](https://envkit.net/docs)**: install, sites, services, databases,
-PHP versions, MCP, `envkit.json`, custom versions and translating the app.
+PHP versions, MCP, `envkit.json`, custom versions and translating the app. Putting a site
+on a server: [envkit.net/deploy](https://envkit.net/deploy). Guides and news:
+[envkit.net/blog](https://envkit.net/blog).
 
 ## Getting help
 
@@ -291,10 +339,9 @@ PHP versions, MCP, `envkit.json`, custom versions and translating the app.
 ## Support EnvKit
 
 EnvKit is free. If it saves you time, you can support it on
-[Ko-fi](https://ko-fi.com/envkit). The current goal is a real Windows code-signing
-certificate, so installing no longer shows "Windows protected your PC". (The Mac app is
-already notarized and opens without a warning.) Receipts go up on
-[Discord](https://discord.gg/2ArBwMX8pV) once they're bought.
+[Ko-fi](https://ko-fi.com/envkit). The first goal, a real Windows code-signing
+certificate, is done: since 1.0 EnvKit is signed with a Certum certificate. Receipts go up
+on [Discord](https://discord.gg/2ArBwMX8pV).
 
 Free ways to help that matter just as much: star this repo, like EnvKit and write a short
 review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) (that's where
