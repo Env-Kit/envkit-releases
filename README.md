@@ -30,7 +30,7 @@ A Laragon, XAMPP and Herd alternative. EnvKit 1.0 is out.
 <a href="https://stats.envkit.net/d/win?c=gh-readme-id">unduh untuk Windows</a> ·
 <a href="https://envkit.net/id/alternatif-laragon">baca selengkapnya</a></sub>
 
-<img src="art/dashboard.png" alt="The EnvKit dashboard: nine local sites served by nginx, PHP and Node.js, with every service running" width="880" />
+<img src="art/dashboard.png" alt="The EnvKit dashboard on macOS: four local sites served by nginx, PHP and Node.js, and the services that run them" width="880" />
 
 </div>
 
@@ -300,7 +300,7 @@ no longer adds Microsoft Defender exclusions. Every release:
 
 <table>
   <tr>
-    <td><img src="art/sites.png" alt="Sites: Laravel, WordPress, Next.js, Vite and Node projects, each at its own .test address" /><p align="center">Sites</p></td>
+    <td><img src="art/sites.png" alt="Sites: Laravel, WordPress and Next.js projects, each at its own .test address" /><p align="center">Sites</p></td>
     <td><img src="art/site-detail.png" alt="A Laravel site's page: PHP and Node version, workers, scheduler, logs and backups" /><p align="center">Site detail</p></td>
   </tr>
   <tr>
