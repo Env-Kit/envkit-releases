@@ -30,7 +30,7 @@ A Laragon, XAMPP and Herd alternative. EnvKit 1.0 is out.
 <a href="https://stats.envkit.net/d/win?c=gh-readme-id">unduh untuk Windows</a> ·
 <a href="https://envkit.net/id/alternatif-laragon">baca selengkapnya</a></sub>
 
-<a href="art/envkit-demo.mp4"><img src="art/envkit-demo.webp" alt="EnvKit in action: first-run site, sites, services, databases, the AI (MCP) assistant, cron, logs and tools" width="880" /></a>
+<img src="art/dashboard.png" alt="The EnvKit dashboard: nine local sites served by nginx, PHP and Node.js, with every service running" width="880" />
 
 </div>
 
@@ -89,6 +89,36 @@ compares to [Laragon](https://envkit.net/laragon-alternative),
 - 🛟 **Backups that respect your data.** Back up and restore a site's database from its
   page. A MySQL data folder that still has your databases in it is never re-initialized.
 
+### Servers (SSH)
+
+- 🖥️ **SSH terminal built in.** Save your servers with groups and a Staging or Production
+  tag, import them from `~/.ssh/config`, and open each one in a tab.
+- 📂 **A file panel that follows you.** The panel next to the terminal shows the folder
+  you `cd` into, so you can open, upload and download files without a second app.
+- 📋 **Paste a screenshot.** Ctrl+V (Cmd+V) in a server terminal uploads the image and types
+  its path, so an AI agent running on the server can read it.
+- 🔒 **AI access per server.** AI tools reach a server over MCP only when you allow it for
+  that server.
+
+New in 1.0.12:
+
+- **Split panes and tear-off tabs.** Split a tab right or down, drag panes around, pull a
+  tab out into its own window, and type into several panes at once.
+- **Server status bar.** CPU, memory, network, uptime and disk of the server under each pane.
+- **Snippets and jump hosts.** Saved commands one click away, and servers reached through
+  another server (`ssh -J`).
+
+### New in 1.0.12: Files and Secrets
+
+- 🗂️ **Files.** A file manager for your servers over SFTP, FTP/FTPS and S3-compatible
+  storage, with your connections on the left, drag-and-drop upload and a transfer queue you
+  can pause, resume and retry.
+- 🔑 **Secrets.** API keys, tokens and database passwords per project and environment
+  (Local, Staging, Production), encrypted on your computer with the key in the system
+  credential store. Import and export `.env` files; AI tools and the CLI can't read them.
+- ☕ **Java and Tomcat** as one-click services, and **Duplicate a site**: a separate copy with
+  its own folder, database and address.
+
 ### Debugging and everyday tools
 
 - 🩺 **Diagnose and self-heal.** Finds port conflicts, stale PIDs and broken configs and
@@ -106,8 +136,8 @@ compares to [Laragon](https://envkit.net/laragon-alternative),
 
 ### App
 
-- 🖥️ **One tray app for everything.** Dashboard, sites, services, databases, logs, mail and
-  cron, in light or dark.
+- 🖥️ **One tray app for everything.** Dashboard, sites, services, databases, servers, logs,
+  mail and cron, in light or dark.
 - 🌏 **Six languages.** English, العربية, Deutsch, فارسی, Español and Bahasa Indonesia,
   with right-to-left layout where needed.
 - 🔁 **Import from Laragon, XAMPP, WampServer and Laravel Herd.** Laragon projects come with
@@ -270,24 +300,20 @@ no longer adds Microsoft Defender exclusions. Every release:
 
 <table>
   <tr>
-    <td><img src="art/onboarding-first-site.png" alt="First run: your first site" /><p align="center">First run: your first site</p></td>
-    <td><img src="art/dashboard.png" alt="Dashboard" /><p align="center">Dashboard</p></td>
+    <td><img src="art/sites.png" alt="Sites: Laravel, WordPress, Next.js, Vite and Node projects, each at its own .test address" /><p align="center">Sites</p></td>
+    <td><img src="art/site-detail.png" alt="A Laravel site's page: PHP and Node version, workers, scheduler, logs and backups" /><p align="center">Site detail</p></td>
   </tr>
   <tr>
-    <td><img src="art/sites.png" alt="Sites" /><p align="center">Sites</p></td>
-    <td><img src="art/site-detail.png" alt="Site detail" /><p align="center">Site detail</p></td>
+    <td><img src="art/services.png" alt="Services: web servers, PHP, databases, caches and runtimes" /><p align="center">Services</p></td>
+    <td><img src="art/cron.png" alt="Cron: scheduled tasks per site, in the light theme" /><p align="center">Cron (light theme)</p></td>
   </tr>
   <tr>
-    <td><img src="art/services.png" alt="Services" /><p align="center">Services</p></td>
-    <td><img src="art/databases.png" alt="Databases" /><p align="center">Databases</p></td>
+    <td><img src="art/servers.png" alt="Servers: an SSH session split into two panes, with the file panel and the server status bar" /><p align="center">Servers: SSH with split panes<br><sub>split panes and the status bar: new in 1.0.12</sub></p></td>
+    <td><img src="art/files.png" alt="Files: a server's files over SFTP, with saved connections on the left" /><p align="center">Files over SFTP<br><sub>new in 1.0.12</sub></p></td>
   </tr>
   <tr>
-    <td><img src="art/logs.png" alt="Logs" /><p align="center">Logs</p></td>
-    <td><img src="art/cron.png" alt="Cron" /><p align="center">Cron</p></td>
-  </tr>
-  <tr>
-    <td><img src="art/ai.png" alt="AI (MCP)" /><p align="center">AI (MCP)</p></td>
-    <td><img src="art/tools.png" alt="Tools" /><p align="center">Tools</p></td>
+    <td><img src="art/secrets.png" alt="Secrets: API keys and passwords per project and environment" /><p align="center">Secrets<br><sub>new in 1.0.12</sub></p></td>
+    <td><img src="art/dashboard-light.png" alt="The dashboard in the light theme" /><p align="center">Dashboard (light theme)</p></td>
   </tr>
 </table>
 
@@ -338,10 +364,17 @@ on a server: [envkit.net/deploy](https://envkit.net/deploy). Guides and news:
 
 ## Support EnvKit
 
-EnvKit is free. If it saves you time, you can support it on
-[Ko-fi](https://ko-fi.com/envkit). The first goal, a real Windows code-signing
-certificate, is done: since 1.0 EnvKit is signed with a Certum certificate. Receipts go up
-on [Discord](https://discord.gg/2ArBwMX8pV).
+EnvKit is free, with no paid tier, and it's built by a small team. We put a lot of our own
+time into it, and every month we also pay for the AI tools we build and test it with, the
+code-signing certificates and the server behind site sharing.
+
+If EnvKit saves you time, you can support it on **[Ko-fi](https://ko-fi.com/envkit)**. As a
+thank-you, supporters unlock extra themes and app icons in the app, and get the Supporter
+role on our [Discord](https://discord.gg/2ArBwMX8pV). The first goal, a real Windows
+code-signing certificate, is done: since 1.0 EnvKit is signed with a Certum certificate.
+Receipts go up on Discord.
+
+<a href="https://ko-fi.com/envkit"><img src="https://img.shields.io/badge/Support%20EnvKit-Ko--fi-ff5e5b?logo=kofi&logoColor=white" alt="Support EnvKit on Ko-fi" /></a>
 
 Free ways to help that matter just as much: star this repo, like EnvKit and write a short
 review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) (that's where
