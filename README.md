@@ -100,7 +100,7 @@ compares to [Laragon](https://envkit.net/laragon-alternative),
 - 🔒 **AI access per server.** AI tools reach a server over MCP only when you allow it for
   that server.
 
-Coming in the next update:
+New in 1.0.12:
 
 - **Split panes and tear-off tabs.** Split a tab right or down, drag panes around, pull a
   tab out into its own window, and type into several panes at once.
@@ -108,11 +108,11 @@ Coming in the next update:
 - **Snippets and jump hosts.** Saved commands one click away, and servers reached through
   another server (`ssh -J`).
 
-### Coming in the next update: Files and Secrets
+### New in 1.0.12: Files and Secrets
 
-- 🗂️ **Files.** A two-pane file manager for your servers over SFTP, FTP/FTPS and
-  S3-compatible storage, with a connections sidebar, drag-and-drop upload and a transfer
-  queue.
+- 🗂️ **Files.** A file manager for your servers over SFTP, FTP/FTPS and S3-compatible
+  storage, with your connections on the left, drag-and-drop upload and a transfer queue you
+  can pause, resume and retry.
 - 🔑 **Secrets.** API keys, tokens and database passwords per project and environment
   (Local, Staging, Production), encrypted on your computer with the key in the system
   credential store. Import and export `.env` files; AI tools and the CLI can't read them.
@@ -308,11 +308,11 @@ no longer adds Microsoft Defender exclusions. Every release:
     <td><img src="art/cron.png" alt="Cron: scheduled tasks per site, in the light theme" /><p align="center">Cron (light theme)</p></td>
   </tr>
   <tr>
-    <td><img src="art/servers.png" alt="Servers: an SSH session split into two panes, with the file panel and the server status bar" /><p align="center">Servers: SSH with split panes<br><sub>split panes and the status bar: next update</sub></p></td>
-    <td><img src="art/files.png" alt="Files: a server's files over SFTP, with saved connections on the left" /><p align="center">Files over SFTP<br><sub>coming in the next update</sub></p></td>
+    <td><img src="art/servers.png" alt="Servers: an SSH session split into two panes, with the file panel and the server status bar" /><p align="center">Servers: SSH with split panes<br><sub>split panes and the status bar: new in 1.0.12</sub></p></td>
+    <td><img src="art/files.png" alt="Files: a server's files over SFTP, with saved connections on the left" /><p align="center">Files over SFTP<br><sub>new in 1.0.12</sub></p></td>
   </tr>
   <tr>
-    <td><img src="art/secrets.png" alt="Secrets: API keys and passwords per project and environment" /><p align="center">Secrets<br><sub>coming in the next update</sub></p></td>
+    <td><img src="art/secrets.png" alt="Secrets: API keys and passwords per project and environment" /><p align="center">Secrets<br><sub>new in 1.0.12</sub></p></td>
     <td><img src="art/dashboard-light.png" alt="The dashboard in the light theme" /><p align="center">Dashboard (light theme)</p></td>
   </tr>
 </table>
