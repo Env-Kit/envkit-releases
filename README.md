@@ -1,194 +1,129 @@
 <div align="center">
 
-<img src="brand/envkit-light.svg" alt="EnvKit logo" width="88" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/envkit-light.svg">
+  <img src="brand/envkit-dark.svg" alt="EnvKit logo" width="88">
+</picture>
 
 # EnvKit
 
-**Your local stack, one place.**
+### Your whole local web stack, in one app
 
-A free local development environment for Windows, macOS and Linux: nginx or Apache, any
-PHP version, MySQL, PostgreSQL, Redis and trusted `.test` HTTPS, from one desktop app.
-A Laragon, XAMPP and Herd alternative. EnvKit 1.0 is out.
+PHP, Node.js, databases and trusted `.test` HTTPS on Windows, macOS and Linux.<br>
+Native programs, no Docker, no config files to write. Free.
 
 [![Release](https://img.shields.io/github/v/release/Env-Kit/envkit-releases?color=2dd4aa&label=release)](https://github.com/Env-Kit/envkit-releases/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Env-Kit/envkit-releases/total?color=0d9488)](https://github.com/Env-Kit/envkit-releases/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0d9488)](#install)
-[![Price](https://img.shields.io/badge/price-free-2563eb)](#install)
-[![Docs](https://img.shields.io/badge/docs-envkit.net-2dd4aa)](https://envkit.net/docs)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/2ArBwMX8pV)
-[![Ko-fi](https://img.shields.io/badge/support-Ko--fi-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/envkit)
+[![Sponsor](https://img.shields.io/badge/sponsor-EnvKit-0d9488?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Env-Kit)
 
 **[Download for Windows](https://stats.envkit.net/d/win?c=gh-readme)** ·
-**[Download for macOS](https://stats.envkit.net/d/mac?c=gh-readme)** ·
-**[Download for Linux](https://stats.envkit.net/d/linux?c=gh-readme)** ·
-[All platforms](https://envkit.net/download) ·
-[Website](https://envkit.net) ·
-[Docs](https://envkit.net/docs) ·
-[Changelog](https://envkit.net/changelog)
+**[macOS](https://stats.envkit.net/d/mac?c=gh-readme)** ·
+**[Linux](https://stats.envkit.net/d/linux?c=gh-readme)**
 
-<sub>🇮🇩 🇲🇾 Gratis, tanpa akun, tampilan dalam Bahasa Indonesia. Pengganti Laragon dan XAMPP:
+[Website](https://envkit.net) ·
+[Documentation](https://envkit.net/docs) ·
+[Changelog](https://envkit.net/changelog) ·
+[Sponsor](#sponsors)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="art/dashboard.png">
+  <img src="art/dashboard-light.png" alt="The EnvKit dashboard on macOS: four local sites served by nginx, PHP and Node.js, and the services that run them" width="880">
+</picture>
+
+<sub>Gratis, tanpa akun, tampilan dalam Bahasa Indonesia. Pengganti Laragon dan XAMPP:
 <a href="https://stats.envkit.net/d/win?c=gh-readme-id">unduh untuk Windows</a> ·
 <a href="https://envkit.net/id/alternatif-laragon">baca selengkapnya</a></sub>
 
-<img src="art/dashboard.png" alt="The EnvKit dashboard on macOS: four local sites served by nginx, PHP and Node.js, and the services that run them" width="880" />
-
 </div>
 
-EnvKit runs your whole PHP and Node stack as native processes, managed from a tray app.
-No Docker, no WSL, no config files to hand-edit. Install it, pick your stack, and the
-first-run wizard ends with a working site open in your browser over HTTPS.
+## Why EnvKit
 
-Free, with no limit on sites and no upgrade popups. Moving from another tool? See how it
-compares to [Laragon](https://envkit.net/laragon-alternative),
-[Herd](https://envkit.net/herd-alternative),
-[XAMPP](https://envkit.net/xampp-alternative),
-[WampServer](https://envkit.net/wampserver-alternative),
-[MAMP](https://envkit.net/mamp-alternative) and
-[DDEV](https://envkit.net/ddev-alternative), or read the
-[guide to local development on Windows in 2026](https://envkit.net/guides/best-local-development-environment-windows-2026).
+A new project should start with code, not with an afternoon of ports, certificates and PHP builds. Install EnvKit,
+pick your stack, and the first start ends with a working site in your browser over HTTPS.
+
+- **Everything in one place.** Web server, PHP, Node.js, databases, mail, queues, cron, logs and SSH, in one window
+  and a tray icon.
+- **Each project gets what it needs.** Its own address, its own PHP version and its own Node.js version, side by side.
+- **It tells you what is wrong.** A taken port, a stale process or a broken config is found and explained, and EnvKit
+  offers the repair.
+- **You can bring what you have.** Import your projects from Laragon, XAMPP, WampServer or Laravel Herd. Laragon
+  projects come with their databases.
+- **Free means free.** No paid version, no account, no limit on sites.
 
 ## Features
 
-### Sites, domains and HTTPS
+### Sites
 
-- 🌐 **Automatic `.test` domains with trusted HTTPS.** Every site gets a hostname and a
-  certificate from EnvKit's local CA, trusted by your browser with no warnings.
-- 🧱 **Any kind of project.** Laravel, WordPress, Bedrock, CodeIgniter, plain PHP, and
-  Node, React, Next.js, Vite and Angular dev servers, all served at `.test` over HTTPS with
-  hot reload and a live view of the dev server's output.
-- 🚀 **New projects in one step.** Start a Laravel, WordPress or Node project, clone a Git
-  repo, or link a folder you already have.
-- 🔗 **Site groups.** Keep related sites together, and switch any site off or put it to sleep
-  when you don't need it.
-- 🌍 **Share a site publicly.** One click gives a site a public `https://<name>.envkit.net`
-  link to show a client or test a webhook, with a Stop button when you're done.
-- 🔄 **Live reload.** Save a file and the browser refreshes, including your other open tabs
-  after a WordPress admin or Laravel form save.
+- **Trusted HTTPS.** Every site gets `https://<name>.test` with a certificate your browser accepts.
+- **Any kind of project.** Laravel, WordPress, Bedrock, CodeIgniter, plain PHP, and dev servers such as Next.js, Vite,
+  React and Angular with hot reload.
+- **Four web servers.** nginx, Apache, Caddy or FrankenPHP, switched in Settings. On Linux, nginx or Caddy.
+- **Sharing.** A public `https://<name>.envkit.net` link to show a client or test a webhook, with a Stop button.
+- **Room for many projects.** Groups, sleep for sites you are not using, a Git panel, and a copy of a site with its own
+  folder, database and address.
 
-### PHP, Node and runtimes
+### PHP, Node.js and other runtimes
 
-- 🐘 **Multiple PHP versions, per site.** Run each site on its own PHP version, isolated
-  from the others, with Xdebug switched on only when you want it.
-- 🧰 **Your choice of web server.** nginx, Apache, Caddy or FrankenPHP, switched from
-  Settings.
-- 📦 **Node.js with nvm.** Per-project versions from `.nvmrc`, plus npm, pnpm, Yarn and Bun.
-  Python, Go and Deno are one click away.
-- 🧷 **Custom versions.** Need a version that isn't in the list? Type its number under
-  the service's Settings → Custom version.
-- 📄 **`envkit.json`.** Commit a project's required PHP extensions and `php.ini` values, with
-  a per-developer `envkit.local.json` on top.
+- **PHP versions side by side,** one per site if you like, with Xdebug on only when you want it.
+- **Node.js per project** from `.nvmrc`, with npm, pnpm, Yarn and Bun.
+- **Python, Go, Deno and Java** with one click. A version that is not in the list: type its number.
+- **`envkit.json`** keeps a project's PHP extensions and `php.ini` values in Git, for the whole team.
 
 ### Databases and services
 
-- 🗄️ **One-click services.** MySQL/MariaDB (including MySQL 8), PostgreSQL, Redis, MongoDB,
-  Memcached, Meilisearch, MinIO and Mailpit.
-- 🧭 **Database admin built in.** phpMyAdmin, Adminer, pgAdmin for PostgreSQL and a Mongo
-  web UI, opened already pointed at your local server.
-- 📬 **Mail catcher.** Mailpit captures every email your app sends, with its own page in
-  the app.
-- 🛟 **Backups that respect your data.** Back up and restore a site's database from its
-  page. A MySQL data folder that still has your databases in it is never re-initialized.
+- **MySQL, MariaDB, PostgreSQL, Redis, MongoDB, Memcached, Meilisearch, MinIO and Tomcat,** installed with one click.
+  MySQL and MongoDB are for Windows and macOS; Linux has MariaDB.
+- **phpMyAdmin, Adminer, pgAdmin and a MongoDB web UI,** opened on your local server.
+- **Backups.** Save and restore a site with its database from the site's page.
 
-### Servers (SSH)
+### Debugging and background work
 
-- 🖥️ **SSH terminal built in.** Save your servers with groups and a Staging or Production
-  tag, import them from `~/.ssh/config`, and open each one in a tab.
-- 📂 **A file panel that follows you.** The panel next to the terminal shows the folder
-  you `cd` into, so you can open, upload and download files without a second app.
-- 📋 **Paste a screenshot.** Ctrl+V (Cmd+V) in a server terminal uploads the image and types
-  its path, so an AI agent running on the server can read it.
-- 🔒 **AI access per server.** AI tools reach a server over MCP only when you allow it for
-  that server.
+- **Mail your sites send is caught** by Mailpit and shown in the app.
+- **`dump()` output and all logs** in one place.
+- **Queue workers, the Laravel scheduler, Reverb and cron jobs,** started and watched for you.
 
-New in 1.0.12:
+### Servers
 
-- **Split panes and tear-off tabs.** Split a tab right or down, drag panes around, pull a
-  tab out into its own window, and type into several panes at once.
-- **Server status bar.** CPU, memory, network, uptime and disk of the server under each pane.
-- **Snippets and jump hosts.** Saved commands one click away, and servers reached through
-  another server (`ssh -J`).
+- **SSH terminal** with tabs, split panes, snippets, jump hosts, and the server's CPU, memory and disk under each pane.
+- **Files** over SFTP, FTP and S3-compatible storage, with a transfer queue you can pause and resume.
+- **Secrets.** Keys and passwords per project and environment, encrypted on your computer.
 
-### New in 1.0.12: Files and Secrets
+The app speaks English, Arabic, German, Indonesian, Persian, Russian and Spanish, right to left where needed.
 
-- 🗂️ **Files.** A file manager for your servers over SFTP, FTP/FTPS and S3-compatible
-  storage, with your connections on the left, drag-and-drop upload and a transfer queue you
-  can pause, resume and retry.
-- 🔑 **Secrets.** API keys, tokens and database passwords per project and environment
-  (Local, Staging, Production), encrypted on your computer with the key in the system
-  credential store. Import and export `.env` files; AI tools and the CLI can't read them.
-- ☕ **Java and Tomcat** as one-click services, and **Duplicate a site**: a separate copy with
-  its own folder, database and address.
+## Ask your AI assistant to do it
 
-### Debugging and everyday tools
+EnvKit has a built-in [MCP](https://modelcontextprotocol.io/) server. Switch it on in the AI page, and Claude Code, Codex,
+Cursor, VS Code, PhpStorm and others can run your local stack:
 
-- 🩺 **Diagnose and self-heal.** Finds port conflicts, stale PIDs and broken configs and
-  repairs them. If another program holds a port, EnvKit moves to a free one instead of
-  failing.
-- 🛰️ **Dumps and logs.** `dump()` output and every service's logs in one place.
-- ⏰ **Scheduled tasks (Cron).** Run commands on a schedule, with templates for Laravel,
-  Node and NestJS.
-- 🔀 **Git panel per site.** Stage, commit, switch branches, fetch, pull and push, with Git
-  and the GitHub CLI bundled.
-- 📡 **Laravel Reverb.** One-click install, supervision and proxying of WebSockets per site,
-  plus queue workers and the scheduler.
-- 🧹 **Clean PATH.** `php`, `composer`, `node`, `mysql` and friends on your PATH, with
-  competing stacks (Laragon, XAMPP, WAMP, MAMP, Herd) removed so nothing shadows them.
+```text
+You:  mysql won't start, fix it
+AI:   diagnose_service(mysql)      port 3306 is held by another process
+      repair_service(mysql)        port freed, config fixed, started
 
-### App
-
-- 🖥️ **One tray app for everything.** Dashboard, sites, services, databases, servers, logs,
-  mail and cron, in light or dark.
-- 🌏 **Six languages.** English, العربية, Deutsch, فارسی, Español and Bahasa Indonesia,
-  with right-to-left layout where needed.
-- 🔁 **Import from Laragon, XAMPP, WampServer and Laravel Herd.** Laragon projects come with
-  their databases, in a guided detect-and-import flow.
-- ⬆️ **Auto-update** on Windows, macOS and the Linux AppImage. Every update is
-  signature-checked before it installs.
-
-## AI integration (MCP)
-
-EnvKit ships a built-in [Model Context Protocol](https://modelcontextprotocol.io/) server,
-so an AI assistant can run your local stack for you. Turn it on in **Settings → AI** and
-click **Set up AI clients**: EnvKit registers itself with Claude Code and Claude Desktop,
-Codex, Cursor, Windsurf, VS Code, Zed, OpenCode, Gemini CLI and PhpStorm (via Junie).
-
-Then just ask:
-
-```
-You: mysql won't start, fix it
-AI:  → diagnose_service(mysql)    # port 3306 held by another process
-     → repair_service(mysql)      # frees the port, fixes the config, starts it
-     ✓ mysql is running
-
-You: make a new Laravel site called shop with its own database
-AI:  → create_laravel_site(shop)
-     → create_database(shop)
-     ✓ https://shop.test is ready
+You:  make a new Laravel site called shop with its own database
+AI:   create_laravel_site(shop)
+      create_database(shop)        https://shop.test is ready
 ```
 
-The server listens on `127.0.0.1` only, uses a bearer token, is off by default, and only
-runs while EnvKit is open.
+It answers only your own computer, asks for a token, and is off until you turn it on.
 
-## Why EnvKit?
+## Screenshots
 
-|                                   | **EnvKit** | Laravel Herd | Laragon | XAMPP |
-|-----------------------------------|:----------:|:------------:|:-------:|:-----:|
-| Windows, macOS **and** Linux      | ✅ | ❌ | ❌ | ✅ |
-| Free, no license or paid tier     | ✅ | ❌ | ❌ | ✅ |
-| nginx **and** Apache              | ✅ | ❌ | ✅ | ❌ |
-| Per-site PHP version              | ✅ | ✅ | 🟡 | ❌ |
-| Trusted local HTTPS               | ✅ | ✅ | ✅ | 🟡 |
-| MySQL, PostgreSQL, Redis included | ✅ | 💲 | 🟡 | 🟡 |
-| MongoDB                           | ✅ | ❌ | 🟡 | ❌ |
-| Mail catcher                      | ✅ | 💲 | ❌ | 🟡 |
-| Node / Next.js / Vite dev sites   | ✅ | 🟡 | 🟡 | ❌ |
-| Import from Laragon (with databases) | ✅ | ❌ | — | ❌ |
-| AI control via MCP                | ✅ | ✅ | ❌ | ❌ |
-| Multi-language UI (with RTL)      | ✅ | ❌ | 🟡 | ❌ |
-| Auto-update                       | ✅ | ✅ | 🟡 | ❌ |
-
-<sub>✅ built in · 🟡 partial or via add-on · ❌ not available · 💲 paid tier. A best-effort
-snapshot from late 2026; tell us if something is out of date.</sub>
+<table>
+  <tr>
+    <td width="50%"><img src="art/sites.png" alt="Sites: Laravel, WordPress and Next.js projects, each at its own .test address"><p align="center">Sites</p></td>
+    <td width="50%"><img src="art/site-detail.png" alt="A Laravel site's page: PHP and Node version, workers, scheduler, logs and backups"><p align="center">One site</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="art/services.png" alt="Services: web servers, PHP, databases, caches and runtimes"><p align="center">Services</p></td>
+    <td width="50%"><img src="art/cron.png" alt="Cron: scheduled tasks per site, in the light theme"><p align="center">Cron, in the light theme</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="art/servers.png" alt="Servers: an SSH session split into two panes, with the file panel and the server status bar"><p align="center">Servers over SSH</p></td>
+    <td width="50%"><img src="art/files.png" alt="Files: a server's files over SFTP, with saved connections on the left"><p align="center">Files over SFTP</p></td>
+  </tr>
+</table>
 
 ## Install
 
@@ -200,7 +135,7 @@ Windows 10 or 11.
 > [!NOTE]
 > The installer and the programs it installs are signed with a Certum code-signing
 > certificate. A newly signed app can still lack SmartScreen reputation, so Windows may
-> warn on the first run. Click **More info → Run anyway**.
+> warn on the first run. Click **More info > Run anyway**.
 
 <details>
 <summary>Install from PowerShell instead</summary>
@@ -287,35 +222,64 @@ the current version.
 
 Upgrading? Your sites, databases, certificates and settings carry over automatically.
 
-## What's new
+## Sponsors
 
-**EnvKit 1.0** ([full notes](https://github.com/Env-Kit/envkit-releases/releases/latest)) is
-the first stable release of the new EnvKit, rebuilt from scratch, and it's free. It runs on
-Windows, macOS and now Linux. On Windows, EnvKit's own programs are signed with a Certum
-certificate (so Smart App Control no longer blocks them after an update), and the installer
-no longer adds Microsoft Defender exclusions. Every release:
-[envkit.net/changelog](https://envkit.net/changelog).
+EnvKit has no paid version, no account and no limit on sites. Three of us build it in Egypt, and every month we pay for
+the AI tools we work with, the code-signing certificates and the servers behind site sharing. Sponsors carry that
+with us. If EnvKit saves you or your team time, **[sponsor it on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or
+once.
 
-## Screenshots
+### Featured sponsors
 
-<table>
-  <tr>
-    <td><img src="art/sites.png" alt="Sites: Laravel, WordPress and Next.js projects, each at its own .test address" /><p align="center">Sites</p></td>
-    <td><img src="art/site-detail.png" alt="A Laravel site's page: PHP and Node version, workers, scheduler, logs and backups" /><p align="center">Site detail</p></td>
-  </tr>
-  <tr>
-    <td><img src="art/services.png" alt="Services: web servers, PHP, databases, caches and runtimes" /><p align="center">Services</p></td>
-    <td><img src="art/cron.png" alt="Cron: scheduled tasks per site, in the light theme" /><p align="center">Cron (light theme)</p></td>
-  </tr>
-  <tr>
-    <td><img src="art/servers.png" alt="Servers: an SSH session split into two panes, with the file panel and the server status bar" /><p align="center">Servers: SSH with split panes<br><sub>split panes and the status bar: new in 1.0.12</sub></p></td>
-    <td><img src="art/files.png" alt="Files: a server's files over SFTP, with saved connections on the left" /><p align="center">Files over SFTP<br><sub>new in 1.0.12</sub></p></td>
-  </tr>
-  <tr>
-    <td><img src="art/secrets.png" alt="Secrets: API keys and passwords per project and environment" /><p align="center">Secrets<br><sub>new in 1.0.12</sub></p></td>
-    <td><img src="art/dashboard-light.png" alt="The dashboard in the light theme" /><p align="center">Dashboard (light theme)</p></td>
-  </tr>
-</table>
+<div align="center">
+
+<!-- A sponsor's logo replaces the open spots:
+<a href="https://example.com"><picture><source media="(prefers-color-scheme: dark)" srcset="art/sponsors/name-dark.svg"><img alt="Name" src="art/sponsors/name-light.svg" height="56"></picture></a>
+-->
+<a href="https://github.com/sponsors/Env-Kit">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="art/sponsors/open-spots-dark.svg">
+    <img alt="The featured spots are open: your logo could be here" src="art/sponsors/open-spots-light.svg" width="880">
+  </picture>
+</a>
+
+[![Sponsor EnvKit](https://img.shields.io/badge/Sponsor-EnvKit-0d9488?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Env-Kit)
+
+</div>
+
+### Thank you
+
+To everyone who gave on [Ko-fi](https://ko-fi.com/envkit) before GitHub Sponsors was open: you paid for the
+certificate that signs EnvKit on Windows. It was our first goal.
+To everyone who reported a bug, translated a page or told a friend: this app is better because of you.
+
+All sponsors, and what each tier gets: [SPONSORS.md](SPONSORS.md). No money to spare? A star on this repository
+or an honest review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) helps people find EnvKit.
+
+## How it compares
+
+|  | **EnvKit** | Laravel Herd | Laragon | XAMPP |
+| --- | --- | --- | --- | --- |
+| Windows, macOS **and** Linux | Yes | No | No | Yes |
+| Free, no license or paid tier | Yes | No | No | Yes |
+| nginx **and** Apache | Yes | No | Yes | No |
+| Per-site PHP version | Yes | Yes | Partly | No |
+| Trusted local HTTPS | Yes | Yes | Yes | Partly |
+| MySQL, PostgreSQL, Redis included | Yes | Paid | Partly | Partly |
+| MongoDB | Yes | No | Partly | No |
+| Mail catcher | Yes | Paid | No | Partly |
+| Node / Next.js / Vite dev sites | Yes | Partly | Partly | No |
+| Import from Laragon (with databases) | Yes | No | n/a | No |
+| AI control via MCP | Yes | Yes | No | No |
+| Multi-language UI (with RTL) | Yes | No | Partly | No |
+| Auto-update | Yes | Yes | Partly | No |
+
+<sub>"Partly" means limited or through an add-on; "Paid" means in the paid version. Our best knowledge in late 2026. Something
+wrong? [Tell us](https://github.com/Env-Kit/envkit-releases/issues/new).</sub>
+
+In detail: [Laragon](https://envkit.net/laragon-alternative) · [Herd](https://envkit.net/herd-alternative) ·
+[XAMPP](https://envkit.net/xampp-alternative) · [WampServer](https://envkit.net/wampserver-alternative) ·
+[MAMP](https://envkit.net/mamp-alternative) · [DDEV](https://envkit.net/ddev-alternative)
 
 ## What EnvKit changes on your system
 
@@ -346,54 +310,24 @@ in its data folder.
 Everything EnvKit changes on Windows, macOS and Linux, what it connects to and what
 telemetry sends: [envkit.net/security](https://envkit.net/security).
 
-## Documentation
+## Help
 
-📖 **[envkit.net/docs](https://envkit.net/docs)**: install, sites, services, databases,
-PHP versions, MCP, `envkit.json`, custom versions and translating the app. Putting a site
-on a server: [envkit.net/deploy](https://envkit.net/deploy). Guides and news:
-[envkit.net/blog](https://envkit.net/blog).
-
-## Getting help
-
-- **Questions and quick help:** [Discord](https://discord.gg/2ArBwMX8pV)
-- **Bugs and feature requests:** [open an issue](https://github.com/Env-Kit/envkit-releases/issues/new)
-  (search [existing issues](https://github.com/Env-Kit/envkit-releases/issues) first).
-  Include your OS and version, the EnvKit version (Settings → Updates), what you did and
-  what happened, and the relevant log lines if a service won't start.
+- **Documentation:** [envkit.net/docs](https://envkit.net/docs), and guides on [envkit.net/blog](https://envkit.net/blog)
+- **Questions:** [Discord](https://discord.gg/2ArBwMX8pV)
+- **Bugs and ideas:** [open an issue](https://github.com/Env-Kit/envkit-releases/issues/new). Say which system and EnvKit
+  version you have (Settings, Updates), what you did and what happened, with the log lines if a service won't start.
 - **Anything else:** [info@envkit.net](mailto:info@envkit.net)
-
-## Support EnvKit
-
-EnvKit is free, with no paid tier, and it's built by a small team. We put a lot of our own
-time into it, and every month we also pay for the AI tools we build and test it with, the
-code-signing certificates and the server behind site sharing.
-
-If EnvKit saves you time, you can support it on **[Ko-fi](https://ko-fi.com/envkit)**. As a
-thank-you, supporters unlock extra themes and app icons in the app, and get the Supporter
-role on our [Discord](https://discord.gg/2ArBwMX8pV). The first goal, a real Windows
-code-signing certificate, is done: since 1.0 EnvKit is signed with a Certum certificate.
-Receipts go up on Discord.
-
-<a href="https://ko-fi.com/envkit"><img src="https://img.shields.io/badge/Support%20EnvKit-Ko--fi-ff5e5b?logo=kofi&logoColor=white" alt="Support EnvKit on Ko-fi" /></a>
-
-Free ways to help that matter just as much: star this repo, like EnvKit and write a short
-review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) (that's where
-many people searching for a Laragon or XAMPP alternative find us), or leave a review on
-[Trustpilot](https://www.trustpilot.com/evaluate/envkit.net).
 
 ## Team
 
-- **Ziad Talaat** · [@zsnakeee](https://github.com/zsnakeee)
-- **Kirlos Osama** · [@ker00sama-dev](https://github.com/ker00sama-dev)
-- **Youssef Yasser** · [@7aWy11](https://github.com/7aWy11)
+- Ziad Talaat, [@zsnakeee](https://github.com/zsnakeee)
+- Kirlos Osama, [@ker00sama-dev](https://github.com/ker00sama-dev)
+- Youssef Yasser, [@7aWy11](https://github.com/7aWy11)
+
+EnvKit stands on the work of others: nginx, Apache, Caddy, FrankenPHP, PHP, MySQL, MariaDB, PostgreSQL, Redis, Mailpit, Tauri,
+React and many more. Thank you to the people who make them.
 
 ## License
 
-EnvKit is **free to use** but **not open source**. All rights reserved. This repository
-holds the releases, installers and documentation; the application source is private.
-
-<div align="center">
-
-<sub>EnvKit · <a href="https://envkit.net">envkit.net</a> · <a href="https://github.com/Env-Kit">Env-Kit</a></sub>
-
-</div>
+EnvKit is free to use, but it is not open source: all rights reserved. This repository holds the releases, the installers and
+the documentation.
