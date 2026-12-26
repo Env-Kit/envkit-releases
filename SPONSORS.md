@@ -1,9 +1,9 @@
 # Sponsors
 
-EnvKit is free, and the people on this page are a big part of why it can stay that way. Thank you.
+The people and companies behind EnvKit. Thank you.
 
-**[Sponsor EnvKit on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or once. If you would rather not use
-GitHub, [Ko-fi](https://ko-fi.com/envkit) works too.
+**[Become a sponsor on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or once, or through
+[Ko-fi](https://ko-fi.com/envkit).
 
 ## Featured sponsors
 
@@ -16,7 +16,7 @@ GitHub, [Ko-fi](https://ko-fi.com/envkit) works too.
 
 ## Backers
 
-Nobody yet. The first name here could be yours.
+Names and links of our $10 sponsors appear here.
 
 ## Supporters
 
@@ -46,7 +46,7 @@ doesn't buy a place in the app or a say in what we build.
   decline a logo that has no place next to a developer tool. If you are not sure, ask us before you sponsor.
 - **Private sponsorships stay private.** We list you only if your sponsorship is public or you ask us to.
 
-## Where the money goes
+## What a sponsorship builds
 
-The AI tools we build and test EnvKit with, the code-signing certificates for Windows and macOS, the servers behind
-site sharing and updates, and our time.
+New features and fixes, signed releases for Windows and macOS, the servers behind public share links, testing on three
+systems, and answers on Discord and GitHub.

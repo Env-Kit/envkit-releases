@@ -222,9 +222,8 @@ Upgrading? Your sites, databases, certificates and settings carry over automatic
 
 ## Sponsors
 
-Three of us build EnvKit in Egypt. Sponsors help pay for the signing certificates, the servers behind site sharing, the
-AI tools we work with, and our time. If EnvKit is part of your working day, you can
-**[sponsor it on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or once.
+Every feature of EnvKit is free for everyone. The people and companies who sponsor it fund new features, signed releases
+and testing on Windows, macOS and Linux. **[Become a sponsor](https://github.com/sponsors/Env-Kit)**
 
 ### Featured sponsors
 
@@ -254,8 +253,8 @@ signs EnvKit on Windows. It was our first goal.
 To everyone who wrote out the steps to reproduce a bug, or showed EnvKit to the person at the next desk: this app is better
 because of you.
 
-All sponsors, and what each tier gets: [SPONSORS.md](SPONSORS.md). No money to spare? A star on this repository
-or an honest review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) helps people find EnvKit.
+All sponsors, and what each tier gets: [SPONSORS.md](SPONSORS.md). You can also star this repository or write a review
+on [AlternativeTo](https://alternativeto.net/software/envkit/about/).
 
 ## How it compares
 
