@@ -9,7 +9,7 @@
 
 ### Open your `shop` folder at `https://shop.test`
 
-EnvKit runs PHP, Node.js and databases on your own computer, with HTTPS your browser trusts.<br>
+EnvKit is one app for your whole local web stack: PHP, Node.js, databases and HTTPS your browser trusts.<br>
 Free on Windows, macOS and Linux. No Docker, no account.
 
 [![Release](https://img.shields.io/github/v/release/Env-Kit/envkit-releases?color=2dd4aa&label=release)](https://github.com/Env-Kit/envkit-releases/releases/latest)
@@ -42,10 +42,10 @@ Free on Windows, macOS and Linux. No Docker, no account.
 You are halfway through a Laravel feature when a client asks for a small fix on an old WordPress site. The two need
 different versions of PHP. With EnvKit both keep running, each at its own address.
 
-- **Every project keeps its own versions.** Run an old PHP for one site and the newest for the next, at the same time.
+- **Every project keeps its own versions.** Different sites run different versions of PHP and Node.js at the same
+  time.
 - **Every site gets its own HTTPS address.** Open `https://shop.test` with a certificate your browser trusts.
-- **When something stops, you see why.** EnvKit finds busy ports and broken configs, explains the problem and offers the
-  repair.
+- **When something stops, you see why.** EnvKit finds busy ports and broken configs, explains the problem and offers a fix.
 - **Your old projects come along.** Import them from Laragon, XAMPP, WampServer or Laravel Herd, with the databases from Laragon.
 - **All of it is free.** No paid version, no account, no limit on sites.
 
@@ -248,11 +248,11 @@ AI tools we work with, and our time. If EnvKit is part of your working day, you 
 
 ### Thank you
 
-Our first goal was to get EnvKit signed on Windows. The people who gave on [Ko-fi](https://ko-fi.com/envkit) paid for the
-certificate, so every signed Windows release is thanks to you.
+To everyone who gave on [Ko-fi](https://ko-fi.com/envkit) before GitHub Sponsors was open: you paid for the certificate that
+signs EnvKit on Windows. It was our first goal.
 
-And to everyone who wrote out the steps to reproduce a bug, or showed EnvKit to the person at the next desk: thank you.
-You are part of this too.
+To everyone who wrote out the steps to reproduce a bug, or showed EnvKit to the person at the next desk: this app is better
+because of you.
 
 All sponsors, and what each tier gets: [SPONSORS.md](SPONSORS.md). No money to spare? A star on this repository
 or an honest review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) helps people find EnvKit.
