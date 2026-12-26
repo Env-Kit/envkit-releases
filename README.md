@@ -222,8 +222,9 @@ Upgrading? Your sites, databases, certificates and settings carry over automatic
 
 ## Sponsors
 
-Every feature of EnvKit is free for everyone. The people and companies who sponsor it fund new features, signed releases
-and testing on Windows, macOS and Linux. **[Become a sponsor](https://github.com/sponsors/Env-Kit)**
+Web development changes every week, and EnvKit moves with it: 216 releases between June and December 2026, more than one a
+day on average. Sponsors fund that pace, from the newest PHP and Node.js versions to signed releases tested on Windows,
+macOS and Linux. Every feature stays free for everyone. **[Become a sponsor](https://github.com/sponsors/Env-Kit)**
 
 ### Featured sponsors
 
