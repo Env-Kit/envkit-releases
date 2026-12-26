@@ -27,7 +27,7 @@ which was our first goal. We don't print your names here, because we never asked
 
 | Monthly | | |
 |---|---|---|
-| $3 | Supporter | The supporter themes and app icons in EnvKit, and the Supporter role on our Discord |
+| $5 | Supporter | The supporter themes and app icons in EnvKit, and the Supporter role on our Discord |
 | $10 | Backer | All of that, and your name with a link on this page |
 | $50 | Featured sponsor | All of that, and your logo with a link in the README and on this page |
 | $150 | Lead sponsor | All of that, with your logo first and larger |
