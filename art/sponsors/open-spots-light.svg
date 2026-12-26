@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 150" width="880" height="150" role="img" aria-label="Featured sponsors: your logo could be here">
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="middle">
+    <rect x="1" y="1" width="280" height="148" rx="12" fill="#FFFFFF" stroke="#D1D9E0" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <text x="141" y="72" font-size="20" font-weight="600" fill="#1F2328">Your logo here</text>
+    <text x="141" y="98" font-size="14" fill="#59636E">Featured sponsor</text>
+    <rect x="300" y="1" width="280" height="148" rx="12" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <text x="440" y="72" font-size="20" font-weight="600" fill="#1F2328">Your logo here</text>
+    <text x="440" y="98" font-size="14" fill="#59636E">Featured sponsor</text>
+    <rect x="599" y="1" width="280" height="148" rx="12" fill="#FFFFFF" stroke="#D1D9E0" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <text x="739" y="72" font-size="20" font-weight="600" fill="#1F2328">Your logo here</text>
+    <text x="739" y="98" font-size="14" fill="#59636E">Featured sponsor</text>
+  </g>
+</svg>
