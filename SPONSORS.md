@@ -27,12 +27,12 @@ which was our first goal. We don't print your names here, because we never asked
 
 | Monthly | | |
 |---|---|---|
-| $5 | Supporter | The supporter themes and app icons in EnvKit, and the Supporter role on our Discord |
-| $25 | Backer | All of that, and your name with a link on this page |
-| $100 | Featured sponsor | All of that, and your logo with a link in the README and on this page |
-| $500 | Lead sponsor | All of that, with your logo first and larger, and an email address where the three of us answer your team's EnvKit questions |
+| $3 | Supporter | The supporter themes and app icons in EnvKit, and the Supporter role on our Discord |
+| $10 | Backer | All of that, and your name with a link on this page |
+| $50 | Featured sponsor | All of that, and your logo with a link in the README and on this page |
+| $150 | Lead sponsor | All of that, with your logo first and larger |
 
-A one-time sponsorship of $10 or more also gets the themes, the icons and the Discord role.
+A one-time sponsorship of $5 or more also gets the themes, the icons and the Discord role.
 
 Every feature of EnvKit is free for everyone. Sponsoring adds looks and thanks, and never unlocks a feature. It also
 doesn't buy a place in the app or a say in what we build.
