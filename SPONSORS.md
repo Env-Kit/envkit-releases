@@ -23,6 +23,20 @@ Names and links of our $10 sponsors appear here.
 Everyone who gave on [Ko-fi](https://ko-fi.com/envkit). You paid for the certificate that signs EnvKit on Windows, which was
 our first goal. Your names are not here only because we never asked if we may print them.
 
+## What your sponsorship builds
+
+Web development changes every week, and EnvKit moves with it. We shipped 216 releases between June and December 2026,
+more than one a day on average.
+
+- **The newest versions.** New PHP and Node.js versions, frameworks and tools are added as they come out.
+- **What developers move to next.** FrankenPHP, Bun, Deno, Laravel for Rust and Laravel for Go are already in the app,
+  the last two in beta.
+- **AI that runs your stack.** A built-in MCP server lets AI assistants start services, create sites and find what is
+  broken.
+- **What you ask for.** Many features and fixes start as a request or a bug report on GitHub or Discord.
+- **Releases you can trust.** Signed for Windows and macOS, tested on Windows, macOS and Linux.
+- **Public share links.** The servers that put a local site in front of a client.
+
 ## What you get
 
 | Monthly | | |
@@ -45,8 +59,3 @@ doesn't buy a place in the app or a say in what we build.
 - **Name or logo:** send us the name, the link and, for a logo, an SVG that reads well on light and dark. We may
   decline a logo that has no place next to a developer tool. If you are not sure, ask us before you sponsor.
 - **Private sponsorships stay private.** We list you only if your sponsorship is public or you ask us to.
-
-## What a sponsorship builds
-
-New features and fixes, signed releases for Windows and macOS, the servers behind public share links, testing on three
-systems, and answers on Discord and GitHub.
