@@ -20,8 +20,8 @@ Nobody yet. The first name here could be yours.
 
 ## Supporters
 
-Everyone who has given on [Ko-fi](https://ko-fi.com/envkit). You paid for EnvKit's Windows code-signing certificate,
-which was our first goal. We don't print your names here, because we never asked you if we may.
+Everyone who gave on [Ko-fi](https://ko-fi.com/envkit). You paid for the certificate that signs EnvKit on Windows, which was
+our first goal. Your names are not here only because we never asked if we may print them.
 
 ## What you get
 

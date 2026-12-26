@@ -7,10 +7,10 @@
 
 # EnvKit
 
-### Your whole local web stack, in one app
+### Open your `shop` folder at `https://shop.test`
 
-PHP, Node.js, databases and trusted `.test` HTTPS on Windows, macOS and Linux.<br>
-Native programs, no Docker, no config files to write. Free.
+EnvKit is one app for your whole local web stack: PHP, Node.js, databases and HTTPS your browser trusts.<br>
+Free on Windows, macOS and Linux. No Docker, no account.
 
 [![Release](https://img.shields.io/github/v/release/Env-Kit/envkit-releases?color=2dd4aa&label=release)](https://github.com/Env-Kit/envkit-releases/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Env-Kit/envkit-releases/total?color=0d9488)](https://github.com/Env-Kit/envkit-releases/releases)
@@ -39,17 +39,15 @@ Native programs, no Docker, no config files to write. Free.
 
 ## Why EnvKit
 
-A new project should start with code, not with an afternoon of ports, certificates and PHP builds. Install EnvKit,
-pick your stack, and the first start ends with a working site in your browser over HTTPS.
+You are halfway through a Laravel feature when a client asks for a small fix on an old WordPress site. The two need
+different versions of PHP. With EnvKit both keep running, each at its own address.
 
-- **Everything in one place.** Web server, PHP, Node.js, databases, mail, queues, cron, logs and SSH, in one window
-  and a tray icon.
-- **Each project gets what it needs.** Its own address, its own PHP version and its own Node.js version, side by side.
-- **It tells you what is wrong.** A taken port, a stale process or a broken config is found and explained, and EnvKit
-  offers the repair.
-- **You can bring what you have.** Import your projects from Laragon, XAMPP, WampServer or Laravel Herd. Laragon
-  projects come with their databases.
-- **Free means free.** No paid version, no account, no limit on sites.
+- **Every project keeps its own versions.** Different sites run different versions of PHP and Node.js at the same
+  time.
+- **Every site gets its own HTTPS address.** Open `https://shop.test` with a certificate your browser trusts.
+- **When something stops, you see why.** EnvKit finds busy ports and broken configs, explains the problem and offers a fix.
+- **Your old projects come along.** Import them from Laragon, XAMPP, WampServer or Laravel Herd, with the databases from Laragon.
+- **All of it is free.** No paid version, no account, no limit on sites.
 
 ## Features
 
@@ -224,10 +222,9 @@ Upgrading? Your sites, databases, certificates and settings carry over automatic
 
 ## Sponsors
 
-EnvKit has no paid version, no account and no limit on sites. Three of us build it in Egypt, and every month we pay for
-the AI tools we work with, the code-signing certificates and the servers behind site sharing. Sponsors carry that
-with us. If EnvKit saves you or your team time, **[sponsor it on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or
-once.
+Three of us build EnvKit in Egypt. Sponsors help pay for the signing certificates, the servers behind site sharing, the
+AI tools we work with, and our time. If EnvKit is part of your working day, you can
+**[sponsor it on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or once.
 
 ### Featured sponsors
 
@@ -251,9 +248,11 @@ once.
 
 ### Thank you
 
-To everyone who gave on [Ko-fi](https://ko-fi.com/envkit) before GitHub Sponsors was open: you paid for the
-certificate that signs EnvKit on Windows. It was our first goal.
-To everyone who reported a bug, translated a page or told a friend: this app is better because of you.
+To everyone who gave on [Ko-fi](https://ko-fi.com/envkit) before GitHub Sponsors was open: you paid for the certificate that
+signs EnvKit on Windows. It was our first goal.
+
+To everyone who wrote out the steps to reproduce a bug, or showed EnvKit to the person at the next desk: this app is better
+because of you.
 
 All sponsors, and what each tier gets: [SPONSORS.md](SPONSORS.md). No money to spare? A star on this repository
 or an honest review on [AlternativeTo](https://alternativeto.net/software/envkit/about/) helps people find EnvKit.
