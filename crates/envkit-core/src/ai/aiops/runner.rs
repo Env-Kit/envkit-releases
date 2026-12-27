@@ -100,17 +100,12 @@ pub fn find_on_path(bin: &str, search: &str) -> Option<PathBuf> {
     find_on_path_where(bin, search, |_| true)
 }
 
+/// A folder whose program isn't `ok` is passed over whole: npm puts a shell script without an
+/// extension beside its `.cmd`, which is just as dead, and Windows can't start it at all.
 fn find_on_path_where(bin: &str, search: &str, ok: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat", ""] } else { &[""] };
-    for dir in search.split(DELIM).filter(|d| !d.is_empty()) {
-        for ext in exts {
-            let p = Path::new(dir).join(format!("{bin}{ext}"));
-            if p.is_file() && ok(&p) {
-                return Some(p);
-            }
-        }
-    }
-    None
+    let in_dir = |dir: &str| exts.iter().map(|ext| Path::new(dir).join(format!("{bin}{ext}"))).find(|p| p.is_file());
+    search.split(DELIM).filter(|d| !d.is_empty()).filter_map(in_dir).find(|p| ok(p))
 }
 
 /// The OpenCode CLI the OpenChamber desktop app ships (never with the seam set).
@@ -563,6 +558,38 @@ mod tests {
         let cfg: Value = serde_json::from_str(&env[1].1).unwrap();
         assert_eq!(cfg["agent"]["envkit-bot"]["permission"]["bash"]["git diff *"], "allow");
         assert_eq!(agent_launch("opencode", None, Path::new("/w"), 2).0[5], "--standalone");
+    }
+
+    /// npm writes three files for a program: `opencode.cmd`, `opencode.ps1` and a shell script
+    /// `opencode`. With the package gone, the shell script was taken for the agent.
+    #[cfg(windows)]
+    #[test]
+    fn a_leftover_npm_shim_is_not_an_installed_agent() {
+        const SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe\"   %*\r\n";
+        let (npm, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let shim = npm.path().join("opencode.cmd");
+        std::fs::write(&shim, SHIM).unwrap();
+        std::fs::write(npm.path().join("opencode"), "#!/bin/sh\n").unwrap();
+        let search = format!("{};{}", npm.path().display(), other.path().display());
+        let run = std::process::Command::new(&shim).output().unwrap();
+        assert_eq!(run.status.code(), Some(1), "the shim fails");
+        // Nothing else to run: the `.cmd`, which broken_install then names.
+        assert_eq!(find_agent_bin("opencode", &npm.path().display().to_string()).unwrap().0, shim);
+
+        // A working copy further down PATH is used instead.
+        let exe = other.path().join("opencode.exe");
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(find_agent_bin("opencode", &search).unwrap().0, exe);
+
+        // With its package back, the shim counts again.
+        let bin = npm.path().join("node_modules").join("opencode-ai").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("opencode.exe"), "").unwrap();
+        assert_eq!(find_agent_bin("opencode", &search).unwrap().0, bin.join("opencode.exe"));
+
+        // A script that isn't npm's is never judged.
+        std::fs::write(&shim, "@echo off\r\n\"C:\\tools\\oc\\opencode.exe\" %*\r\n").unwrap();
+        assert!(!broken_shim(&shim));
     }
 
     #[test]

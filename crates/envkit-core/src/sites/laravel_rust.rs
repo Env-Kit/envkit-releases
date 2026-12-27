@@ -68,6 +68,13 @@ pub fn is_project(root: &Path) -> bool {
     std::fs::read_to_string(root.join("Cargo.toml")).is_ok_and(|t| depends_on_laravel_rust(&t))
 }
 
+/// Prepare or a command on a site that isn't one: "Laravel (Rust)" was picked by hand as its
+/// framework (detection only answers it for a real app), or the project changed since. Shown on
+/// the site's page and kept out of error telemetry (error_report::refusal_benign).
+pub fn not_an_app(name: &str) -> String {
+    format!("\"{name}\" is not a Laravel for Rust app (Cargo.toml does not depend on laravel-rust). If it is something else, change it on the site's page: Configuration → Framework.")
+}
+
 /// The `laravel-rust` feature that compiles a database's driver.
 pub fn db_feature(db: Db) -> &'static str {
     match db {

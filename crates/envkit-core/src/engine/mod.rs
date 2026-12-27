@@ -1057,6 +1057,13 @@ fn config_test_failure(label: &str, stderr: &[u8], stdout: &[u8], code: Option<i
             Some(c) => format!("its config check exited with code {c} and printed nothing"),
             None => "its config check was stopped and printed nothing".to_string(),
         });
+    let reason = if label == "Apache" { crate::os::app_control::unescape_bytes(&reason).into_owned() } else { reason };
+    // Windows refusing a module (Smart App Control; mod_fcgid's download carries no signature)
+    // is nothing in the config: say what was blocked and what to do.
+    if crate::os::app_control::mentions_block(&reason) {
+        let file = crate::os::app_control::blocked_file(&reason);
+        return format!("{label} can't start on this PC: {}", crate::os::app_control::hint(file.as_deref()));
+    }
     format!("{label} refused the new config: {reason}")
 }
 
@@ -5800,6 +5807,19 @@ impl Engine {
                     own_ports_check(&next, id)?;
                     port_clash(&next, id, &mine)?;
                 }
+            }
+        }
+        // One port for a web server's HTTP and HTTPS would only stop it.
+        {
+            let before = self.config.get().ports.clone();
+            let mut next = before.clone();
+            for (key, name) in PORT_PATCH_KEYS {
+                if let Some(v) = valid(key) {
+                    crate::settings::config::set_port(&mut next, name, v);
+                }
+            }
+            if let Some(clash) = crate::services::web_server::same_http_https_port(&before, &next) {
+                return Err(clash);
             }
         }
         // With a web server also running on its own ports (#234), none of its ports may be
@@ -12885,7 +12905,17 @@ impl Engine {
             return blocking(|| check());
         }
         let Some(Ok(spec)) = self.nginx_manifest().map(|m| m.launch_spec(&self.data, &cfg.ports)) else { return Ok(()) };
-        blocking(|| nginx_config_check(&spec, NGINX_TEST_LIMIT))
+        blocking(|| {
+            nginx_config_check(&spec, NGINX_TEST_LIMIT).map_err(|err| {
+                // The rendered files are still the refused ones here (callers roll back afterwards).
+                let conf = self.data.conf("nginx").join("nginx.conf");
+                let hint = std::fs::read_to_string(&conf).ok().and_then(|text| crate::services::nginx_extra::refusal_hint(&err, &conf.to_string_lossy(), &text));
+                match hint {
+                    Some(h) => format!("{err}\n\n{h}"),
+                    None => err,
+                }
+            })
+        })
     }
 
     /// Reloads nginx and returns once the reload has taken effect: until the old
@@ -13796,6 +13826,10 @@ impl Engine {
         }
         let node = crate::sites::node_pin::site_dir(&self.data, &site.root);
         let tool = crate::sites::site_scripts::resolve_script_tool(&site.root, node.as_deref());
+        // Without a Node the shell only says "'npm' is not recognized" (envkit-releases#279).
+        if node.is_none() && tool.runner == "npm" {
+            return Err("No Node.js runtime found. Install one in Services → Node.js first.".into());
+        }
         let command = crate::sites::site_scripts::render_script_command(&tool, Some(script), false);
         let rest = crate::base::user_path::dirs();
         let php = self.php_cli(site.php.as_deref()).ok().and_then(|(p, _)| p.parent().map(Path::to_path_buf));
@@ -16894,6 +16928,9 @@ Last check: {why}"));
     }
 
     fn service_probe(&self, id: &str) -> Result<crate::services::service_doctor::Probe, String> {
+        if id == crate::services::ftp::UNIT {
+            return Ok(self.ftp_probe());
+        }
         let Some(m) = self.manifests.iter().find(|m| m.id == id) else {
             return self.extra_probe(id);
         };
@@ -17038,8 +17075,10 @@ Last check: {why}"));
         if regenerated.is_ok() {
             applied.push("regenerated configuration".into());
         }
-        let (started, error) = match self.supervisor.start_up(id).await {
-            Ok(_) => (true, None),
+        // FTP runs inside the engine, not under the supervisor.
+        let start = if id == crate::services::ftp::UNIT { self.ftp_start().await.map(|_| ()) } else { self.supervisor.start_up(id).await.map(|_| ()) };
+        let (started, error) = match start {
+            Ok(()) => (true, None),
             Err(e) => (false, Some(e)),
         };
         let mut out = json!({ "applied": applied, "started": started, "diagnosis": self.diagnose_service(id)? });
@@ -19601,6 +19640,24 @@ mod tests {
             "Apache refused the new config: its config check exited with code 0xC0000005 and printed nothing"
         );
         assert_eq!(config_test_failure("Apache", b"AH00112: bad\n", b"ignored", Some(1)), "Apache refused the new config: AH00112: bad");
+    }
+
+    /// Smart App Control blocked mod_fcgid.so, and the switch to
+    /// Apache failed with "refused its config" and Windows' reason as escaped bytes.
+    #[test]
+    fn a_module_windows_blocked_is_not_a_config_error() {
+        use super::config_test_failure;
+        let line = "httpd.exe: Syntax error on line 150 of C:/envkit/services/apache/2.4.68/Apache24/conf/httpd.conf: Cannot load modules/mod_fcgid.so into server: ";
+        for text in ["An Application Control policy has blocked this file.", "Политика управления приложениями заблокировала этот файл."] {
+            let m = config_test_failure("Apache", format!("{line}{text}\r\n").as_bytes(), b"", Some(1));
+            assert!(m.starts_with("Apache can't start on this PC: Windows blocked modules/mod_fcgid.so (Smart App Control or an application control policy)"), "{m}");
+        }
+        // Any other reason stays Apache's own, readable.
+        let m = config_test_failure("Apache", format!(r"{line}\xd0\x9d\xd0\xb5\xd1\x82").as_bytes(), b"", Some(1));
+        assert_eq!(m, format!("Apache refused the new config: {line}Нет"));
+        // Another server's text is left alone: there it is a path.
+        let m = config_test_failure("Nginx", br"open C:\xdebug\a.conf failed", b"", Some(1));
+        assert_eq!(m, r"Nginx refused the new config: open C:\xdebug\a.conf failed");
     }
 
     /// FrankenPHP 1.13.0's `validate` on a broken custom file (Windows): no `Error:` line, the
