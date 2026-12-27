@@ -18,6 +18,7 @@ import type {
   ComposerGlobalToolId,
   ComposerGlobalToolInfo,
   ComposerGlobalToolLatestInfo,
+  GhInfo,
   ComposerToolStatus,
   HerdDetected,
   HerdMigrateResult,
@@ -43,6 +44,7 @@ import { ToolMark, ToolTile, type ToolMarkId } from '@/components/tools/ToolMark
 import { ServiceLogo } from '@/components/ServiceLogo';
 import { useSeenFeature } from '@/lib/seen-feature';
 import type { BuildToolsStatus } from '@shared/laravel-rust';
+import { ghDetail } from '../lib/gh-detail';
 import { globalToolShowsUpdate } from '@/lib/global-tool-update';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { useAction } from '@/lib/action';
@@ -1411,9 +1413,11 @@ const DevCliSection = memo(function DevCliSection() {
       source: 'bundled' | 'system' | null;
     };
     gh: boolean;
+    ghInfo?: GhInfo;
     laravel: boolean;
     gitContextMenu: boolean | null;
   } | null>(null);
+  const ghSeen = useSeenFeature('feat-tools-gh-update');
 
   const refreshGit = async () => {
     const git = await envkit.git.status();
@@ -1486,8 +1490,25 @@ const DevCliSection = memo(function DevCliSection() {
             name={t('settings.cli.gh')}
             api={envkit.gh}
             installed={panel?.gh ?? null}
-            onInstalledChange={(installed) =>
-              setPanel((prev) => (prev ? { ...prev, gh: installed } : prev))
+            metaLabel={ghDetail(t, panel?.ghInfo)}
+            metaWarning={panel?.ghInfo?.updateAvailable ?? false}
+            primaryActionLabel={
+              panel?.ghInfo?.updateAvailable ? t('settings.common.update') : undefined
+            }
+            badge={
+              panel?.ghInfo?.updateAvailable && !ghSeen.seen ? (
+                <NewDot title={t('nav.newFeature')} />
+              ) : undefined
+            }
+            onInstallClick={() => {
+              if (panel?.ghInfo?.updateAvailable) ghSeen.markSeen();
+            }}
+            onInstalledChange={() =>
+              void envkit.gh
+                .status()
+                .then((gh) =>
+                  setPanel((prev) => (prev ? { ...prev, gh: gh.installed, ghInfo: gh } : prev)),
+                )
             }
           />
         )}

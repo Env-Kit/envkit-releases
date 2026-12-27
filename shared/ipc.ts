@@ -677,6 +677,10 @@ export interface GhInfo {
   dir: string;
   ghExe: string;
   source: 'bundled' | 'system' | null;
+  /** The new app only: this gh's version, the one EnvKit installs, and whether EnvKit's copy is older. */
+  version?: string | null;
+  bundledVersion?: string;
+  updateAvailable?: boolean;
 }
 
 /** Composer — EnvKit's own download, or one the user installed (Composer-Setup, Homebrew). */
@@ -1379,6 +1383,8 @@ export interface EnvKitAPI {
         iniName: string;
         dllPresent: boolean;
         enabled: boolean;
+        /** What the DLL needs from the machine itself (Oracle client, ODBC driver). */
+        requires?: string;
       }[];
     }>;
     /** Download, verify and enable a PECL extension for FrankenPHP. */
@@ -3025,6 +3031,8 @@ export interface EnvKitAPI {
     panelStatus: () => Promise<{
       git: Pick<GitInfo, 'installed' | 'version' | 'bundledVersion' | 'updateAvailable' | 'source'>;
       gh: boolean;
+      /** The same gh in full (the new app only). */
+      ghInfo?: GhInfo;
       laravel: boolean;
       gitContextMenu: boolean | null;
     }>;

@@ -22,11 +22,92 @@ const BLOCKED_TEXTS: &[&str] = &[
     BLOCKED_TEXT,
     // Spanish: "Una directiva de Control de aplicaciones bloqueó este archivo."
     "una directiva de control de aplicaciones bloque",
+    // Russian: "Политика управления приложениями заблокировала этот файл." Without its first
+    // letter: the lines are lowercased as ASCII only, so a capital П stays one.
+    "олитика управления приложениями заблокировала этот файл",
 ];
+
+/// This Windows' own text for 4551 in its display language, ASCII-lowercased: it covers the
+/// languages `BLOCKED_TEXTS` has not seen yet. None off Windows.
+fn windows_text() -> Option<&'static str> {
+    static TEXT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        if !cfg!(windows) {
+            return None;
+        }
+        let full = std::io::Error::from_raw_os_error(4551).to_string();
+        let text = full.split(" (os error").next().unwrap_or_default().trim().trim_end_matches('.').to_ascii_lowercase();
+        // Too short to be a sentence: it could match anything.
+        (text.chars().count() > 10).then_some(text)
+    })
+    .as_deref()
+}
+
+/// Apache prints every byte outside ASCII as `\xHH`, so Windows' reason in another language is
+/// unreadable ("\xcf\xee\xeb..."). The text those bytes stand for: UTF-8, or this PC's ANSI code
+/// page, which is what Windows' messages come in. Unchanged without such bytes or when they do
+/// not decode. For Apache's own output only: it doubles real backslashes, while in other
+/// programs' text `C:\xdebug` is a path.
+pub fn unescape_bytes(text: &str) -> std::borrow::Cow<'_, str> {
+    // CP_ACP: the system's ANSI code page.
+    unescape_bytes_in(text, 0)
+}
+
+fn unescape_bytes_in(text: &str, code_page: u32) -> std::borrow::Cow<'_, str> {
+    // Text that already holds other letters is no longer in one code page.
+    if !text.is_ascii() || !text.contains("\\x") {
+        return text.into();
+    }
+    let b = text.as_bytes();
+    let (mut out, mut i, mut found) = (Vec::with_capacity(b.len()), 0, false);
+    while i < b.len() {
+        if b[i] == b'\\' {
+            // Apache writes a real backslash as two: `\\xce` is a path, not a byte.
+            if b.get(i + 1) == Some(&b'\\') {
+                out.extend_from_slice(b"\\\\");
+                i += 2;
+                continue;
+            }
+            let byte = (b.get(i + 1) == Some(&b'x')).then(|| text.get(i + 2..i + 4)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok()).filter(|v| *v >= 0x80);
+            if let Some(v) = byte {
+                out.push(v);
+                found = true;
+                i += 4;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    if !found {
+        return text.into();
+    }
+    match String::from_utf8(out) {
+        Ok(s) => s.into(),
+        Err(e) => decode_code_page(e.as_bytes(), code_page).map(Into::into).unwrap_or_else(|| text.into()),
+    }
+}
+
+#[cfg(windows)]
+fn decode_code_page(bytes: &[u8], code_page: u32) -> Option<String> {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, MB_ERR_INVALID_CHARS};
+    let len = i32::try_from(bytes.len()).ok()?;
+    // Never more UTF-16 units than bytes in an ANSI code page.
+    let mut wide = vec![0u16; bytes.len()];
+    // SAFETY: both pointers are valid for the lengths passed with them.
+    let n = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, bytes.as_ptr(), len, wide.as_mut_ptr(), len) };
+    let n = usize::try_from(n).ok().filter(|n| *n > 0)?;
+    String::from_utf16(wide.get(..n)?).ok()
+}
+
+#[cfg(not(windows))]
+fn decode_code_page(_: &[u8], _: u32) -> Option<String> {
+    None
+}
 
 /// Where Windows' text for a block starts in an ASCII-lowercased line.
 fn block_at(low: &str) -> Option<usize> {
-    BLOCKED_TEXTS.iter().filter_map(|t| low.find(t)).min().or_else(|| low.find("os error 4551"))
+    BLOCKED_TEXTS.iter().copied().chain(windows_text()).filter_map(|t| low.find(t)).min().or_else(|| low.find("os error 4551"))
 }
 
 /// Smart App Control's state (`VerifiedAndReputablePolicyState` under
@@ -63,7 +144,8 @@ pub fn state() -> Option<Sac> {
 }
 
 /// The file Windows' application control blocked, from a message or log that carries Windows'
-/// text for it: the last Windows path before that text on its line.
+/// text for it: the module Apache could not load, or the last Windows path before that text on
+/// its line.
 pub fn blocked_file(text: &str) -> Option<String> {
     static PATH: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     let re = PATH.get_or_init(|| regex::Regex::new(r#"(?i)[a-z]:\\[^"'<>|\r\n]*?\.(?:dll|exe|pyd|node)\b"#).ok()).as_ref()?;
@@ -72,6 +154,12 @@ pub fn blocked_file(text: &str) -> Option<String> {
         let low = line.to_ascii_lowercase();
         let Some(at) = block_at(&low) else { continue };
         let before = &line[..at];
+        // Apache: "Cannot load modules/mod_fcgid.so into server: <Windows' text>".
+        if let Some((_, module)) = before.rsplit_once("Cannot load ") {
+            if let Some((module, _)) = module.split_once(" into server") {
+                return Some(module.to_string());
+            }
+        }
         if let Some(m) = re.find_iter(before).last() {
             let s = m.as_str();
             // The lazy match may start at an earlier path on the line ("(tried: C:\x\pdo (...),
@@ -307,6 +395,38 @@ mod tests {
         let spawn = r"spawn C:\envkit\services\nginx\1.30.7\nginx.exe: Una directiva de Control de aplicaciones bloqueó este archivo. (os error 4551)";
         assert_eq!(blocked_file(spawn).as_deref(), Some(r"C:\envkit\services\nginx\1.30.7\nginx.exe"));
         assert!(!mentions_block("ImportError: DLL load failed while importing _sqlite3: The specified module could not be found."));
+    }
+
+    /// A real message of a Russian Windows: Apache escapes Windows' text.
+    #[cfg(windows)]
+    const RUSSIAN_APACHE: &str = r"Apache refused the new config: httpd.exe: Syntax error on line 150 of ~/AppData/Local/envkit/services/apache/2.4.68/Apache24/conf/httpd.conf: Cannot load modules/mod_fcgid.so into server: \xcf\xee\xeb\xe8\xf2\xe8\xea\xe0 \xf3\xef\xf0\xe0\xe2\xeb\xe5\xed\xe8\xff \xef\xf0\xe8\xeb\xee\xe6\xe5\xed\xe8\xff\xec\xe8 \xe7\xe0\xe1\xeb\xee\xea\xe8\xf0\xee\xe2\xe0\xeb\xe0 \xfd\xf2\xee\xf2 \xf4\xe0\xe9\xeb.";
+
+    #[cfg(windows)]
+    #[test]
+    fn apache_s_escaped_bytes_become_the_text_windows_gave() {
+        let shown = unescape_bytes_in(RUSSIAN_APACHE, 1251);
+        assert!(shown.ends_with("Cannot load modules/mod_fcgid.so into server: Политика управления приложениями заблокировала этот файл."), "{shown}");
+        assert!(mentions_block(&shown));
+        assert_eq!(blocked_file(&shown).as_deref(), Some("modules/mod_fcgid.so"));
+    }
+
+    #[test]
+    fn only_apache_s_byte_escapes_are_decoded() {
+        // UTF-8 bytes read the same everywhere.
+        assert_eq!(unescape_bytes(r"open \xc3\xa9.conf"), "open é.conf");
+        // A real backslash (Apache doubles it), a short escape, an ASCII one, and other letters.
+        for same in [r"C:\\xcf\\xee", r"C:\xampp\apache", r"a \x", r"a \x0a b", "é \\xc3\\xa9"] {
+            assert_eq!(unescape_bytes(same), same);
+        }
+    }
+
+    #[test]
+    fn a_module_apache_could_not_load_for_another_reason_is_no_block() {
+        assert!(!mentions_block("Cannot load modules/mod_fcgid.so into server: The specified module could not be found."));
+        assert_eq!(
+            blocked_file("httpd.exe: Syntax error on line 150 of C:/e/conf/httpd.conf: Cannot load modules/mod_fcgid.so into server: An Application Control policy has blocked this file.").as_deref(),
+            Some("modules/mod_fcgid.so")
+        );
     }
 
     #[test]
