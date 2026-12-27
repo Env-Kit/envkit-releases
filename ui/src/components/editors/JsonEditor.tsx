@@ -4,6 +4,7 @@ import { json } from '@codemirror/lang-json';
 import { keymap } from '@codemirror/view';
 import { Prec } from '@codemirror/state';
 import { vscodeDark, vscodeLight } from '@uiw/codemirror-theme-vscode';
+import { editorSearch } from '@/lib/editor-search';
 import { useTheme } from '@/lib/theme';
 
 /**
@@ -26,6 +27,7 @@ export default function JsonEditor({
   const { theme } = useTheme();
   const extensions = useMemo(
     () => [
+      editorSearch,
       json(),
       Prec.highest(
         keymap.of([
