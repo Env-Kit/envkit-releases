@@ -153,12 +153,18 @@ pub fn toggle(app: &AppHandle, icon: Option<Area>) {
     tauri::async_runtime::spawn(async move {
         // WebView2 not up for a moment (sleep, an Edge WebView2 Runtime update, a busy profile): wry
         // asks for a fresh environment on every build, so again after a beat.
-        let built = crate::retry_webview_busy(crate::WEBVIEW_TRIES, RETRY_PAUSE, || create_once_free(&app, &sh), |e| {
-            crate::trace(&format!("popover: WebView2 not up, retrying: {e}"));
-            if let Some(w) = app.get_webview_window(LABEL) {
-                let _ = w.destroy();
-            }
-        });
+        // On a blocking thread: the waits between two tries would hold up the other async tasks.
+        let (a, s) = (app.clone(), sh.clone());
+        let built = tauri::async_runtime::spawn_blocking(move || {
+            crate::retry_webview_busy(crate::WEBVIEW_TRIES, RETRY_PAUSE, || create_once_free(&a, &s), |e| {
+                crate::trace(&format!("popover: WebView2 not up, retrying: {e}"));
+                if let Some(w) = a.get_webview_window(LABEL) {
+                    let _ = w.destroy();
+                }
+            })
+        })
+        .await
+        .unwrap_or_else(Err);
         sh.popover.building.store(false, Ordering::SeqCst);
         match built {
             Ok(w) if sh.popover.want_shown.load(Ordering::SeqCst) => show_at(&app, &sh, &w, icon),

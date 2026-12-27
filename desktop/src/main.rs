@@ -407,17 +407,28 @@ fn recreate_main(app: &AppHandle, route: Option<String>) {
         let kept = unload::take_kept(&shared.unload);
         let start = kept.script();
         shared.unload.ready.store(false, Ordering::SeqCst);
-        let built = retry_webview_busy(WEBVIEW_TRIES, Duration::from_millis(1500), || create_main(&app, &shared, &start, true), |e| {
-            trace(&format!("main window: WebView2 busy, retrying: {e}"));
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.destroy();
-            }
-        });
+        // On a blocking thread: the waits between two tries would hold up the other async tasks.
+        let (a, s) = (app.clone(), shared.clone());
+        let built = tauri::async_runtime::spawn_blocking(move || {
+            retry_webview_busy(WEBVIEW_TRIES, Duration::from_millis(1500), || create_main(&a, &s, &start, true), |e| {
+                trace(&format!("main window: WebView2 busy, retrying: {e}"));
+                if let Some(w) = a.get_webview_window("main") {
+                    let _ = w.destroy();
+                }
+            })
+        })
+        .await
+        .unwrap_or_else(Err);
         if let Some(t) = *shared.unload.reopen_at.guard() {
             trace(&format!("reopen built {} ms", t.elapsed().as_millis()));
             if under_runner() {
                 let _ = report_line(&format!("reopen built {} ms", t.elapsed().as_millis()));
             }
+        }
+        if built.is_err() && app.get_webview_window("main").is_none() {
+            // The next try opens where this one would have. Before the next one may start: it
+            // could be asked for a newer route, which this one must not replace.
+            unload::put_back(&shared.unload, kept);
         }
         shared.recreating.store(false, Ordering::SeqCst);
         match built {
@@ -444,8 +455,6 @@ fn recreate_main(app: &AppHandle, route: Option<String>) {
             // Belt and braces: another path made the window while this one was being built.
             Err(_) if app.get_webview_window("main").is_some() => show_main(&app),
             Err(e) => {
-                // The next try opens where this one would have.
-                unload::put_back(&shared.unload, kept);
                 let e = e.to_string();
                 if webview2_transient(&e) {
                     tray::say_no_window(&app);
