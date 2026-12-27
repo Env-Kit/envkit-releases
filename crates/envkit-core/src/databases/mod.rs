@@ -14,4 +14,5 @@ pub mod pg_probe;
 pub mod pgvector;
 pub mod db_users;
 pub mod oracle_mysql;
+pub mod root_tcp;
 pub mod db_server;

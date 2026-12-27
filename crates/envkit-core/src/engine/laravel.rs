@@ -214,6 +214,10 @@ impl Engine {
     /// Makes `name` on `service` unless it exists; true when this call made it.
     pub(crate) async fn ensure_database(&self, service: &str, name: &str) -> Result<bool, String> {
         let list = self.db("list", service, None).await?;
+        if service == "mariadb" {
+            let (data, ports) = (self.data.clone(), self.config.get().ports.clone());
+            tokio::task::spawn_blocking(move || crate::databases::root_tcp::ensure(&data, &ports)).await.map_err(|e| e.to_string())??;
+        }
         if list.as_array().is_some_and(|a| a.iter().any(|d| d == name)) {
             return Ok(false);
         }
