@@ -222,9 +222,99 @@ pub fn lint(text: &str) -> Option<String> {
     (depth > 0).then(|| "A “{” block is never closed — add the missing “}”.".to_string())
 }
 
+/// The site whose extra directives hold line `line` (1-based) of the rendered config (a port of
+/// siteOwningGeneratedLine). None for a line EnvKit wrote itself.
+fn site_owning_line(conf: &str, line: usize) -> Option<String> {
+    let lines: Vec<&str> = conf.lines().map(str::trim).collect();
+    if line == 0 || line > lines.len() {
+        return None;
+    }
+    for l in lines[..line].iter().rev() {
+        // The markers wrap the extras below the block's header, so either of these means the
+        // line is in the generated part (not `}`: the user's own `location {}` closes with one).
+        if l.starts_with(END) || l.starts_with("server {") {
+            return None;
+        }
+        if let Some(name) = l.strip_prefix(BEGIN) {
+            return Some(name.trim().to_string()).filter(|n| !n.is_empty());
+        }
+    }
+    None
+}
+
+/// What to add to an `nginx -t` refusal whose line is in a site's extra directives: that site and
+/// where to edit them. The check covers every site, so without it adding a site failed on another
+/// site's line and the error named only nginx.conf. `conf` is the
+/// rendered nginx.conf nginx was given, `conf_path` its path.
+pub fn refusal_hint(error: &str, conf_path: &str, conf: &str) -> Option<String> {
+    let at = format!(" in {}:", conf_path.replace('\\', "/")).to_ascii_lowercase();
+    let emerg = error.lines().find(|l| l.contains("[emerg]"))?.replace('\\', "/");
+    let (what, line) = emerg.to_ascii_lowercase().rfind(&at).and_then(|i| Some((emerg.get(..i)?.to_string(), emerg.get(i + at.len()..)?.trim().parse().ok()?)))?;
+    let site = site_owning_line(conf, line)?;
+    let missing = what.split_once("open() \"").and_then(|(_, r)| r.split_once("\" failed (2:")).map(|(f, _)| f);
+    let fix = match missing {
+        Some(f) => format!("They include {f}, which doesn't exist (moved, renamed, or on a drive that isn't connected). Put the file back, or fix or remove that line"),
+        None => "Fix or remove that line".to_string(),
+    };
+    Some(format!(
+        "The failing line comes from the custom nginx directives of site \"{site}\" (Sites → {site} → Rewrites → Extra nginx directives). {fix}, then try again: nginx refuses every site's changes until then."
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MAC_CONF: &str = "/Users/a/Library/Application Support/envkit/conf/nginx/nginx.conf";
+
+    /// nginx.conf with blog's include on line 112, the line the error names.
+    fn blog_conf() -> String {
+        let mut lines = vec!["    # generated".to_string(); 108];
+        lines.extend(
+            [
+                "    server {",
+                "        server_name blog.test;",
+                "        # envkit-extra:begin blog",
+                "        include \"/Volumes/Work Disk/Sites/blog/webserver-configs/security.conf\";",
+                "        # envkit-extra:end",
+                "        location / { }",
+                "    }",
+            ]
+            .map(String::from),
+        );
+        lines.join("\n")
+    }
+
+    /// What nginx says when the included file is gone.
+    const GONE_INCLUDE: &str = "nginx: [emerg] open() \"/Volumes/Work Disk/Sites/blog/webserver-configs/security.conf\" failed (2: No such file or directory) in /Users/a/Library/Application Support/envkit/conf/nginx/nginx.conf:112\nnginx: configuration file /Users/a/Library/Application Support/envkit/conf/nginx/nginx.conf test failed";
+
+    #[test]
+    fn a_missing_include_names_the_site_and_the_file() {
+        let h = refusal_hint(GONE_INCLUDE, MAC_CONF, &blog_conf()).unwrap();
+        assert!(h.contains("custom nginx directives of site \"blog\""), "{h}");
+        assert!(h.contains("They include /Volumes/Work Disk/Sites/blog/webserver-configs/security.conf, which doesn't exist"), "{h}");
+        // Shown to the user with the fix: not an EnvKit fault to report.
+        assert!(!crate::app::error_report::is_benign(GONE_INCLUDE));
+        assert!(crate::app::error_report::is_benign(&format!("site shop was not added: {GONE_INCLUDE}\n\n{h}")));
+    }
+
+    #[test]
+    fn another_mistake_on_an_extra_line_names_the_site_without_a_file() {
+        let e = "nginx: [emerg] unknown directive \"foo\" in C:\\ProgramData\\envkit\\conf\\nginx\\nginx.conf:112";
+        let h = refusal_hint(e, "C:/ProgramData/envkit/conf/nginx/nginx.conf", &blog_conf()).unwrap();
+        assert!(h.contains("site \"blog\"") && h.contains("Fix or remove that line") && !h.contains("doesn't exist"), "{h}");
+    }
+
+    #[test]
+    fn a_line_envkit_wrote_or_another_file_blames_no_site() {
+        for line in [0, 1, 110, 114, 115, 999] {
+            let e = GONE_INCLUDE.replace("nginx.conf:112", &format!("nginx.conf:{line}"));
+            assert_eq!(refusal_hint(&e, MAC_CONF, &blog_conf()), None, "line {line}");
+        }
+        let custom = GONE_INCLUDE.replace("nginx.conf:112", "custom/shop.conf:112");
+        assert_eq!(refusal_hint(&custom, MAC_CONF, &blog_conf()), None);
+        assert_eq!(refusal_hint("", MAC_CONF, &blog_conf()), None);
+    }
 
     #[test]
     fn php_ini_lines_are_refused_with_the_fix() {

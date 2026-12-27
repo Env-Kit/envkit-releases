@@ -12892,7 +12892,17 @@ impl Engine {
             return blocking(|| check());
         }
         let Some(Ok(spec)) = self.nginx_manifest().map(|m| m.launch_spec(&self.data, &cfg.ports)) else { return Ok(()) };
-        blocking(|| nginx_config_check(&spec, NGINX_TEST_LIMIT))
+        blocking(|| {
+            nginx_config_check(&spec, NGINX_TEST_LIMIT).map_err(|err| {
+                // The rendered files are still the refused ones here (callers roll back afterwards).
+                let conf = self.data.conf("nginx").join("nginx.conf");
+                let hint = std::fs::read_to_string(&conf).ok().and_then(|text| crate::services::nginx_extra::refusal_hint(&err, &conf.to_string_lossy(), &text));
+                match hint {
+                    Some(h) => format!("{err}\n\n{h}"),
+                    None => err,
+                }
+            })
+        })
     }
 
     /// Reloads nginx and returns once the reload has taken effect: until the old
