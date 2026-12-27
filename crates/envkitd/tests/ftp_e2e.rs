@@ -196,3 +196,51 @@ async fn ftp_service_end_to_end_with_curl() {
     let logs = c.call("logs.list", json!({})).await.unwrap();
     assert!(logs.to_string().contains("ftp.log"), "{logs}");
 }
+
+/// Start with no projects folder
+/// yet failed, and "Explain" on that failure did not know the service.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ftp_starts_before_the_first_site_and_can_be_diagnosed() {
+    const REPORTED_START: &str = "Error occurred in handler for 'envkit:services:start': Error: The FTP folder ~\\AppData\\Local\\envkit\\projects doesn't exist. Create it or pick another in Services → FTP → Settings.";
+    const REPORTED_EXPLAIN: &str = "Error occurred in handler for 'envkit:service:explain': Error: no service \"ftp\"";
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, home) = (tmp.path().join("data"), tmp.path().join("home"));
+    for d in [&data, &home] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let port = common::free_port();
+    let (p0, p1) = passive_range();
+    std::fs::write(
+        data.join("config.toml"),
+        format!("[general]\ntld = \"test\"\nmanage_hosts = false\nauto_park = false\n\n[services.ftp]\nport = {port}\npassive_start = {p0}\npassive_end = {p1}\n"),
+    )
+    .unwrap();
+    let (_daemon, c) = common::spawn(&data, &home).await;
+    c.call("ftp.addUser", json!({ "name": "alice", "password": PASS })).await.unwrap();
+    let projects = data.join("projects");
+    let _ = std::fs::remove_dir(&projects);
+    assert!(!projects.exists());
+
+    // Explain reads this diagnosis first.
+    let d = c.call("services.diagnose", json!({ "id": "ftp" })).await.unwrap_or_else(|e| panic!("{REPORTED_EXPLAIN} was the report: {e:?}"));
+    assert_eq!((d["port"].clone(), d["running"].clone()), (json!(port), json!(false)), "{d}");
+    assert!(d["issues"].as_array().unwrap().iter().any(|i| i["kind"] == "missing-datadir"), "{d}");
+
+    c.call("services.start", json!({ "id": "ftp" })).await.unwrap_or_else(|e| panic!("{REPORTED_START} was the report: {}", e.message));
+    assert!(projects.is_dir());
+    let d = c.call("services.diagnose", json!({ "id": "ftp" })).await.unwrap();
+    assert_eq!((d["running"].clone(), d["issues"].clone()), (json!(true), json!([])), "{d}");
+    c.call("stop_service", json!({ "name": "ftp" })).await.unwrap();
+
+    // A folder picked in Settings that is gone is named, not made; Repair makes it and starts.
+    let picked = tmp.path().join("picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    c.call("ftp.saveSettings", json!({ "patch": { "root": picked } })).await.unwrap();
+    std::fs::remove_dir(&picked).unwrap();
+    let e = c.call("services.start", json!({ "id": "ftp" })).await.unwrap_err();
+    assert!(e.message.contains("doesn't exist. Create it or pick another in Services → FTP → Settings."), "{}", e.message);
+    assert!(!picked.exists());
+    let r = c.call("services.repair", json!({ "id": "ftp" })).await.unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!((r["started"].clone(), r["diagnosis"]["running"].clone()), (json!(true), json!(true)), "{r}");
+    assert!(picked.is_dir());
+}

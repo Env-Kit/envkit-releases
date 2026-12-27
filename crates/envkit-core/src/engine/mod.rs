@@ -16928,6 +16928,9 @@ Last check: {why}"));
     }
 
     fn service_probe(&self, id: &str) -> Result<crate::services::service_doctor::Probe, String> {
+        if id == crate::services::ftp::UNIT {
+            return Ok(self.ftp_probe());
+        }
         let Some(m) = self.manifests.iter().find(|m| m.id == id) else {
             return self.extra_probe(id);
         };
@@ -17072,8 +17075,10 @@ Last check: {why}"));
         if regenerated.is_ok() {
             applied.push("regenerated configuration".into());
         }
-        let (started, error) = match self.supervisor.start_up(id).await {
-            Ok(_) => (true, None),
+        // FTP runs inside the engine, not under the supervisor.
+        let start = if id == crate::services::ftp::UNIT { self.ftp_start().await.map(|_| ()) } else { self.supervisor.start_up(id).await.map(|_| ()) };
+        let (started, error) = match start {
+            Ok(()) => (true, None),
             Err(e) => (false, Some(e)),
         };
         let mut out = json!({ "applied": applied, "started": started, "diagnosis": self.diagnose_service(id)? });
