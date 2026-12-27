@@ -93,6 +93,13 @@ describe('siteNameFromFolder', () => {
   it('falls back to a usable name when nothing survives sanitizing', () => {
     expect(siteNameFromFolder('/Users/me/مشروع')).toBe('my-site');
   });
+
+  it('drops what a site name cannot start or end with (invalid site name "-be")', () => {
+    expect(siteNameFromFolder('C:\\projects\\متجر-be')).toBe('be');
+    expect(siteNameFromFolder('C:\\projects\\shop-متجر')).toBe('shop');
+    expect(siteNameFromFolder('/Users/me/_shop')).toBe('shop');
+    expect(siteNameFromFolder('/Users/me/متجر-')).toBe('my-site');
+  });
 });
 
 describe('classifyFirstSiteError', () => {

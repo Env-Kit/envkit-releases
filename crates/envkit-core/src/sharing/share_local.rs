@@ -1568,6 +1568,8 @@ mod tests {
         // Visitors may use Vite: the share answers for it, on the port it has now.
         engine.config.update_site("shop", |s| {
             s.share_allow = vec!["vite".into()];
+            // The name it is shared as: without it, the apply after Vite's new port ends the share.
+            s.share_subdomain = Some("shop-demo".into());
             Ok(())
         }).unwrap();
         let site = engine.config.get().sites.into_iter().find(|s| s.name == "shop").unwrap();

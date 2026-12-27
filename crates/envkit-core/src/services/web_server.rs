@@ -198,9 +198,46 @@ pub fn extra_port_clash(cfg: &crate::settings::config::Config, raw: &[(String, u
     None
 }
 
+/// A web server whose HTTP and HTTPS ports `next` makes the same: it can't start on them (nginx:
+/// `a duplicate listen 0.0.0.0:8080`). Only a server whose ports changed from `before` is
+/// checked, so a pair saved like that earlier never blocks saving another port.
+pub fn same_http_https_port(before: &crate::settings::config::Ports, next: &crate::settings::config::Ports) -> Option<String> {
+    ["nginx", "apache", "caddy", "frankenphp"].into_iter().find_map(|id| {
+        let (http, https) = ports(next, id);
+        let name = label(id);
+        (http == https && ports(before, id) != (http, https))
+            .then(|| format!("{name} HTTP port {http} is also {name} HTTPS's port. Pick another port for {name} in Settings → Ports."))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// nginx's HTTP and HTTPS ports both saved as 8080, so
+    /// it stopped and `nginx: [emerg] a duplicate listen 0.0.0.0:8080` was the only answer.
+    #[test]
+    fn one_port_for_http_and_https_is_refused_only_when_it_is_new() {
+        let before = crate::settings::config::Ports::default();
+        for id in ["nginx", "apache", "caddy", "frankenphp"] {
+            let mut next = before.clone();
+            assert_eq!(same_http_https_port(&before, &next), None);
+            set_ports(&mut next, id, (8080, 8443));
+            assert_eq!(same_http_https_port(&before, &next), None, "{id}");
+            set_ports(&mut next, id, (8080, 8080));
+            let name = label(id);
+            let e = same_http_https_port(&before, &next).unwrap();
+            assert_eq!(e, format!("{name} HTTP port 8080 is also {name} HTTPS's port. Pick another port for {name} in Settings → Ports."));
+            // The user's own input, answered in the window: not an EnvKit error to report.
+            assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:ports:set': Error: {e}")));
+            // Saved like that by an older version: another port can still be changed.
+            let mut later = next.clone();
+            later.redis = 6390;
+            assert_eq!(same_http_https_port(&next, &later), None, "{id}");
+        }
+        // The report itself stays one: any other way to get there is EnvKit's fault.
+        assert!(!crate::app::error_report::is_benign("Error occurred in handler for 'envkit:ports:set': Error: The ports are saved, but not every service came back on them:\n\nnginx didn't start on port 8080, 8080: nginx exited while starting (exit status: 1): nginx: [emerg] a duplicate listen 0.0.0.0:8080 in ~/Library/Application Support/envkit/conf/nginx/nginx.conf:37"));
+    }
 
     #[test]
     fn extras_and_their_port_clashes() {

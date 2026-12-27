@@ -108,6 +108,9 @@ async fn pgvector_status_and_install_follow_the_install_folder() {
     let (_daemon, c) = common::spawn(&data, &home).await;
     let e = c.call("postgres.pgvectorStatus", json!({ "version": "17;x" })).await.unwrap_err();
     assert_eq!(e.message, "Invalid PostgreSQL version: 17;x");
+    // A folder named like EDB's download.
+    let s = c.call("postgres.pgvectorStatus", json!({ "version": "19.0-3" })).await.unwrap();
+    assert_eq!((s["pgMajor"].clone(), s["unavailableReason"].clone()), (json!("19"), json!("not-installed")), "{s}");
     let s = c.call("postgres.pgvectorStatus", json!({ "version": "17.2" })).await.unwrap();
     assert_eq!(s["unavailableReason"], "not-installed", "{s}");
 

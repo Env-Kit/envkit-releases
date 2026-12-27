@@ -1057,6 +1057,13 @@ fn config_test_failure(label: &str, stderr: &[u8], stdout: &[u8], code: Option<i
             Some(c) => format!("its config check exited with code {c} and printed nothing"),
             None => "its config check was stopped and printed nothing".to_string(),
         });
+    let reason = if label == "Apache" { crate::os::app_control::unescape_bytes(&reason).into_owned() } else { reason };
+    // Windows refusing a module (Smart App Control; mod_fcgid's download carries no signature)
+    // is nothing in the config: say what was blocked and what to do.
+    if crate::os::app_control::mentions_block(&reason) {
+        let file = crate::os::app_control::blocked_file(&reason);
+        return format!("{label} can't start on this PC: {}", crate::os::app_control::hint(file.as_deref()));
+    }
     format!("{label} refused the new config: {reason}")
 }
 
@@ -1226,6 +1233,19 @@ fn units_of_ports(moved: &[&str]) -> Vec<&'static str> {
     units
 }
 
+/// A port that `next` (ports.get's shape) moves onto one that another of EnvKit's services holds,
+/// as (the moved service's unit, the port, the holder's unit). Only a holder that `runs` counts:
+/// that start is certain to fail, while services that never run together may share a port (every
+/// web server's 80). `skip` names the moved units that aren't started: the web servers not in use.
+fn moved_onto_running(before: &Value, next: &Value, runs: &dyn Fn(&str) -> bool, skip: &dyn Fn(&str) -> bool) -> Option<(&'static str, u64, &'static str)> {
+    let unit = |k: &str| units_of_ports(&[k]).first().copied();
+    let ports: Vec<(&'static str, u64, bool)> = next.as_object()?.iter().filter_map(|(k, v)| Some((unit(k)?, v.as_u64()?, before.get(k) != Some(v)))).collect();
+    ports.iter().filter(|(id, _, moved)| *moved && !skip(id)).find_map(|(id, port, _)| {
+        let (holder, ..) = ports.iter().find(|(other, p, _)| p == port && other != id && runs(other))?;
+        Some((*id, *port, *holder))
+    })
+}
+
 /// One line of a port save's failure: the service that is stopped now and the port it was moved
 /// to. Settings → Ports reads this wording (lib/port-save.ts `portsNotStarted`).
 fn port_restart_failure(label: &str, ports: &[String], reason: &str) -> String {
@@ -1234,7 +1254,8 @@ fn port_restart_failure(label: &str, ports: &[String], reason: &str) -> String {
 
 #[cfg(test)]
 mod units_of_ports_tests {
-    use super::{port_restart_failure, units_of_ports, EXTRA_UNITS, PORT_PATCH_KEYS, RAW_PORTS};
+    use super::{moved_onto_running, port_restart_failure, units_of_ports, EXTRA_UNITS, PORT_PATCH_KEYS, RAW_PORTS};
+    use serde_json::json;
 
     /// The service and the port are named, and the user's own program on the new port is not
     /// reported as an EnvKit error; another failure in the same save is.
@@ -1247,6 +1268,35 @@ mod units_of_ports_tests {
         let crash = port_restart_failure("Mailpit", &["1026".into(), "8026".into()], "mailpit exited while starting (exit code: 1)");
         assert!(crash.starts_with("Mailpit didn't start on port 1026, 8026: "), "{crash}");
         assert!(!crate::app::error_report::is_benign(&shown(&[&line, &crash])));
+    }
+
+    /// nginx moved to 8000, where EnvKit's own MariaDB runs.
+    #[test]
+    fn a_port_of_another_running_service_is_found_before_it_is_saved() {
+        let before = json!({ "nginxHttp": 80, "nginxSsl": 443, "caddyHttp": 80, "caddySsl": 443, "mysql": 8000, "redis": 6379 });
+        let with = |patch: &[(&str, u16)]| {
+            let mut next = before.clone();
+            for (k, v) in patch {
+                next[*k] = json!(v);
+            }
+            next
+        };
+        let running = |id: &str| matches!(id, "nginx" | "mariadb");
+        let idle_web = |id: &str| id == "caddy";
+        let clash = |next: &serde_json::Value| moved_onto_running(&before, next, &running, &idle_web);
+        assert_eq!(clash(&with(&[("nginxHttp", 8000)])), Some(("nginx", 8000, "mariadb")));
+        assert_eq!(clash(&before), None);
+        // Both moved in one save: what counts is where they end up.
+        assert_eq!(clash(&with(&[("nginxHttp", 8000), ("mysql", 3306)])), None);
+        assert!(clash(&with(&[("nginxHttp", 8001), ("mysql", 8001)])).is_some());
+        // A stopped service's port, and a web server that isn't in use, may be the same.
+        assert_eq!(clash(&with(&[("nginxHttp", 6379)])), None);
+        assert_eq!(clash(&with(&[("caddyHttp", 8000)])), None);
+
+        // The refusal is the user's own input; the failure as it was reported stays an error.
+        let refused = "Error occurred in handler for 'envkit:ports:set': Error: nginx port 8000 is also MariaDB's port. Pick another port for nginx in Settings → Ports.";
+        assert!(crate::app::error_report::is_benign(refused));
+        assert!(!crate::app::error_report::is_benign("Error occurred in handler for 'envkit:ports:set': Error: The ports are saved, but not every service came back on them:\n\nnginx didn't start on port 8000: port 8000 is in use by pid 8716 (~\\AppData\\Local\\envkit\\services\\nodejs\\26.4.0\\node.exe), 14548 (~\\AppData\\Local\\envkit\\services\\mysql\\11.8.10\\bin\\mariadbd.exe)"));
     }
 
     #[test]
@@ -5802,6 +5852,19 @@ impl Engine {
                 }
             }
         }
+        // One port for a web server's HTTP and HTTPS would only stop it.
+        {
+            let before = self.config.get().ports.clone();
+            let mut next = before.clone();
+            for (key, name) in PORT_PATCH_KEYS {
+                if let Some(v) = valid(key) {
+                    crate::settings::config::set_port(&mut next, name, v);
+                }
+            }
+            if let Some(clash) = crate::services::web_server::same_http_https_port(&before, &next) {
+                return Err(clash);
+            }
+        }
         // With a web server also running on its own ports (#234), none of its ports may be
         // another EnvKit port after the save. Without one nothing is checked, as before.
         {
@@ -5819,6 +5882,24 @@ impl Engine {
             }
         }
         let before = self.ports_get();
+        // A port one of EnvKit's running services has: the moved one could only fail on it, so
+        // nothing is saved and nothing stops.
+        {
+            let mut next = before.clone();
+            for key in patch.keys() {
+                if let (Some(slot), Some(p)) = (next.get_mut(key), valid(key)) {
+                    *slot = json!(p);
+                }
+            }
+            let cfg = self.with_installed_extras(self.config.get());
+            let used = |id: &str| id == crate::services::web_server::unit(&cfg.web_server) || crate::services::web_server::extras(&cfg.web_server, &cfg.extra_web_servers).contains(&id);
+            let idle_web = |id: &str| WEB_PORT_KEYS.iter().any(|(w, ..)| *w == id) && !used(id);
+            let runs = |id: &str| self.supervisor.status(id).is_some_and(|s| s.state == State::Running);
+            if let Some((id, port, holder)) = moved_onto_running(&before, &next, &runs, &idle_web) {
+                let name = self.unit_label(id);
+                return Err(format!("{name} port {port} is also {}'s port. Pick another port for {name} in Settings → Ports.", self.unit_label(holder)));
+            }
+        }
         self.config
             .update(|c| {
                 for (key, name) in PORT_PATCH_KEYS {
@@ -12055,7 +12136,7 @@ impl Engine {
         let framework = site.framework();
         let over = cfg.general.get("preferred_editor_overrides").and_then(|o| o.get(&framework)).and_then(Value::as_str);
         let pref = cfg.general.get("preferred_editor").and_then(Value::as_str);
-        let editor = crate::os::editor::open_folder(&site.root, over, pref)?;
+        let editor = crate::os::editor::open_folder(&site.root, over, pref, &self.env_path_dirs())?;
         Ok(json!({ "opened": site.root, "editor": editor }))
     }
 
@@ -12885,7 +12966,17 @@ impl Engine {
             return blocking(|| check());
         }
         let Some(Ok(spec)) = self.nginx_manifest().map(|m| m.launch_spec(&self.data, &cfg.ports)) else { return Ok(()) };
-        blocking(|| nginx_config_check(&spec, NGINX_TEST_LIMIT))
+        blocking(|| {
+            nginx_config_check(&spec, NGINX_TEST_LIMIT).map_err(|err| {
+                // The rendered files are still the refused ones here (callers roll back afterwards).
+                let conf = self.data.conf("nginx").join("nginx.conf");
+                let hint = std::fs::read_to_string(&conf).ok().and_then(|text| crate::services::nginx_extra::refusal_hint(&err, &conf.to_string_lossy(), &text));
+                match hint {
+                    Some(h) => format!("{err}\n\n{h}"),
+                    None => err,
+                }
+            })
+        })
     }
 
     /// Reloads nginx and returns once the reload has taken effect: until the old
@@ -13796,6 +13887,10 @@ impl Engine {
         }
         let node = crate::sites::node_pin::site_dir(&self.data, &site.root);
         let tool = crate::sites::site_scripts::resolve_script_tool(&site.root, node.as_deref());
+        // Without a Node the shell only says "'npm' is not recognized" (envkit-releases#279).
+        if node.is_none() && tool.runner == "npm" {
+            return Err("No Node.js runtime found. Install one in Services → Node.js first.".into());
+        }
         let command = crate::sites::site_scripts::render_script_command(&tool, Some(script), false);
         let rest = crate::base::user_path::dirs();
         let php = self.php_cli(site.php.as_deref()).ok().and_then(|(p, _)| p.parent().map(Path::to_path_buf));
@@ -16894,6 +16989,9 @@ Last check: {why}"));
     }
 
     fn service_probe(&self, id: &str) -> Result<crate::services::service_doctor::Probe, String> {
+        if id == crate::services::ftp::UNIT {
+            return Ok(self.ftp_probe());
+        }
         let Some(m) = self.manifests.iter().find(|m| m.id == id) else {
             return self.extra_probe(id);
         };
@@ -17038,8 +17136,10 @@ Last check: {why}"));
         if regenerated.is_ok() {
             applied.push("regenerated configuration".into());
         }
-        let (started, error) = match self.supervisor.start_up(id).await {
-            Ok(_) => (true, None),
+        // FTP runs inside the engine, not under the supervisor.
+        let start = if id == crate::services::ftp::UNIT { self.ftp_start().await.map(|_| ()) } else { self.supervisor.start_up(id).await.map(|_| ()) };
+        let (started, error) = match start {
+            Ok(()) => (true, None),
             Err(e) => (false, Some(e)),
         };
         let mut out = json!({ "applied": applied, "started": started, "diagnosis": self.diagnose_service(id)? });
@@ -19601,6 +19701,24 @@ mod tests {
             "Apache refused the new config: its config check exited with code 0xC0000005 and printed nothing"
         );
         assert_eq!(config_test_failure("Apache", b"AH00112: bad\n", b"ignored", Some(1)), "Apache refused the new config: AH00112: bad");
+    }
+
+    /// Smart App Control blocked mod_fcgid.so, and the switch to
+    /// Apache failed with "refused its config" and Windows' reason as escaped bytes.
+    #[test]
+    fn a_module_windows_blocked_is_not_a_config_error() {
+        use super::config_test_failure;
+        let line = "httpd.exe: Syntax error on line 150 of C:/envkit/services/apache/2.4.68/Apache24/conf/httpd.conf: Cannot load modules/mod_fcgid.so into server: ";
+        for text in ["An Application Control policy has blocked this file.", "Политика управления приложениями заблокировала этот файл."] {
+            let m = config_test_failure("Apache", format!("{line}{text}\r\n").as_bytes(), b"", Some(1));
+            assert!(m.starts_with("Apache can't start on this PC: Windows blocked modules/mod_fcgid.so (Smart App Control or an application control policy)"), "{m}");
+        }
+        // Any other reason stays Apache's own, readable.
+        let m = config_test_failure("Apache", format!(r"{line}\xd0\x9d\xd0\xb5\xd1\x82").as_bytes(), b"", Some(1));
+        assert_eq!(m, format!("Apache refused the new config: {line}Нет"));
+        // Another server's text is left alone: there it is a path.
+        let m = config_test_failure("Nginx", br"open C:\xdebug\a.conf failed", b"", Some(1));
+        assert_eq!(m, r"Nginx refused the new config: open C:\xdebug\a.conf failed");
     }
 
     /// FrankenPHP 1.13.0's `validate` on a broken custom file (Windows): no `Error:` line, the

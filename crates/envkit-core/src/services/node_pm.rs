@@ -35,6 +35,21 @@ fn node_exec_path(node: &Path) -> Option<PathBuf> {
     (out.status.success() && !p.is_empty()).then(|| PathBuf::from(p))
 }
 
+/// No npm for this Node: what to do about it, and for a Node EnvKit didn't install, where it says
+/// it runs from (`reported`, None when it didn't answer), which is what tells a launcher apart.
+fn npm_missing(node: &Path, own: bool, reported: Option<&Path>) -> String {
+    let at = format!("npm was not found next to {}.", node.display());
+    if own {
+        return format!("{at} Its npm files are missing: uninstall this version in Services → Node.js, install it again, then retry.");
+    }
+    let from = match reported {
+        Some(p) if p != node => format!(" It runs {}, which has no npm either.", p.display()),
+        Some(_) => String::new(),
+        None => " It didn't say where it runs from.".into(),
+    };
+    format!("{at}{from} EnvKit didn't install this Node.js. Install one in Services → Node.js, then retry.")
+}
+
 /// `node_modules` under an npm global prefix.
 pub fn global_modules_dir(prefix: &Path) -> PathBuf {
     if cfg!(windows) { prefix.join("node_modules") } else { prefix.join("lib").join("node_modules") }
@@ -284,10 +299,18 @@ impl Engine {
             return Err("No Node.js runtime found. Install one in Services → Node.js first.".into());
         };
         let npm_cli = {
-            let (d, n) = (dir.clone(), node.clone());
-            tokio::task::spawn_blocking(move || resolve_npm_cli_for(&d, &n, || node_exec_path(&n))).await.map_err(|e| e.to_string())?
-        }
-        .ok_or_else(|| format!("npm was not found next to {}.", node.display()))?;
+            let (d, n, data) = (dir.clone(), node.clone(), self.data.clone());
+            tokio::task::spawn_blocking(move || {
+                let mut reported = None;
+                resolve_npm_cli_for(&d, &n, || {
+                    reported = node_exec_path(&n);
+                    reported.clone()
+                })
+                .ok_or_else(|| npm_missing(&n, crate::sites::node_pin::envkit_versions(&data).iter().any(|(_, x)| *x == d), reported.as_deref()))
+            })
+            .await
+            .map_err(|e| e.to_string())??
+        };
         let path = command_path(&dir, &paths);
         let rec = crate::base::progress::Recorder::default();
         let argv = |force: bool| std::iter::once(npm_cli.to_string_lossy().into_owned()).chain(install_args(pm, force)).collect::<Vec<_>>();
@@ -323,6 +346,20 @@ mod tests {
         assert_eq!(found.as_deref().and_then(|p| std::fs::canonicalize(p).ok()), std::fs::canonicalize(&cli).ok());
         assert_eq!(resolve_npm_cli_for(&shim, &node, || None), None, "no npm anywhere: still the clear error");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_node_without_npm_says_what_to_do() {
+        // A real message, up to the full stop.
+        let was = r"npm was not found next to D:\tools\node\bin\node.exe.";
+        let node = Path::new(r"D:\tools\node\bin\node.exe");
+        let next = "EnvKit didn't install this Node.js. Install one in Services → Node.js, then retry.";
+        assert_eq!(npm_missing(node, false, Some(node)), format!("{was} {next}"));
+        assert_eq!(npm_missing(node, false, None), format!("{was} It didn't say where it runs from. {next}"));
+        assert_eq!(npm_missing(node, false, Some(Path::new(r"D:\n\node.exe"))), format!(r"{was} It runs D:\n\node.exe, which has no npm either. {next}"));
+        // EnvKit's own Node, its npm gone.
+        let own = npm_missing(Path::new(r"C:\ProgramData\envkit\services\nodejs\26.4.0\node.exe"), true, None);
+        assert_eq!(own, r"npm was not found next to C:\ProgramData\envkit\services\nodejs\26.4.0\node.exe. Its npm files are missing: uninstall this version in Services → Node.js, install it again, then retry.");
     }
 
     #[test]

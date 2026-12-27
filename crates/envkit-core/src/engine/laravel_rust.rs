@@ -729,7 +729,7 @@ impl Engine {
     pub async fn laravel_rust_prepare_plan(&self, name: &str) -> Result<Value, String> {
         let site = self.site_record(name)?;
         if !lr::is_project(&site.root) {
-            return Err(format!("\"{name}\" is not a Laravel for Rust app (Cargo.toml does not depend on laravel-rust)."));
+            return Err(lr::not_an_app(name));
         }
         let root = site.root.clone();
         let env_path = root.join(".env");
@@ -771,7 +771,7 @@ impl Engine {
     pub async fn laravel_rust_prepare(&self, name: &str, set_env: bool, migrate: bool) -> Result<Value, String> {
         let site = self.site_record(name)?;
         if !lr::is_project(&site.root) {
-            return Err(format!("\"{name}\" is not a Laravel for Rust app."));
+            return Err(lr::not_an_app(name));
         }
         let env_path = site.root.join(".env");
         // Put back when this fails. One that can't be read stops it here: the roll-back would take
@@ -897,7 +897,7 @@ impl Engine {
     pub async fn laravel_rust_run(&self, name: &str, action: &str) -> Result<Value, String> {
         let site = self.site_record(name)?;
         if !lr::is_project(&site.root) {
-            return Err(format!("\"{name}\" is not a Laravel for Rust app."));
+            return Err(lr::not_an_app(name));
         }
         let root = site.root.clone();
         let data = self.data.clone();

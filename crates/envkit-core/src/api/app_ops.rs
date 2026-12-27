@@ -49,7 +49,7 @@ pub static OPS: &[OpDef] = &[
     op("update.download", "Download the update a check found and check its signature against the trusted keys; each downloading status goes out as an update.status event (and a progress line with opId): the status", true, &["opId?"]),
     op("update.installFailed", "The window could not install the downloaded update: its error status becomes the update status for every client", true, &["status:object"]),
     op("update.prepareInstall", "For the window's installer: the downloaded update ({version, file, target, manifest, pubkey, required}), verified again; pins the data directory and records the attempt", true, &[]),
-    op("cli.panelStatus", "Tools → Git & CLI: {git, gh, laravel, gitContextMenu}", false, &[]),
+    op("cli.panelStatus", "Tools → Git & CLI: {git, gh, ghInfo (gh.status), laravel, gitContextMenu}", false, &[]),
     op("pie.status", "PIE (PHP extension installer): {installed, dir, pharPath}", false, &[]),
     op("pie.install", "Install PIE (the checked mirror phar) into <data>/tools/pie with its launcher, then sync PATH: pie.status", true, &[]),
     op("share.listNames", "Subdomains this install reserved on the share broker: {names, max}", false, &[]),
@@ -72,8 +72,8 @@ pub static OPS: &[OpDef] = &[
     op("cmder.saveAlias", "Add or change a Cmder alias: the list", true, &["name", "command"]),
     op("cmder.removeAlias", "Remove a Cmder alias: the list", true, &["name"]),
     op("git.contextMenuStatus", "Windows: whether Git Bash Here is in Explorer's context menu (read-only; false elsewhere)", false, &[]),
-    op("gh.status", "GitHub CLI: {installed, dir, ghExe, source: bundled | system | null} (EnvKit's copy in <data>/tools/gh, else the one on PATH on Windows)", false, &[]),
-    op("gh.install", "Windows: install the GitHub CLI into <data>/tools/gh (mirror first; progress lines with opId): gh.status", true, &["opId?"]),
+    op("gh.status", "GitHub CLI: {installed, dir, ghExe, source: bundled | system | null, version, bundledVersion, updateAvailable} (EnvKit's copy in <data>/tools/gh, else the one on PATH on Windows)", false, &[]),
+    op("gh.install", "Windows: install the GitHub CLI into <data>/tools/gh, or update the copy there (mirror first; progress lines with opId): gh.status", true, &["opId?"]),
     op("runtime.installAioRuntimes", "Windows: download the All-in-One Runtimes installer and launch it elevated (not waited on): true once launched; false elsewhere", true, &[]),
     op("runtime.installVcRedist", "Windows: make sure this PC has the Microsoft Visual C++ runtime `min` (\"14.50\"; default 14.40) or newer, installing Microsoft's redistributable (signature checked, one permission prompt) when it hasn't: {outcome: installed | restart | alreadyCurrent | declined | failed, note}", true, &["min?"]),
     op("git.setContextMenu", "Windows: add or remove Git Bash in Explorer's context menu: whether it is there now", true, &["enable:boolean"]),
@@ -221,7 +221,7 @@ pub async fn call(engine: &Arc<Engine>, name: &str, params: Value) -> Result<Val
             let git = engine.git_tool_status();
             let d = engine.data.clone();
             let (gh, laravel) = blocking(move || {
-                let gh = crate::services::gh_tool::status(&d)["installed"] == json!(true);
+                let gh = crate::services::gh_tool::status(&d);
                 let laravel = crate::services::composer_global::def("laravel").map(|t| crate::services::composer_global::tool_exe(t).exists()).unwrap_or(false);
                 (gh, laravel)
             })
@@ -229,7 +229,7 @@ pub async fn call(engine: &Arc<Engine>, name: &str, params: Value) -> Result<Val
             let ctx = if cfg!(windows) && git["installed"] == json!(true) { json!(crate::os::windows_tools::git_context_menu_installed()) } else { Value::Null };
             Ok(json!({
                 "git": { "installed": git["installed"], "version": git["version"], "bundledVersion": git["bundledVersion"], "updateAvailable": git["updateAvailable"], "source": git["source"] },
-                "gh": gh, "laravel": laravel, "gitContextMenu": ctx,
+                "gh": gh["installed"], "ghInfo": gh, "laravel": laravel, "gitContextMenu": ctx,
             }))
         }
         "pie.status" => Ok(crate::services::pie::status(&engine.data)),

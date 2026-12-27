@@ -111,8 +111,9 @@ pub fn diagnose(p: &Probe, label: &str, os: &Os) -> Value {
     // Windows' application control (Smart App Control) refused a program or DLL: the log names
     // it (PHP's "Unable to load dynamic library ... (An Application Control policy has blocked
     // this file.)"), Env-Kit/envkit-releases#136.
-    if crate::os::app_control::mentions_block(&p.log_tail) {
-        let file = crate::os::app_control::blocked_file(&p.log_tail);
+    let tail = if p.service == "apache" { crate::os::app_control::unescape_bytes(&p.log_tail) } else { p.log_tail.as_str().into() };
+    if crate::os::app_control::mentions_block(&tail) {
+        let file = crate::os::app_control::blocked_file(&tail);
         issues.push(json!({ "kind": "app-control", "message": crate::os::app_control::hint(file.as_deref()), "fixable": false, "file": file }));
     }
     // The line the server named. Not while it runs: the log is of an earlier start.
