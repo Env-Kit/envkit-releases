@@ -111,6 +111,12 @@ fn needs(root: &Path, framework: &str, php_versions: &PhpVersions) -> Vec<Need> 
 /// `projects.inspect`. `held(port)`: a program already listens there (the user's own MySQL, a
 /// Laragon left running), so the project may already have that server.
 pub fn inspect(root: &Path, php_versions: &PhpVersions, held: &dyn Fn(u16) -> bool) -> Result<Value, String> {
+    if root.is_file() {
+        // A project's .zip dropped on "drop it here". The wizard words this one itself
+        // (onboarding-plan.ts droppedFileName) and it isn't reported (error_report.rs).
+        let name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy();
+        return Err(format!("\"{name}\" is a file, not a folder. Choose the project's folder; extract an archive first."));
+    }
     if !root.is_dir() {
         return Err(format!("{} is not a folder", root.display()));
     }
@@ -164,6 +170,21 @@ mod tests {
     }
 
     const COMPOSER: &str = r#"{"require":{"php":"^8.2","laravel/framework":"^12.0"}}"#;
+
+    #[test]
+    fn a_dropped_file_is_named_and_not_reported() {
+        // It was "Error occurred in handler for
+        // 'envkit:projects:inspect': Error: ~\Documents\my-shop-main.zip is not a folder".
+        let d = project(&[("my-shop-main.zip", "PK")]);
+        let php = PhpVersions { installed: &[], offered: &[], offered_default: None };
+        let why = inspect(&d.path().join("my-shop-main.zip"), &php, &|_| false).unwrap_err();
+        assert_eq!(why, "\"my-shop-main.zip\" is a file, not a folder. Choose the project's folder; extract an archive first.");
+        assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:projects:inspect': Error: {why}")));
+        // A folder that isn't there is still reported.
+        let gone = inspect(&d.path().join("gone"), &php, &|_| false).unwrap_err();
+        assert!(gone.ends_with("gone is not a folder"), "{gone}");
+        assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:projects:inspect': Error: {gone}")));
+    }
 
     #[test]
     fn a_laravel_project_names_its_stack() {
