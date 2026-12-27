@@ -1376,12 +1376,14 @@ mod tests {
     }
 
     /// `unknown directive "absolute_redirect"`: one shared site stopped the whole web server.
+    /// Not on Linux: there the nginx is the system's, never an install folder.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_share_on_an_nginx_before_1_11_8_has_no_absolute_redirect() {
         for (version, old) in [("1.10.3", true), ("1.11.7", true), ("1.11.8", false), ("1.28.0", false)] {
             let tmp = tempfile::tempdir().unwrap();
             let data = DataDir::new(tmp.path().join("data"));
-            let bin = crate::services::installer::install_dir(&data, "nginx", version).join(if cfg!(windows) { "nginx.exe" } else { "nginx" });
+            let bin = crate::services::installer::install_dir(&data, "nginx", version).join(if cfg!(windows) { "nginx.exe" } else { "sbin/nginx" });
             std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
             std::fs::write(&bin, "").unwrap();
             #[cfg(unix)]

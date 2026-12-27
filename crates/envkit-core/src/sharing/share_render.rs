@@ -536,6 +536,7 @@ mod tests {
     fn nginx_makes_no_absolute_redirect_in_a_location() {
         let made = nginx_relative_redirects("        index index.php;\n        location / {\n            try_files $uri $uri/;\n        }\n        location ~ \\.php$ {\n        }\n        # location of nothing {\n", true);
         assert_eq!(made, "        index index.php;\n        location / {\n            absolute_redirect off;\n            try_files $uri $uri/;\n        }\n        location ~ \\.php$ {\n            absolute_redirect off;\n        }\n        # location of nothing {\n");
+        assert_eq!(nginx_relative_redirects("location / {\n}\n", false), "location / {\n    port_in_redirect off;\n}\n");
     }
 
     #[test]
