@@ -2,8 +2,7 @@
 
 The people and companies behind EnvKit. Thank you.
 
-**[Become a sponsor on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or once, or through
-[Ko-fi](https://ko-fi.com/envkit).
+**[Become a sponsor on GitHub](https://github.com/sponsors/Env-Kit)**, monthly or once.
 
 ## Featured sponsors
 
@@ -20,7 +19,7 @@ Names and links of our $10 sponsors appear here.
 
 ## Supporters
 
-Everyone who gave on [Ko-fi](https://ko-fi.com/envkit). You paid for the certificate that signs EnvKit on Windows, which was
+Everyone who gave before GitHub Sponsors was open. You paid for the certificate that signs EnvKit on Windows, which was
 our first goal. Your names are not here only because we never asked if we may print them.
 
 ## What your sponsorship builds
