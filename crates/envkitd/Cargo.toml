@@ -39,7 +39,7 @@ nix.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # The SSH attach stream's output (server.rs), as base64 in its JSON lines.
-base64 = "0.22"
+base64 = "0.23"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

@@ -71,7 +71,7 @@ notify = { version = "6", default-features = false, features = ["macos_fsevent"]
 # Update signatures (updates.rs): the verifier tauri-plugin-updater uses, and base64 for its
 # wrapped key / signature strings.
 minisign-verify = "=0.3.0"
-base64 = "0.22"
+base64 = "0.23"
 # Encrypted exports (.ekx: ekx.rs, the vault backup) and the vault (vault.rs): argon2id +
 # XChaCha20-Poly1305, buffers zeroized. Same versions as the SSH export.
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
