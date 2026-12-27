@@ -43,7 +43,7 @@ fn describe_failure(status: u16, body: &Value) -> (String, String) {
         409 => or("That subdomain is already taken. Try a different name."),
         426 => "This version of EnvKit is too old to use sharing. Update EnvKit and try again.".into(),
         429 => or("You have reached the sharing limit for now. Try again later."),
-        s if s >= 500 => "The share service is unavailable right now. Running shares are unaffected — try again shortly.".into(),
+        s if s >= 500 => "The share service is unavailable right now. Another name won't help, and running shares are unaffected. Try again later, or share the site with Cloudflare Quick Tunnel, which doesn't use this service.".into(),
         s => or(&format!("Share request failed ({s}).")),
     };
     (msg, code)
@@ -1019,6 +1019,18 @@ mod tests {
         assert_eq!(describe_failure(400, &json!({"message": "See Settings → Sharing"})).0, "See Tools → Sharing");
         assert!(describe_failure(403, &json!({"code": "stale_request"})).0.starts_with("Your computer's clock is wrong"));
         assert_eq!(describe_failure(502, &json!({})).1, "http_502");
+    }
+
+    // #280: with the service down for hours, the reporter tried other names, because nothing said
+    // that the name is not the cause or that a quick tunnel still works.
+    #[test]
+    fn a_service_that_is_down_names_the_way_that_still_works() {
+        for status in [500, 502, 503, 504] {
+            let (message, _) = describe_failure(status, &json!({}));
+            // The start is what error_report's list of expected failures looks for.
+            assert!(message.starts_with("The share service is unavailable"), "{message}");
+            assert!(message.contains("Another name won't help") && message.contains("Cloudflare Quick Tunnel"), "{message}");
+        }
     }
 
     #[test]
