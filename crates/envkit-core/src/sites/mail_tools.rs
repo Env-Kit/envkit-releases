@@ -17,6 +17,18 @@ pub fn not_running(port: u16) -> String {
     format!("Mailpit is not running (nothing answers on 127.0.0.1:{port}). Start it with the start_service tool (name \"mailpit\"), then try again.")
 }
 
+/// What a failed call to Mailpit tells the AI tool: a stalled one is running, so "start it"
+/// would do nothing; it needs a restart.
+pub fn unreachable_answer(port: u16, err: String) -> String {
+    if crate::sites::mail::is_stalled(&err) {
+        format!("Mailpit is running but doesn't answer on 127.0.0.1:{port}. Restart it with the restart_service tool (name \"mailpit\"), then try again.")
+    } else if err.starts_with("Mailpit isn't answering") {
+        not_running(port)
+    } else {
+        err
+    }
+}
+
 fn named_entity(name: &str) -> Option<&'static str> {
     Some(match name {
         "amp" => "&",
@@ -393,6 +405,14 @@ pub fn detail_from(msg: &Value, headers: Option<&Value>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_mailpit_is_restarted_not_started() {
+        let stalled = "Mailpit isn't answering: it accepted the connection but sent nothing back, so it looks stuck. Restart Mailpit in Services. (os error 10060)";
+        assert!(unreachable_answer(8025, stalled.into()).contains("restart_service"));
+        assert_eq!(unreachable_answer(8025, "Mailpit isn't answering: Connection refused (os error 61)".into()), not_running(8025));
+        assert_eq!(unreachable_answer(8025, "Mailpit 400: bad".into()), "Mailpit 400: bad");
+    }
 
     const VERIFY: &str = "https://shop.test/email/verify/7/abc?expires=1&amp;signature=xyz";
 

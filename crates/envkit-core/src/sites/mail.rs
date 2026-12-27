@@ -2,6 +2,9 @@
 //! webview page can't reach it cross-origin). Only these calls are forwarded, each to
 //! a fixed `/api/v1` path; a message id is checked before it becomes part of a URL.
 
+use std::path::Path;
+use std::time::Duration;
+
 use serde_json::{json, Value};
 
 fn base(port: u16) -> String {
@@ -17,8 +20,16 @@ fn check_id(id: &str) -> Result<(), String> {
     }
 }
 
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// The list's second try, after the first got no answer within [`TIMEOUT`].
+const RETRY_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(10)).build()
+    agent_for(TIMEOUT)
+}
+
+fn agent_for(timeout: Duration) -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(timeout).build()
 }
 
 fn read(r: Result<ureq::Response, ureq::Error>) -> Result<Option<Value>, String> {
@@ -48,10 +59,50 @@ fn unreachable(e: &str) -> String {
     }
 }
 
+/// Whether an error is [`unreachable`]'s stall: connected, then no answer.
+pub fn is_stalled(err: &str) -> bool {
+    err.starts_with("Mailpit isn't answering: it accepted the connection")
+}
+
+/// A stalled Mailpit's error with what its report needs to tell a huge mailbox from a stuck
+/// process (the report named no cause). Sizes are ranges,
+/// so one fault stays one report. Any other error is returned as it is.
+pub fn with_mailbox_diag(err: String, data_root: &Path, retried: bool) -> String {
+    if !is_stalled(&err) {
+        return err;
+    }
+    let dir = data_root.join("data").join("mailpit");
+    let size = |name: &str| std::fs::metadata(dir.join(name)).map_or("none", |m| size_range(m.len()));
+    let retry = if retried { "; second try timed out too" } else { "" };
+    format!("{err}\n[diag] mailbox={}; wal={}{retry}", size("mailpit.db"), size("mailpit.db-wal"))
+}
+
+fn size_range(bytes: u64) -> &'static str {
+    match bytes / (1024 * 1024) {
+        0..=9 => "under 10 MB",
+        10..=99 => "10-100 MB",
+        100..=999 => "100-1000 MB",
+        _ => "over 1000 MB",
+    }
+}
+
+/// The caught messages. A read Mailpit took and didn't answer in time is asked once more: one
+/// that was only busy, or a PC that slept during the call, then gives the list, not a "stuck" error.
 pub fn list(port: u16, query: Option<&str>, start: usize, limit: usize) -> Result<Value, String> {
+    list_within(port, query, start, limit, TIMEOUT, RETRY_TIMEOUT)
+}
+
+fn list_within(port: u16, query: Option<&str>, start: usize, limit: usize, first: Duration, retry: Duration) -> Result<Value, String> {
+    match list_once(&agent_for(first), port, query, start, limit) {
+        Err(e) if is_stalled(&e) => list_once(&agent_for(retry), port, query, start, limit),
+        r => r,
+    }
+}
+
+fn list_once(agent: &ureq::Agent, port: u16, query: Option<&str>, start: usize, limit: usize) -> Result<Value, String> {
     let q = query.map(str::trim).filter(|q| !q.is_empty());
     let path = if q.is_some() { "search" } else { "messages" };
-    let mut req = agent().get(&format!("{}/{path}", base(port))).query("start", &start.to_string()).query("limit", &limit.clamp(1, 1000).to_string());
+    let mut req = agent.get(&format!("{}/{path}", base(port))).query("start", &start.to_string()).query("limit", &limit.clamp(1, 1000).to_string());
     if let Some(q) = q {
         req = req.query("query", q);
     }
@@ -145,6 +196,55 @@ mod tests {
         let err = read(agent.get(&format!("{}/messages", base(port))).call()).unwrap_err();
         assert!(err.contains("Restart Mailpit in Services"), "{err}");
         let _ = hold.join();
+    }
+
+    /// A listener that holds its first `stalls` connections open without a word, then answers.
+    fn stalls_then_answers(stalls: usize) -> u16 {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut held = vec![];
+            for (i, conn) in l.incoming().enumerate() {
+                let Ok(mut c) = conn else { break };
+                if i < stalls {
+                    held.push(c);
+                    continue;
+                }
+                let _ = c.read(&mut [0u8; 2048]);
+                let body = r#"{"total":1,"unread":1,"messages":[]}"#;
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn a_list_mailpit_did_not_answer_in_time_is_asked_once_more() {
+        let (first, retry) = (Duration::from_millis(400), Duration::from_secs(5));
+        let v = list_within(stalls_then_answers(1), None, 0, 200, first, retry).unwrap();
+        assert_eq!(v["total"], 1);
+        // Stuck for good: two tries, then the error.
+        let err = list_within(stalls_then_answers(usize::MAX), None, 0, 200, first, first).unwrap_err();
+        assert!(is_stalled(&err), "{err}");
+    }
+
+    #[test]
+    fn a_stall_is_reported_with_the_mailbox_size() {
+        // A real message.
+        let e = "Mailpit isn't answering: it accepted the connection but sent nothing back, so it looks stuck. Restart Mailpit in Services. (http://127.0.0.1:8025/api/v1/messages?… Network Error: Network Error: Error encountered in the status line: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (os error 10060))\n[diag] mailpit still counts as running; 127.0.0.1:8025 answers";
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(with_mailbox_diag(e.into(), d.path(), false), format!("{e}\n[diag] mailbox=none; wal=none"));
+        let dir = d.path().join("data").join("mailpit");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::File::create(dir.join("mailpit.db")).unwrap().set_len(20 * 1024 * 1024).unwrap();
+        std::fs::write(dir.join("mailpit.db-wal"), "x").unwrap();
+        assert_eq!(with_mailbox_diag(e.into(), d.path(), true), format!("{e}\n[diag] mailbox=10-100 MB; wal=under 10 MB; second try timed out too"));
+        // Not a stall: nothing added.
+        for other in ["mailpit is not running; start it first", "Mailpit isn't answering: Connection refused (os error 61)", "Mailpit 400: bad"] {
+            assert_eq!(with_mailbox_diag(other.into(), d.path(), true), other);
+        }
+        assert_eq!([size_range(99 << 20), size_range(100 << 20), size_range(1000 << 20)], ["10-100 MB", "100-1000 MB", "over 1000 MB"]);
     }
 
     #[test]
