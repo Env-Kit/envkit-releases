@@ -156,7 +156,7 @@ cargo run --locked
 
 ## Tests and checks
 
-Run what you touched while you work, and all of it before you ask for a review.
+Run what you touched while you work, and all of it before you ask for a review. What each script in `scripts/` is for: [scripts/README.md](../scripts/README.md).
 
 | What | Command |
 |---|---|
@@ -250,13 +250,13 @@ Still stuck? Open an issue with your system, the versions from the first table a
 
 | Commands | Windows | macOS | Linux |
 |---|---|---|---|
-| `node packaging/build.mjs` | Built, December 2026 | Not tried since the build is called EnvKit Dev | Built, December 2026 (Ubuntu 24.04) |
+| `node packaging/build.mjs` | Built, December 2026 | Built, December 2026 (macOS 27, Apple Silicon) | Built, December 2026 (Ubuntu 24.04) |
 | Installing and using that installer | Installs into a folder and an entry of its own, next to an installed EnvKit, and changed nothing else (Windows Server 2022, December 2026). First start, every page, Quit and uninstall worked, without installing a server or adding a site. Uninstalling keeps the data folder | Not tried | The AppImage starts on an Ubuntu 24.04 without the build packages, and served a PHP site on ports 80 and 443 |
-| Type check and UI tests | Passed | Not tried | Passed, with Chrome for `mail-frame.browser.test.ts` |
-| Rust tests, as in CI | Passed | Compiles, tests not run | Passed |
+| Type check and UI tests | Passed | Passed (macOS 27, December 2026) | Passed, with Chrome for `mail-frame.browser.test.ts` |
+| Rust tests, as in CI | Passed | Passed with the fix of [#301](https://github.com/Env-Kit/envkit/pull/301) (macOS 27, December 2026). Without nginx, PHP and the others, so the tests that need them were skipped | Passed |
 | The same with `ENVKIT_REQUIRE_TOOLS=1` and all servers | Not tried on this code | Not tried | Not tried |
 | End-to-end tests of the engine | Passed | Not tried | Passed on code a few commits older, except Typesense, which does not run in Docker Desktop. The SSH tests passed on this code |
-| `cargo clippy … -D warnings` | Passed | Not tried on this code | Passed |
+| `cargo clippy … -D warnings` | Passed | Passed (macOS 27, December 2026) | Passed |
 | Development mode as written here | Works: window, engine, a change in a `.tsx` file. With other ports than 8080 and 8443: nginx, Apache, Caddy, FrankenPHP, and PHP, Laravel, WordPress and Vite sites | Not tried | Works: window, engine, a change in a `.tsx` file, a static and a PHP site |
 
 The Linux results are from Ubuntu 24.04 in a Docker container with a virtual screen. There, `sudo` stood in for the administrator prompt (`pkexec`), and Quit was called without clicking the tray icon, because a virtual screen has none. In both columns, tests without their program were skipped and count as passed. The macOS app was looked into, but not started. The error table comes from the scripts and the usual messages of the tools; not every error was reproduced.
