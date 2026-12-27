@@ -878,9 +878,10 @@ pub fn site_host_slug(name: &str) -> String {
 }
 
 /// Electron's safeSiteName: the name with every character outside `[\w.-]` dropped, else the
-/// folder's name the same way, else `site`.
+/// folder's name the same way, else `site`. What is left at the ends goes too when a site name
+/// can't start or end with it: a folder named `متجر-be` came out as `-be` and was refused.
 pub fn safe_site_name(raw: &str, root: &Path) -> String {
-    let keep = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')).collect::<String>();
+    let keep = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')).collect::<String>().trim_start_matches(['-', '.', '_']).trim_end_matches(['-', '.']).to_string();
     let name = keep(raw.trim());
     if !name.is_empty() {
         return name;
@@ -2626,6 +2627,20 @@ tld = \"test\"
         assert_eq!(safe_site_name(" My App! ", Path::new("/x/y")), "MyApp");
         assert_eq!(safe_site_name("", Path::new("/x/app.demo")), "app.demo");
         assert_eq!(safe_site_name("!!", Path::new("/")), "site");
+    }
+
+    #[test]
+    fn a_folder_name_in_another_script_leaves_a_valid_site_name() {
+        // Real messages: `invalid site name "-be": use letters,
+        // digits, dots, hyphens and underscores`, and "-fe": what was left of the folders' names.
+        for (folder, name) in [("متجر-be", "be"), ("متجر-fe", "fe"), ("shop-متجر", "shop"), ("-be", "be"), ("_shop", "shop"), ("متجر-", "site"), ("my_app.v2", "my_app.v2")] {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path().join(folder);
+            std::fs::create_dir(&root).unwrap();
+            let store = ConfigStore::open(&d.path().join("config.toml")).unwrap();
+            let site = store.add_site(Site { name: folder.into(), root, ..Default::default() }).unwrap();
+            assert_eq!(site.name, name, "{folder}");
+        }
     }
 
     #[test]
