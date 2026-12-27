@@ -638,18 +638,59 @@ impl<R: Read> Read for CountingRead<'_, R> {
 /// The most MariaDB/MySQL take for one statement (both cap max_allowed_packet at 1G).
 const IMPORT_PACKET: u64 = 1 << 30;
 
+/// What [`raise_packet`] left the server with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Packet {
+    /// Raised to 1G; the value to put back.
+    Raised(u64),
+    /// It was at 1G already.
+    AtMost,
+    /// Not known, or it could not be raised (no right to SET GLOBAL).
+    Unknown,
+}
+
 /// For an import: the server's max_allowed_packet raised to 1G for the connections opened
-/// meanwhile (the import's), returning the old value to put back. A dump's extended INSERT
+/// meanwhile (the import's). A dump's extended INSERT
 /// can be bigger than the 64M EnvKit's my.ini sets, and the server then drops the connection:
 /// "ERROR 2013 (HY000) at line 3783: Lost connection to MySQL server during query".
 /// Runtime only (SET GLOBAL): my.ini, the user's setting, stays as it is.
-fn raise_packet(data: &DataDir, ports: &Ports) -> Option<u64> {
-    let now: u64 = crate::databases::db::sql(data, ports, "mariadb", None, "SELECT @@global.max_allowed_packet;").ok()?.trim().parse().ok()?;
+fn raise_packet(data: &DataDir, ports: &Ports) -> Packet {
+    let read = || crate::databases::db::sql(data, ports, "mariadb", None, "SELECT @@global.max_allowed_packet;").ok()?.trim().parse::<u64>().ok();
+    let Some(now) = read() else { return Packet::Unknown };
     if now >= IMPORT_PACKET {
+        return Packet::AtMost;
+    }
+    match crate::databases::db::sql(data, ports, "mariadb", None, &format!("SET GLOBAL max_allowed_packet = {IMPORT_PACKET};")) {
+        Ok(_) => Packet::Raised(now),
+        Err(_) => Packet::Unknown,
+    }
+}
+
+/// The server's error log and its size now, to read later what an import made it say. None for a
+/// server that doesn't log to a file on this computer.
+fn server_log(data: &DataDir, ports: &Ports) -> Option<(PathBuf, u64)> {
+    let said = crate::databases::db::sql(data, ports, "mariadb", None, "SELECT @@global.datadir, @@global.log_error;").ok()?;
+    let (dir, log) = said.trim_end_matches(['\r', '\n']).split_once('\t')?;
+    if log.is_empty() || log == "stderr" {
         return None;
     }
-    crate::databases::db::sql(data, ports, "mariadb", None, &format!("SET GLOBAL max_allowed_packet = {IMPORT_PACKET};")).ok()?;
-    Some(now)
+    let path = Path::new(dir).join(log);
+    let len = std::fs::metadata(&path).ok()?.len();
+    Some((path, len))
+}
+
+/// The hint for an import the server cut off (ERROR 2013 or 2006) although it took statements of up
+/// to 1G: a statement too big is then not the reason, so [`import_hint`]'s advice would send the
+/// user to the wrong setting. `said`: the errors the server logged since the import began.
+fn server_stopped_hint(err: &str, said: Option<&str>) -> Option<String> {
+    if !["ERROR 2013 ", "ERROR 2006 "].iter().any(|c| err.contains(c)) {
+        return None;
+    }
+    let log = match said {
+        Some(said) => format!("Its error log says: {said}"),
+        None => "See its error log on the Logs page.".to_string(),
+    };
+    Some(format!(" The server dropped the connection during the import. Max allowed packet is not the reason (EnvKit had it at 1 GB, the most there is): the server most likely stopped or restarted. {log}"))
 }
 
 /// MariaDB/MySQL's "ERROR 1005 … (errno: 150 "Foreign key constraint is incorrectly formed")":
@@ -745,9 +786,14 @@ fn import_file_with(data: &DataDir, ports: &Ports, engine: &str, database: &str,
     if engine != "mariadb" {
         return import_file_run(data, ports, engine, database, file, feed, on).map_err(|e| format!("{e}{}", import_hint(&e)));
     }
-    let before = raise_packet(data, ports);
-    let r = import_file_run(data, ports, engine, database, file, feed, on).map_err(|e| format!("{e}{}", import_hint(&e)));
-    if let Some(v) = before {
+    let packet = raise_packet(data, ports);
+    let log = server_log(data, ports);
+    let r = import_file_run(data, ports, engine, database, file, feed, on).map_err(|e| {
+        let said = log.as_ref().and_then(|(path, from)| crate::services::supervisor::mysql_errors_since(path, *from, 4));
+        let stopped = if packet == Packet::Unknown { None } else { server_stopped_hint(&e, said.as_deref()) };
+        format!("{e}{}", stopped.as_deref().unwrap_or_else(|| import_hint(&e)))
+    });
+    if let Packet::Raised(v) = packet {
         let _ = crate::databases::db::sql(data, ports, "mariadb", None, &format!("SET GLOBAL max_allowed_packet = {v};"));
     }
     r
@@ -1474,6 +1520,32 @@ mod tests {
             assert!(import_hint(e).contains("Max allowed packet"), "{e}");
         }
         assert_eq!(import_hint("ERROR 1054 (42S22) at line 1: Unknown column"), "");
+    }
+
+    /// With the limit at 1G, "Max allowed packet" sent the user to a setting that could not help.
+    #[test]
+    fn an_import_cut_off_with_the_limit_at_its_most_points_at_the_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("mysql-error.log");
+        std::fs::write(&log, "2026-12-26  9:00:00 0 [ERROR] InnoDB: an older problem\n").unwrap();
+        let from = std::fs::metadata(&log).unwrap().len();
+        let since = || crate::services::supervisor::mysql_errors_since(&log, from, 4);
+        let e = "ERROR 2013 (HY000) at line 184833: Lost connection to server during query";
+        assert_eq!(since(), None);
+        let quiet = server_stopped_hint(e, since().as_deref()).unwrap();
+        assert!(quiet.contains("most likely stopped or restarted") && quiet.ends_with("on the Logs page."), "{quiet}");
+
+        let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+        f.write_all(b"2026-12-27  9:17:00 0 [Note] InnoDB: a note\n2026-12-27  9:17:01 0 [ERROR] InnoDB: The table is full\n").unwrap();
+        let told = server_stopped_hint(e, since().as_deref()).unwrap();
+        assert!(told.ends_with("Its error log says: [ERROR] InnoDB: The table is full"), "{told}");
+        for hint in [&quiet, &told] {
+            let shown = format!("Error occurred in handler for 'envkit:db:import': Error: Failed to import backup.sql into \"shopdb\": {e}{hint}");
+            assert!(!crate::app::error_report::is_benign(&shown), "still reported: {shown}");
+        }
+        // 1153 is the limit itself, and any other error has its own hint.
+        assert_eq!(server_stopped_hint("ERROR 1153 (08S01) at line 2: Got a packet bigger than 'max_allowed_packet' bytes", None), None);
+        assert_eq!(server_stopped_hint("ERROR 1050 (42S01) at line 2: Table 'a' already exists", None), None);
     }
 
     #[test]
