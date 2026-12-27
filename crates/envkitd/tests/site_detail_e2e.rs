@@ -37,6 +37,93 @@ fn opener(home: &Path) -> std::path::PathBuf {
     }
 }
 
+/// envkit-releases#278: PHP worked in the site's Terminal, but in VS Code's terminal it was
+/// "php.exe : The term 'php.exe' is not recognized as the name of a cmdlet, function, script file,
+/// or operable program." An editor opened from EnvKit got the PATH the daemon had started with,
+/// so a folder ticked in Tools → Environment (PATH) after that was missing from it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_in_editor_hands_over_the_ticked_path_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, home) = base(tmp.path());
+    let root = home.join("Sites").join("shop");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("index.php"), "<?php echo 1;").unwrap();
+    std::fs::create_dir_all(data.join("bin")).unwrap(); // the PHP launchers' folder (php:shims)
+    let open = opener(&home);
+    let seen = home.join("path.txt");
+    // Written aside, then moved, so the test never reads half a line.
+    let script = if cfg!(windows) {
+        format!("@echo off\r\n(echo \"%PATH%\")> \"{0}.tmp\"\r\nmove /y \"{0}.tmp\" \"{0}\" >nul\r\n", seen.display())
+    } else {
+        format!("#!/bin/sh\nprintf '\"%s\"\\n' \"$PATH\" > '{0}.tmp' && mv '{0}.tmp' '{0}'\n", seen.display())
+    };
+    std::fs::write(&open, script).unwrap();
+    let (_d, c) = common::spawn_env(&data, &home, &[("ENVKIT_EDITOR_OPENER", &open)]).await;
+    c.call("sites.add", json!({ "name": "shop", "root": root })).await.unwrap();
+    let shims = data.join("bin").display().to_string();
+    let mut paths = vec![];
+    for ticked in [json!([]), json!(["php:shims"])] {
+        c.call("settings.save", json!({ "patch": { "general": { "path_env_selected": ticked } } })).await.unwrap();
+        c.call("sites.openEditor", json!({ "name": "shop" })).await.unwrap();
+        for _ in 0..200 {
+            if seen.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        paths.push(std::fs::read_to_string(&seen).unwrap().trim().trim_matches('"').to_string());
+        std::fs::remove_file(&seen).unwrap();
+    }
+    assert!(!paths[0].contains(&shims), "nothing ticked: {}", paths[0]);
+    assert!(paths[1].starts_with(&shims), "ticked: {}", paths[1]);
+    assert!(paths[1].ends_with(&paths[0]), "the rest is kept: {}", paths[1]);
+}
+
+/// envkit-releases#279: Node.js installed while EnvKit was running. The registry's Path had it, the
+/// daemon's own PATH (from its start) didn't, and Run on `dev` ended with "'npm' is not recognized
+/// as an internal or external command,\noperable program or batch file."
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_script_runs_on_the_node_installed_after_the_daemon_started() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, home) = base(tmp.path());
+    let root = home.join("Sites").join("shop");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("index.php"), "<?php echo 1;").unwrap();
+    std::fs::write(root.join("package.json"), r#"{"scripts":{"build":"vite build","dev":"vite"}}"#).unwrap();
+    let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    let none = home.join("no-nvm");
+    let (_d, c) = common::spawn_env(&data, &home, &[("PATH", &system), ("NVM_HOME", &none), ("NVM_SYMLINK", &none)]).await;
+    c.call("sites.add", json!({ "name": "shop", "root": root })).await.unwrap();
+    let run = json!({ "name": "shop", "script": "dev" });
+
+    // No Node anywhere: said before anything runs.
+    let e = c.call("sites.startScriptRun", run.clone()).await.unwrap_err();
+    assert_eq!(e.message, "No Node.js runtime found. Install one in Services → Node.js first.");
+
+    // Its installer adds the folder to the system Path (here ENVKIT_PATH_TARGET's stand-in).
+    let node = home.join("Program Files").join("nodejs");
+    std::fs::create_dir_all(&node).unwrap();
+    std::fs::write(node.join("node.exe"), "").unwrap();
+    std::fs::write(node.join("npm.cmd"), "@echo fake npm %*\r\n").unwrap();
+    let target = home.join("path-target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("machine.path"), format!("{};{}\\", system.display(), node.display())).unwrap();
+
+    c.call("sites.startScriptRun", run.clone()).await.unwrap();
+    let mut out = Value::Null;
+    for _ in 0..300 {
+        out = c.call("sites.scriptRunOutput", run.clone()).await.unwrap();
+        if out["info"]["state"] != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let text = out["text"].as_str().unwrap();
+    assert!(!text.contains("'npm' is not recognized as an internal or external command,\noperable program or batch file."), "{out}");
+    assert!(out["info"]["state"] == "exited" && text.contains("fake npm run dev"), "{out}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_config_tasks_stream_and_cancel() {
     let tmp = tempfile::tempdir().unwrap();

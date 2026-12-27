@@ -76,7 +76,7 @@ fn filters() -> &'static Filters {
 /// BENIGN_RE.test.
 pub fn is_benign(text: &str) -> bool {
     let f = filters();
-    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || user_input_benign(text) || port_held_benign(text) || start_failure_benign(text)
+    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || port_held_benign(text) || start_failure_benign(text)
 }
 
 /// What the user typed or picked is wrong, and the window says what: a refused nginx value, a
@@ -160,6 +160,22 @@ fn start_failure_benign(text: &str) -> bool {
     rest.split("\n\n").all(|l| line.find(l).is_some_and(|m| is_benign(&l[m.end()..])))
 }
 
+/// Settings → Ports refusing one port for a web server's HTTP and HTTPS
+/// (`web_server::same_http_https_port`): the user's own input, and the answer says what to do.
+fn same_web_port_refusal(text: &str) -> bool {
+    static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"^Error occurred in handler for 'envkit:ports:set': Error: (?:Nginx|Apache|Caddy|FrankenPHP) HTTP port \d+ is also (?:Nginx|Apache|Caddy|FrankenPHP) HTTPS's port\. Pick another port for \w+ in Settings → Ports\.$").ok())
+        .as_ref()
+        .is_some_and(|r| r.is_match(text))
+}
+
+/// Settings → Ports refusing a port another of EnvKit's services has (`Engine::ports_set`): the
+/// user's own input, and the answer says what to do.
+fn own_port_refusal(text: &str) -> bool {
+    static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"^Error occurred in handler for 'envkit:ports:set': Error: [^\n:]+ port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+ in Settings → Ports\.$").ok()).as_ref().is_some_and(|r| r.is_match(text))
+}
+
 /// Site → Run refusing a dev server port outside its range (`engine::dev_port_out_of_range`).
 fn dev_port_refusal(text: &str) -> bool {
     static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
@@ -179,6 +195,8 @@ fn shown_answer_benign(text: &str) -> bool {
             regex::escape(crate::databases::db_snapshots::MYSQL_FK_HINT.trim()),
             regex::escape(crate::databases::db_snapshots::PG_DEPENDENTS_HINT.trim()),
             regex::escape(crate::databases::db_snapshots::MYSQL_FK_NAME_HINT.trim()),
+            // The user's file adds rows or keys to a table that was already there.
+            regex::escape(crate::databases::db_snapshots::MYSQL_EXISTING_TABLE_HINT.trim()),
             // macOS privacy protection on a site's folder.
             format!(r"\(os error 1\){}$", regex::escape(crate::sites::site_env::MAC_PRIVACY_NOTE)),
             // A download that failed on the connection at every source,
@@ -265,6 +283,9 @@ fn caller_input_benign(text: &str) -> bool {
             on("set_site_framework", r"Unknown framework: [^\n]+ \(one of [^\n]+"),
             // Tinker through MCP on a site that isn't Laravel.
             on("tinker_eval", r"Not a Laravel project"),
+            // An agent asking for caught mail with no Mailpit installed: the answer names the tools that
+            // install and start it. A Mailpit that doesn't answer still pages.
+            on("list_mail|read_mail", r"Mailpit is not installed\. Install it with the install_service tool \(id .mailpit.\), then start it with start_service \(name .mailpit.\)\."),
             // Not runtimes, and the window never asks for them: a script on the daemon's socket.
             on("runtimeTool:info", r"Unknown runtime tool: (?:composer|mysql|git|php|node|nginx)"),
             // A typed hostname with a character none may have.
@@ -306,7 +327,7 @@ fn refusal_benign(text: &str) -> bool {
         let p = r"^(?:Error occurred in handler for '[^'\n]*': Error: )?";
         let alts = [
             format!(r#"{p}"\.[^"\n]+" can't be the site TLD: EnvKit couldn't add its names to the hosts file"#),
-            format!(r"{p}(?:MySQL|PostgreSQL|MongoDB) is not installed\.$"),
+            format!(r"{p}(?:MySQL|MySQL/MariaDB|PostgreSQL|MongoDB) is not installed\.$"),
             format!(r"{p}PHP \S+ is not installed$"),
             format!(r"{p}[^\n]+ is not offered in this build(?: \(|: it has no )"),
             r"could not answer: [^\n]*took too long and was stopped\.".to_string(),
@@ -345,6 +366,11 @@ fn refusal_benign(text: &str) -> bool {
             // is older than 8.2. The old wording, from 1.0.7 and
             // older, stays reported: on Windows it meant EnvKit didn't install the PHP it promised.
             format!(r"{p}No installed PHP is 8\.2 or newer, and EnvKit can't install PHP on this system\. Install your distribution's PHP 8\.2 or newer \(with PHP-FPM\), then try again\.$"),
+            // engine_laravel::external_login_error: New Laravel project with "Use my own MySQL" and
+            // no server listening there. It is checked before anything is made, and the dialog says
+            // to start that server or fix the port.
+            // EnvKit's own MySQL failing here still reports.
+            format!(r#"{p}Database failed: Nothing answered at [^\n]+:\d+ \([^\n]+\)\. Start your MySQL, or check the host and port under "Use my own MySQL", and try again\.$"#),
             // worktree::parent_database: a branch with its own database on a site whose .env sets
             // DB_URL/DATABASE_URL (the user's config wins over DB_DATABASE). The window says to
             // share the parent's database instead.
@@ -361,6 +387,10 @@ fn refusal_benign(text: &str) -> bool {
             // is copied: Reload all, Start or Stop meanwhile is refused and the window says to try
             // again later.
             format!(r"{p}EnvKit is moving your (?:PostgreSQL )?databases to [^\n]+ — try again when it has finished\.$"),
+            // laravel_go::not_an_app / laravel_rust::not_an_app: the site's framework was picked by
+            // hand and its files say otherwise. The site's page names the setting to change; 1.0.15
+            // and older stopped after the bracket.
+            format!(r#"{p}"[^"\n]+" is not a Laravel for (?:Go|Rust) app \((?:go\.mod does not require go\.laravel\.com|Cargo\.toml does not depend on laravel-rust)\)\."#),
             // data_dir::refuse_mixed: files of the user's next to EnvKit's in a data folder that is a
             // whole drive. The window names them.
             format!(r"{p}Nothing was moved\. EnvKit's passwords, keys or databases (?:share a folder with files EnvKit doesn't know|can be in a folder it can't read): "),
@@ -437,9 +467,11 @@ fn agent_benign(text: &str) -> bool {
 /// `proxy_routes::validate` naming the
 /// row it refuses (nothing is saved), and starting a site process that is turned off (the same
 /// as Octane / Scheduler / Queue worker "is not enabled for this site", already filtered).
+/// A file (a project's .zip) dropped where the wizard takes a project folder
+/// (`project_needs::inspect`): the wizard says to extract it.
 fn rust_benign(text: &str) -> bool {
     static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
-    R.get_or_init(|| regex::RegexBuilder::new(r#"connection refused \(os error \d+\)|\(os error 10061\)|^(?:Error occurred in handler for [^\n]*?)?(?:download failed|The download stopped)[^\n]*\(os error (?:54|104|10054)\)|^Error occurred in handler for 'envkit:(?:sites:artisan|run_artisan)'|could not answer: Failed to authenticate|is not running; start it first|^(?:Error occurred in handler for '[^'\n]*': Error: )?port \d+ can't be used for a dev server|^(?:Error occurred in handler for '[^'\n]*': Error: )?port \d+ is in use by another program\. (?:Stop it|It is [\w.-]+, a system service: stop it with `[^`\n]+`), or pick another port in Settings → Ports\.$|^(?:Error occurred in handler for '[^'\n]*': Error: )?(?:Serving the site failed: )?port \d+ is in use by Windows itself \(the System process, PID 4: HTTP\.sys, used by IIS and other Windows services\), not by a program EnvKit can stop\. Stop the Windows service that uses the port \(`netsh http show servicestate` lists them\), or pick another port in Settings → Ports\.$|^(?:Error occurred in handler for '[^'\n]*': Error: )?A (?:database|user|user or role|site) named "[^"\n]+" already exists|PostgreSQL asked for a password; EnvKit connects as postgres without one\.|The file creates a (?:table|schema or table) this database already has and doesn't drop it first \(no DROP (?:TABLE|…) IF EXISTS\)|The file uses a table or view it hasn't created yet: |This looks like a MySQL or MariaDB export, not a PostgreSQL one \(it escapes quotes inside its strings with a backslash, which psql reads as a command\)|^(?:Error occurred in handler for '[^'\n]*': Error: )?"[^"\n]+" is already running\.|^(?:Error occurred in handler for '[^'\n]*': Error: )?"[^"\n]+" is not a valid version number \(or partial version number\)\.|is turned off in Settings → Services; turn it on to use its web UI\.|Error removing node v\d+\.\d+\.\d+\r?\nManually remove [^\n]+\nIf a terminal, editor or dev server is still running Node \d+\.\d+\.\d+, close it, then try again\.|Error removing node v\d+\.\d+\.\d+\r?\nManually remove [^\n]+\nNode \d+\.\d+\.\d+ is still running: |comes from the system's packages, not a download$|^(?:Error occurred in handler for 'envkit:ftp:[^'\n]*': Error: )?(?:Use a password of at (?:least|most) \d+ characters\.|A user name is 1–32 letters, digits, dots, dashes or underscores, starting with a letter or digit\.|There is already an FTP user named [^\n]+\.|A user's folder is a folder inside the FTP folder \(like `my-site`\), not a full path or one with `\.\.`\.|The folder `[^`\n]+` doesn't exist in the FTP folder\.|`[^`\n]+` is not a folder inside the FTP folder\.)$|^(?:Error occurred in handler for '[^'\n]*': Error: )?(?:process|queue)-[^\n]*? exited while starting \(|^(?:Error occurred in handler for '[^'
+    R.get_or_init(|| regex::RegexBuilder::new(r#"connection refused \(os error \d+\)|^Error occurred in handler for 'envkit:projects:inspect': Error: "[^\n]+" is a file, not a folder\.|\(os error 10061\)|^(?:Error occurred in handler for [^\n]*?)?(?:download failed|The download stopped)[^\n]*\(os error (?:54|104|10054)\)|^Error occurred in handler for 'envkit:(?:sites:artisan|run_artisan)'|could not answer: Failed to authenticate|is not running; start it first|^(?:Error occurred in handler for '[^'\n]*': Error: )?port \d+ can't be used for a dev server|^(?:Error occurred in handler for '[^'\n]*': Error: )?port \d+ is in use by another program\. (?:Stop it|It is [\w.-]+, a system service: stop it with `[^`\n]+`), or pick another port in Settings → Ports\.$|^(?:Error occurred in handler for '[^'\n]*': Error: )?(?:Serving the site failed: )?port \d+ is in use by Windows itself \(the System process, PID 4: HTTP\.sys, used by IIS and other Windows services\), not by a program EnvKit can stop\. Stop the Windows service that uses the port \(`netsh http show servicestate` lists them\), or pick another port in Settings → Ports\.$|^(?:Error occurred in handler for '[^'\n]*': Error: )?A (?:database|user|user or role|site) named "[^"\n]+" already exists|PostgreSQL asked for a password; EnvKit connects as postgres without one\.|The file creates a (?:table|schema or table) this database already has and doesn't drop it first \(no DROP (?:TABLE|…) IF EXISTS\)|The file uses a table or view it hasn't created yet: |This looks like a MySQL or MariaDB export, not a PostgreSQL one \(it escapes quotes inside its strings with a backslash, which psql reads as a command\)|^(?:Error occurred in handler for '[^'\n]*': Error: )?"[^"\n]+" is already running\.|^(?:Error occurred in handler for '[^'\n]*': Error: )?"[^"\n]+" is not a valid version number \(or partial version number\)\.|is turned off in Settings → Services; turn it on to use its web UI\.|Error removing node v\d+\.\d+\.\d+\r?\nManually remove [^\n]+\nIf a terminal, editor or dev server is still running Node \d+\.\d+\.\d+, close it, then try again\.|Error removing node v\d+\.\d+\.\d+\r?\nManually remove [^\n]+\nNode \d+\.\d+\.\d+ is still running: |comes from the system's packages, not a download$|^(?:Error occurred in handler for 'envkit:ftp:[^'\n]*': Error: )?(?:Use a password of at (?:least|most) \d+ characters\.|A user name is 1–32 letters, digits, dots, dashes or underscores, starting with a letter or digit\.|There is already an FTP user named [^\n]+\.|A user's folder is a folder inside the FTP folder \(like `my-site`\), not a full path or one with `\.\.`\.|The folder `[^`\n]+` doesn't exist in the FTP folder\.|`[^`\n]+` is not a folder inside the FTP folder\.)$|^(?:Error occurred in handler for '[^'\n]*': Error: )?(?:process|queue)-[^\n]*? exited while starting \(|^(?:Error occurred in handler for '[^'
 ]*': Error: )?PECL downloads are Windows-only\. |already exists on (?:PostgreSQL|MariaDB) with \d+ tables? from another app\. Drop it under Databases, or pick another project name, then try again\.$|^Error occurred in handler for 'envkit:cmder:link': Error: [^\n]+ does not exist\.$|^(?:Error occurred in handler for '[^'\n]*': Error: )?(?:Pick the folder Cmder is in \(the one with Cmder\.exe\)\.|[^\n]+ (?:is not a full path — pick the folder Cmder is in\.|is inside EnvKit's data folder\. Pick a Cmder folder of your own, or use Install Cmder for EnvKit's copy\.|has no Cmder\.exe — pick the folder Cmder is in\.|has no vendor\\init\.bat, so it is not a full Cmder folder\.))$|^(?:Error occurred in handler for '[^'\n]*': Error: )?Process is not enabled for this site$|^(?:Error occurred in handler for '[^'\n]*': Error: )?(?:Proxy route \d+(?: \([^\n]*\))?|Proxy routes): (?:Enter a path for every route\.|A route path must start with "/"\.|A route cannot be "/" alone — that is the whole site\.|A route path can use letters, digits and - \. _ ~ / @ : \+ only \(no spaces, quotes or braces\)\.|A route path cannot contain "//", "\." or "\.\." segments\.|Each route path can only be used once\.|Enter a port between 1 and 65535\.|A site can have at most \d+ proxy routes\.)$"#).case_insensitive(true).build().ok())
         .as_ref()
         .is_some_and(|r| r.is_match(text))
@@ -1092,10 +1124,34 @@ then something broke"));
     }
 
     #[test]
+    fn mcp_mail_without_mailpit_installed_is_benign() {
+        let reported = r#"Error occurred in handler for 'envkit:list_mail': Error: Mailpit is not installed. Install it with the install_service tool (id "mailpit"), then start it with start_service (name "mailpit")."#;
+        assert!(is_benign(reported));
+        assert!(is_benign(&reported.replace("list_mail", "read_mail")));
+        assert!(reported.ends_with(crate::sites::mail_tools::NOT_INSTALLED), "the filter follows the tools' own answer");
+        // From another channel, with more behind it, or an installed Mailpit that doesn't answer: still reported.
+        assert!(!is_benign(&reported.replace("envkit:list_mail", "envkit:mail:list")));
+        assert!(!is_benign(&format!("{reported} The install failed.")));
+        assert!(!is_benign(&format!("Error occurred in handler for 'envkit:list_mail': Error: {}", crate::sites::mail_tools::not_running(8025))));
+    }
+
+    #[test]
     fn mcp_tinker_on_a_site_that_is_not_laravel_is_benign() {
         assert!(is_benign("Error occurred in handler for 'envkit:tinker_eval': Error: Not a Laravel project"));
         // The window offers Tinker on Laravel sites only, so its own call still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:sites:tinkerEval': Error: Not a Laravel project"));
+    }
+
+    #[test]
+    fn a_site_set_to_laravel_go_or_rust_whose_files_are_not_is_benign() {
+        let reported = r#"Error occurred in handler for 'envkit:sites:laravelGoPreparePlan': Error: "shop-api" is not a Laravel for Go app (go.mod does not require go.laravel.com)."#;
+        assert!(is_benign(reported));
+        let now = format!("Error occurred in handler for 'envkit:sites:laravelGoPreparePlan': Error: {}", crate::sites::laravel_go::not_an_app("shop-api"));
+        assert!(now.starts_with(reported) && now.contains("Configuration → Framework"), "{now}");
+        assert!(is_benign(&now), "{now}");
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:laravelRustPreparePlan': Error: {}", crate::sites::laravel_rust::not_an_app("shop"))));
+        // `laravel new` leaving no app behind is a create that failed, not a refusal.
+        assert!(!is_benign(r"Error occurred in handler for 'envkit:sites:createLaravelGo': Error: laravel new failed: C:\www\shop is not a Laravel for Go app (no go.mod requiring go.laravel.com)."));
     }
 
     #[test]
@@ -1243,6 +1299,9 @@ then something broke"));
         for m in [
             "Error occurred in handler for 'envkit:general:setTld': Error: \".com\" can't be the site TLD: EnvKit couldn't add its names to the hosts file, so no site would open. Use .test (or .localhost, .local, .internal, .home.arpa), or one label of your own that isn't a public TLD, like .dev or .lan.",
             "Error occurred in handler for 'envkit:databases:openClient': Error: MongoDB is not installed.",
+            // Diagnose & repair without a server; the
+            // window shows the start's own reason.
+            "Error occurred in handler for 'envkit:mysql:freshRepairCheck': Error: MySQL/MariaDB is not installed.",
             "Error occurred in handler for 'envkit:php:startVersion': Error: PHP php-7.0.3 is not installed",
             "Error occurred in handler for 'envkit:services:install': Error: MariaDB 10.11.10 is not offered in this build (available: 5.7.44, 8.0.40, 8.4.3, 9.7.2, 10.11.20, 11.4.14, 12.3.4, 13.0.2, 11.8.10)",
             "Error occurred in handler for 'envkit:install_service': Error: minio latest is not offered in this build (this build has no minio download for linux x86_64 (on Linux it comes from the distribution's packages))",
@@ -1327,6 +1386,19 @@ then something broke"));
         assert!(is_benign("Error occurred in handler for 'envkit:reloadAll': Error: EnvKit is moving your databases to MariaDB 11.8.10 — try again when it has finished."));
         // The move itself failing still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:services:pgUpgradeMajor': Error: PostgreSQL 19.0 did not install completely (no bin/postgres)"));
+    }
+
+    #[test]
+    fn the_users_own_mysql_not_running_is_benign() {
+        // Real messages, one of a Spanish Windows.
+        let refused = r#"Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: Nothing answered at 127.0.0.1:3306 (SQLSTATE[HY000] [2002] No connection could be made because the target machine actively refused it). Start your MySQL, or check the host and port under "Use my own MySQL", and try again."#;
+        assert!(is_benign(refused));
+        assert!(is_benign(r#"Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: Nothing answered at 127.0.0.1:3307 (SQLSTATE[HY000] [2002] No se puede establecer una conexión ya que el equipo de destino denegó expresamente dicha conexión). Start your MySQL, or check the host and port under "Use my own MySQL", and try again."#));
+        // A server that answered with another refusal, extra text after the hint, and EnvKit's own
+        // server failing still report.
+        assert!(!is_benign(r#"Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: Your MySQL at 127.0.0.1:3306 refused user root: SQLSTATE[HY000] [1130] Host 'pc' is not allowed to connect to this MySQL server. Check the user and password under "Use my own MySQL" and try again."#));
+        assert!(!is_benign(&format!("{refused} The project folder could not be removed")));
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: MySQL/MariaDB did not start"));
     }
 
     // A data-folder move refused because the

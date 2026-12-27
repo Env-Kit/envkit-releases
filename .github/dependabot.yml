@@ -26,3 +26,10 @@ updates:
     groups:
       ui:
         update-types: [minor, patch]
+    ignore:
+      # Tests use its compiler as a library, which TypeScript 7 no longer has.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Goes with the Node.js version of the CI, by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

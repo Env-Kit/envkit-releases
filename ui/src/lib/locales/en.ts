@@ -70,6 +70,7 @@ export default {
         projectBody: "{{kind}} project. EnvKit installs what it needs, then opens it at <url>https://{{host}}</url>.",
         projectReadyBody: "{{kind}} project. Everything it needs is already installed.",
         projectEmpty: "This folder is empty. Choose your project's folder, or start something new below.",
+        projectFile: "{{name}} is a file, not a folder. If it's an archive, extract it first, then choose your project's folder.",
         needFrom: "From {{file}}",
         needRunning: "Already running on port {{port}}",
         projectOpen: "Open project",
@@ -2370,7 +2371,7 @@ export default {
         installSelf: 'Install nvm-windows',
         installingSelf: 'Installing…',
         installSelfHint:
-          'Installs nvm-windows via winget (or the official installer). Windows will ask for administrator permission. Restart EnvKit when it finishes.',
+          'Installs nvm-windows via winget (or the official installer). Windows will ask for administrator permission. If Node.js is already installed, the installer may ask whether nvm should control it: answer in its window so it can continue. Restart EnvKit when it finishes.',
         installed: 'Installed versions',
         current: 'in use',
         use: 'Use',

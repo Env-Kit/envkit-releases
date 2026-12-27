@@ -197,9 +197,15 @@ export function FrankenphpSettings() {
                   key={pkg.peclName}
                   className="flex items-center gap-3 border-b border-border/60 px-4 py-2 last:border-0"
                 >
-                  <span className="flex flex-1 items-baseline gap-2">
-                    <code className="text-sm text-foreground">{pkg.iniName}</code>
-                    <span className="text-xs text-text-muted">{pkg.label}</span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="flex items-baseline gap-2">
+                      <code className="text-sm text-foreground">{pkg.iniName}</code>
+                      <span className="text-xs text-text-muted">{pkg.label}</span>
+                    </span>
+                    {/* What the DLL needs from the machine itself (Oracle client, ODBC driver). */}
+                    {!pkg.dllPresent && pkg.requires && (
+                      <span className="text-xs text-text-muted">{pkg.requires}</span>
+                    )}
                   </span>
                   <StatusPill state={pkg.dllPresent ? (on ? 'ready' : 'muted') : 'notSetUp'}>
                     {pkg.dllPresent

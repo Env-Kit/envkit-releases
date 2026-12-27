@@ -9,10 +9,13 @@
 //! usual per-user tool folders that exist (Homebrew, ~/.yarn/bin, ~/.bun/bin, ~/.cargo/bin, …).
 //! Nothing is changed in the process environment itself.
 //!
-//! Windows reads PATH from the registry for every process, so there it is the inherited PATH.
+//! On Windows it is the inherited PATH, then the folders the registry's Path (user and system)
+//! has by now that it lacks: envkitd keeps the environment it started with, so Node.js installed
+//! while it runs was not found until it restarted (envkit-releases#279).
 //!
 //! Seams: `ENVKIT_LOGIN_SHELL` (the shell to ask; tests point it at a script), `ENVKIT_LOGIN_PATH=off`
-//! (don't ask any shell; ENVKIT_LOGIN_SHELL still wins).
+//! (don't ask any shell; ENVKIT_LOGIN_SHELL still wins; on Windows, don't read the registry).
+//! `ENVKIT_PATH_TARGET` ([`redirect`]) stands in for the registry's two Paths.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -165,10 +168,8 @@ pub fn warm() {
 }
 
 /// The usual per-user tool folders, those that exist.
+#[cfg(not(windows))]
 fn known_dirs(home: Option<&Path>) -> Vec<PathBuf> {
-    if cfg!(windows) {
-        return vec![];
-    }
     let mut v: Vec<PathBuf> = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"].iter().map(PathBuf::from).collect();
     if let Some(h) = home {
         for rel in [".yarn/bin", ".config/yarn/global/node_modules/.bin", ".bun/bin", ".cargo/bin", ".deno/bin", ".volta/bin", "Library/pnpm", ".local/share/pnpm", ".local/bin"] {
@@ -195,14 +196,76 @@ pub fn merge(inherited: &[PathBuf], login: &[PathBuf], known: &[PathBuf]) -> Vec
     out
 }
 
+/// A Path as the registry stores it: unquoted, `%VAR%` expanded, absolute folders only.
+#[cfg(windows)]
+fn stored_dirs(raw: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    raw.split(';')
+        .map(|e| envkit_helper::machine_path::expand_vars(e.trim().trim_matches('"').trim(), lookup))
+        .filter(|e| !e.contains('%'))
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .collect()
+}
+
+/// `inherited` as it is, then the folders of `stored` it lacks (no case, `/` or trailing `\`).
+#[cfg(windows)]
+fn with_stored(inherited: Vec<PathBuf>, stored: Vec<PathBuf>) -> Vec<PathBuf> {
+    let key = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let mut seen: std::collections::HashSet<String> = inherited.iter().map(|p| key(p)).collect();
+    let mut out = inherited;
+    out.extend(stored.into_iter().filter(|p| seen.insert(key(p))));
+    out
+}
+
+/// The folder `ENVKIT_PATH_TARGET` names, when set (tests).
+/// In the dev sandbox (seams::dev_sandbox) it is `<data>/dev-sandbox-path` when not set: a dev
+/// instance never writes the real PATH.
+pub fn redirect() -> Option<PathBuf> {
+    let set = std::env::var_os("ENVKIT_PATH_TARGET").filter(|v| !v.is_empty()).map(PathBuf::from);
+    redirect_for(set, crate::base::seams::dev_sandbox(), || crate::base::paths::DataDir::from_env().root().to_path_buf())
+}
+
+pub(crate) fn redirect_for(set: Option<PathBuf>, sandbox: bool, data_root: impl FnOnce() -> PathBuf) -> Option<PathBuf> {
+    set.or_else(|| sandbox.then(|| data_root().join("dev-sandbox-path")))
+}
+
+/// One scope's stand-in Path in that folder.
+pub(crate) fn scope_file(dir: &Path, scope: &str) -> PathBuf {
+    dir.join(format!("{}.path", if scope == "machine" { "machine" } else { "user" }))
+}
+
+/// The folders of the system Path, then the user's, as they are now (Windows' own order).
+#[cfg(windows)]
+fn registry_dirs() -> Vec<PathBuf> {
+    use envkit_helper::machine_path::{read_path, RegTarget, MACHINE_ENV_KEY};
+    let redirect = redirect();
+    if redirect.is_none() && (cfg!(test) || var("ENVKIT_LOGIN_PATH").is_some_and(|v| v == "off")) {
+        return vec![];
+    }
+    let value = |machine: bool, name: &str| {
+        if let Some(dir) = &redirect {
+            return name.eq_ignore_ascii_case("Path").then(|| std::fs::read_to_string(scope_file(dir, if machine { "machine" } else { "user" })).ok()).flatten();
+        }
+        let subkey = if machine { MACHINE_ENV_KEY } else { "Environment" };
+        read_path(&RegTarget { machine, subkey: subkey.into(), value: name.into() }).ok().flatten().map(|(v, _)| v)
+    };
+    // An installer may have added the variable too (nvm-windows: `%NVM_SYMLINK%`).
+    let lookup = |name: &str| var(name).or_else(|| value(false, name)).or_else(|| value(true, name));
+    [true, false].into_iter().filter_map(|machine| value(machine, "Path")).flat_map(|raw| stored_dirs(&raw, &lookup)).collect()
+}
+
 /// The folders of [`path`].
 pub fn dirs() -> Vec<PathBuf> {
     let inherited: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    if cfg!(windows) {
-        return inherited;
+    #[cfg(windows)]
+    {
+        with_stored(inherited, registry_dirs())
     }
-    let home = crate::base::paths::home_dir();
-    merge(&inherited, &login_dirs(), &known_dirs(Some(&home)))
+    #[cfg(not(windows))]
+    {
+        let home = crate::base::paths::home_dir();
+        merge(&inherited, &login_dirs(), &known_dirs(Some(&home)))
+    }
 }
 
 /// The PATH for a user's command line, before any folder a caller puts in front.
@@ -220,8 +283,8 @@ pub fn which(name: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    // A unix shell's colon-separated PATH: parse_output only runs on macOS/Linux (dirs() returns
-    // the inherited PATH on Windows), where split_paths splits on ':' and /opt/... is absolute.
+    // A unix shell's colon-separated PATH: parse_output only runs on macOS/Linux (dirs() asks
+    // no shell on Windows), where split_paths splits on ':' and /opt/... is absolute.
     #[cfg(unix)]
     #[test]
     fn output_between_the_markers() {
@@ -239,6 +302,15 @@ mod tests {
         let known = p(&["/Users/u/.cargo/bin", "/opt/homebrew/bin"]);
         assert_eq!(merge(&inherited, &login, &known), p(&["/app/bin", "/opt/homebrew/bin", "/Users/u/.yarn/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/Users/u/.cargo/bin"]));
         assert_eq!(merge(&inherited, &[], &[]), inherited, "no login PATH: the inherited one as it was");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stored_folders_the_process_lacks_go_last_once() {
+        let lookup = |n: &str| (n == "NVM_SYMLINK").then(|| r"C:\nvm4w\nodejs".to_string());
+        let stored = stored_dirs(r#"c:/windows/System32/;"C:\Program Files\nodejs\";%NVM_SYMLINK%;%GONE%\bin;relative;;C:\nvm4w\nodejs"#, &lookup);
+        let got = with_stored(vec![r"C:\app".into(), r"C:\Windows\system32".into()], stored);
+        assert_eq!(got, [r"C:\app", r"C:\Windows\system32", r"C:\Program Files\nodejs\", r"C:\nvm4w\nodejs"].map(PathBuf::from));
     }
 
     /// The #208 case end to end: launchd's PATH, a throwaway HOME whose .zshrc-like rc adds a

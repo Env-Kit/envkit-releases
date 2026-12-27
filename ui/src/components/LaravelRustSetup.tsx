@@ -886,6 +886,9 @@ export function LaravelRustSection({
     >
       {open || phase !== 'plan' ? (
         prepareBody
+      ) : planErr ? (
+        // No plan, no buttons: say why (a framework picked by hand that the files don't match).
+        <FieldError>{planErr}</FieldError>
       ) : (
         <div className="flex flex-col gap-3">
           <Hint>{needs ? t(`${ns}.prepareNeeded`) : t(`${ns}.prepareHint`)}</Hint>

@@ -4,7 +4,7 @@
 //! static binary with its extensions compiled in, and this build's Linux FrankenPHP is too.
 
 use crate::services::installer::Fetch;
-use crate::services::pecl::{dll_name, Package, PhpBuild};
+use crate::services::pecl::{dll_name, Attempt, NoRelease, Package, PhpBuild};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -65,8 +65,26 @@ pub fn installable(binary: &Path) -> Vec<Value> {
     let present: Vec<String> = std::fs::read_dir(ext_dir(binary)).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()).unwrap_or_default();
     crate::services::pecl::packages()
         .into_iter()
-        .map(|p| json!({ "peclName": p.pecl, "label": p.label, "iniName": p.ini, "dllPresent": present.contains(&dll_name(&p.ini).to_lowercase()), "enabled": false }))
+        .map(|p| {
+            let mut row = json!({ "peclName": p.pecl, "label": p.label, "iniName": p.ini, "dllPresent": present.contains(&dll_name(&p.ini).to_lowercase()), "enabled": false });
+            if let Some(r) = &p.requires {
+                row["requires"] = json!(r);
+            }
+            row
+        })
         .collect()
+}
+
+/// Asks PHP for the module by the name it reports (`oci8`), not its file's (`php_oci8_19.dll`).
+fn loaded_probe(pkg: &Package) -> String {
+    format!("echo extension_loaded({}) ? \"OK\" : \"NO\";", json!(crate::services::pecl::module_name_for(&pkg.ini)))
+}
+
+/// Why a downloaded extension was removed again, naming the runtime it needs (the Oracle
+/// Instant Client) when that is what PHP couldn't find.
+fn load_failure(pkg: &Package, detail: &str) -> String {
+    let said = detail.lines().next().map(|l| format!(" PHP said: {l}")).unwrap_or_default();
+    crate::services::pecl::install_error_message(pkg, &format!("Couldn’t install “{}” for FrankenPHP: the downloaded build didn’t load, so it has been removed.{said}", pkg.ini))
 }
 
 /// Electron's verifyFrankenphpExtensionLoads: load the module through a throwaway php.ini; when
@@ -77,22 +95,19 @@ fn verify_loads(binary: &Path, pkg: &Package, ext: &Path) -> Result<(), String> 
     let dll = dll_name(&pkg.ini);
     let body = format!("extension_dir = \"{}\"\n{}={dll}\n", ext.to_string_lossy().replace('\\', "/"), if pkg.zend { "zend_extension" } else { "extension" });
     std::fs::write(ini.0.join("php.ini"), body).map_err(|e| e.to_string())?;
-    let (_, out, err) = run_cli(binary, &format!("echo extension_loaded({}) ? \"OK\" : \"NO\";", json!(pkg.ini)), &ini.0);
+    let (_, out, err) = run_cli(binary, &loaded_probe(pkg), &ini.0);
     if out.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == "OK") {
         return Ok(());
     }
     let detail = [err.trim(), out.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
     crate::services::pecl::remove_pecl_dlls(ext, &pkg.ini);
     let _ = crate::services::pecl::remove_runtime_dlls(ext, binary.parent().unwrap_or(Path::new(".")), &pkg.ini);
-    Err(format!(
-        "Couldn’t install “{}” for FrankenPHP: the downloaded build didn’t load, so it has been removed.{}",
-        pkg.ini,
-        detail.lines().next().map(|l| format!(" PHP said: {l}")).unwrap_or_default()
-    ))
+    Err(load_failure(pkg, &detail))
 }
 
 /// Electron's installFrankenphpPeclExtension: download the PECL zip for FrankenPHP's PHP build
-/// (when its DLL isn't there yet), place it, and prove it loads. Returns the DLL name.
+/// (when its DLL isn't there yet), place it, and prove it loads; a release that doesn't gives
+/// way to an older one. Returns the DLL name.
 pub fn install(fetch: &dyn Fetch, bases: &[String], binary: &Path, pecl_name: &str, scratch_root: &Path) -> Result<String, String> {
     if !cfg!(windows) {
         return Err(WINDOWS_ONLY.into());
@@ -103,33 +118,42 @@ pub fn install(fetch: &dyn Fetch, bases: &[String], binary: &Path, pecl_name: &s
     let build = detect_build(binary)?;
     let dll = dll_name(&pkg.ini);
     if !ext.join(&dll).exists() {
-        crate::services::pecl::remove_pecl_dlls(&ext, &pkg.ini);
-        let url = crate::services::pecl::resolve_pecl_zip_url(fetch, bases, pecl_name, &build)?;
-        let zip_name = url.rsplit('/').next().unwrap_or(&url).to_string();
-        let zip_php = crate::services::pecl::php_version_from_pecl_zip(&zip_name, pecl_name);
-        if zip_php.as_deref() != Some(build.major_minor.as_str()) {
-            return Err(format!("PECL zip {zip_name} targets PHP {}, but FrankenPHP embeds PHP {}.", zip_php.as_deref().unwrap_or("?"), build.version));
-        }
         std::fs::create_dir_all(scratch_root).map_err(|e| format!("{}: {e}", scratch_root.display()))?;
         let zip = scratch_root.join(format!("pecl-fp-{pecl_name}-php{}-{}.zip", build.version, build.variant_key()));
-        let _ = std::fs::remove_file(&zip);
-        let result = (|| {
-            {
-                use std::io::Write;
-                let mut out = std::io::BufWriter::new(std::fs::File::create(&zip).map_err(|e| e.to_string())?);
-                fetch.fetch(&url, &mut out).map_err(|e| format!("{url}: {e}"))?;
-                out.flush().map_err(|e| e.to_string())?;
+        let result = crate::services::pecl::newest_that_loads(fetch, bases, &pkg, &build, |url| {
+            let zip_name = url.rsplit('/').next().unwrap_or(url);
+            let zip_php = crate::services::pecl::php_version_from_pecl_zip(zip_name, pecl_name);
+            if zip_php.as_deref() != Some(build.major_minor.as_str()) {
+                return Err(format!("PECL zip {zip_name} targets PHP {}, but FrankenPHP embeds PHP {}.", zip_php.as_deref().unwrap_or("?"), build.version));
             }
-            if !crate::services::pecl::is_zip_file(&zip) {
-                return Err(format!("{url}: not a zip file"));
+            crate::services::pecl::remove_pecl_dlls(&ext, &pkg.ini);
+            let _ = std::fs::remove_file(&zip);
+            let placed = (|| {
+                {
+                    use std::io::Write;
+                    let mut out = std::io::BufWriter::new(std::fs::File::create(&zip).map_err(|e| e.to_string())?);
+                    fetch.fetch(url, &mut out).map_err(|e| format!("{url}: {e}"))?;
+                    out.flush().map_err(|e| e.to_string())?;
+                }
+                if !crate::services::pecl::is_zip_file(&zip) {
+                    return Err(format!("{url}: not a zip file"));
+                }
+                let runtime = binary.parent().unwrap_or(Path::new("."));
+                crate::services::pecl::place_pecl_dlls(&zip, &ext, runtime, &pkg.ini)
+            })();
+            let _ = std::fs::remove_file(&zip);
+            if !placed?.extension.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
+                return Err(format!("Downloaded {pecl_name} but {dll} was not in the archive"));
             }
-            let runtime = binary.parent().unwrap_or(Path::new("."));
-            crate::services::pecl::place_pecl_dlls(&zip, &ext, runtime, &pkg.ini)
-        })();
-        let _ = std::fs::remove_file(&zip);
-        if !result?.extension.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
-            return Err(format!("Downloaded {pecl_name} but {dll} was not in the archive"));
-        }
+            Ok(match verify_loads(binary, &pkg, &ext) {
+                Ok(()) => Attempt::Loaded,
+                Err(why) => Attempt::NotLoaded(why),
+            })
+        });
+        return match result {
+            Ok(()) => Ok(dll),
+            Err(NoRelease::Failed(e) | NoRelease::NoneLoads { why: e, .. }) => Err(e),
+        };
     }
     verify_loads(binary, &pkg, &ext)?;
     Ok(dll)
@@ -164,5 +188,51 @@ mod tests {
         let b = detect_build(&dir.join(format!("frankenphp{}", std::env::consts::EXE_SUFFIX))).unwrap();
         assert!(b.thread_safe && b.version.starts_with(&b.major_minor), "{b:?}");
         assert!(b.zend_module_api.len() == 8 && b.zend_module_api.bytes().all(|c| c.is_ascii_digit()), "{b:?}");
+    }
+
+    fn package(pecl: &str) -> Package {
+        crate::services::pecl::packages().into_iter().find(|p| p.pecl == pecl).unwrap()
+    }
+
+    #[test]
+    fn an_oracle_driver_that_does_not_load_names_the_instant_client() {
+        // What FrankenPHP 1.13.0 says for php.net's pdo_oci without an Instant Client.
+        let said = r"Warning: PHP Startup: Unable to load dynamic library 'php_pdo_oci.dll' (tried: C:/x/ext\php_pdo_oci.dll (The specified module could not be found), C:/x/ext\php_php_pdo_oci.dll.dll (The specified module could not be found)) in Unknown on line 0";
+        let e = load_failure(&package("pdo_oci"), said);
+        assert!(e.contains(said) && e.contains("Oracle Instant Client"), "{e}");
+        assert!(!load_failure(&package("redis"), said).contains("Oracle"));
+        let d = tempfile::tempdir().unwrap();
+        let rows = installable(&d.path().join("frankenphp.exe"));
+        let row = |n: &str| rows.iter().find(|r| r["peclName"] == n).unwrap().clone();
+        assert!(row("pdo_oci")["requires"].as_str().unwrap().contains("Oracle Instant Client"));
+        assert!(row("redis").get("requires").is_none());
+    }
+
+    #[test]
+    fn a_module_is_asked_for_by_the_name_php_reports() {
+        assert_eq!(loaded_probe(&package("oci8")), r#"echo extension_loaded("oci8") ? "OK" : "NO";"#);
+        assert_eq!(loaded_probe(&package("pdo_oci")), r#"echo extension_loaded("pdo_oci") ? "OK" : "NO";"#);
+    }
+
+    /// What FrankenPHP itself answers: 1.13.0 as text, 1.12.7 with phpinfo() as HTML.
+    #[test]
+    fn frankenphp_s_own_answers_give_its_build() {
+        let b = crate::services::pecl::parse_build("8.5.11|ts", "Compiler => Visual C++ 2022\nPHP Extension => 20250925\nPHP Extension Build => API20250925,TS,VS17\n").unwrap();
+        assert_eq!((b.version.as_str(), b.zend_module_api.as_str(), b.variant_key().as_str()), ("8.5.11", "20250925", "ts-vs17-x64"));
+        let b = crate::services::pecl::parse_build("8.5.10|ts", r#"<tr><td class="e">PHP Extension Build </td><td class="v">API20250925,TS,VS17 </td></tr>"#).unwrap();
+        assert_eq!((b.zend_module_api.as_str(), b.variant_key().as_str()), ("20250925", "ts-vs17-x64"));
+    }
+
+    /// php.net's apcu and redis into a real Windows FrankenPHP: ENVKIT_TEST_FRANKENPHP_COPY=
+    /// <frankenphp.exe in a throwaway folder>, -- --ignored.
+    #[test]
+    #[ignore]
+    fn installs_releases_a_real_frankenphp_loads() {
+        let bin = PathBuf::from(std::env::var("ENVKIT_TEST_FRANKENPHP_COPY").unwrap());
+        let tmp = tempfile::tempdir().unwrap();
+        for p in ["apcu", "redis", "igbinary"] {
+            let dll = install(&crate::services::installer::HttpFetch, &crate::services::pecl::bases(), &bin, p, tmp.path()).unwrap();
+            assert!(ext_dir(&bin).join(dll).is_file(), "{p}");
+        }
     }
 }
