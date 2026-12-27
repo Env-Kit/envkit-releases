@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
 #
-# The automatic review of pull requests. It gives advice: a person decides and merges, and CI is what
-# has to pass. The rules it reviews against are in AGENTS.md. Change them there, and keep here only
+# The automatic review of pull requests. A person decides and merges, after CI and
+# this review. The rules it reviews against are in AGENTS.md. Change them there, and keep here only
 # what a reviewer needs to know about one folder.
 language: en-US
 tone_instructions: >-
@@ -12,9 +12,11 @@ tone_instructions: >-
 reviews:
   profile: chill
 
-  # It never approves and never blocks.
+  # It never approves. main takes a pull request only when this check passed and every comment is
+  # resolved, so a review that broke off counts as failed.
   auto_approvals:
     enabled: false
+  fail_commit_status: true
 
   # Its text stays in its own comments. The description belongs to the author.
   high_level_summary: true
@@ -30,10 +32,8 @@ reviews:
     enabled: true
     drafts: false
     auto_incremental_review: true
-    # A long branch does not get a new round for every push. "@coderabbitai review" asks for one.
-    auto_pause_after_reviewed_commits: 3
-    ignore_usernames:
-      - "dependabot[bot]"
+    # main asks for this check on the last commit, so no push and no author is left out.
+    auto_pause_after_reviewed_commits: 0
 
   # The only thing it changes on a pull request: these three labels.
   auto_apply_labels: true
