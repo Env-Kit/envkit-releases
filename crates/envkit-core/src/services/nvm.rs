@@ -429,18 +429,21 @@ pub fn github_installer_script(dest: &Path) -> String {
 /// The download tries each URL in turn (TLS 1.2, 120 s each) and keeps the first file whose
 /// sha256 is `sha256`. When none works it prints one line (the last URL and its reason) and
 /// exits 1, instead of Invoke-WebRequest's error record, which carries the whole response body.
+/// A file left by an earlier try is deleted first; when another program holds it (that try's setup
+/// still open, an antivirus scan) for more than about 3 s, the script says so and stops.
 fn installer_script(urls: &[&str], sha256: &str, dest: &Path) -> String {
     let d = dest.to_string_lossy().replace('\'', "''");
     let list = urls.iter().map(|u| format!("'{}'", u.replace('\'', "''"))).collect::<Vec<_>>().join(",");
     [
         "$ErrorActionPreference='Stop';".to_string(),
         "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;".to_string(),
+        format!("for ($i = 0; [IO.File]::Exists('{d}'); $i++) {{ try {{ [IO.File]::Delete('{d}') }} catch {{ if ($i -ge 6) {{ [Console]::Error.WriteLine('{SETUP_FILE_IN_USE}'); exit 1 }}; Start-Sleep -Milliseconds 500 }} }};"),
         "$ok = $false; $last = ''; $why = '';".to_string(),
         format!("foreach ($u in @({list})) {{ try {{ Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $u -OutFile '{d}';"),
         // .NET, not Get-FileHash: that is a module function that doesn't autoload everywhere.
         format!("if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes('{d}'))).Replace('-','') -ine '{sha256}') {{ throw 'the file is not the expected nvm-setup.exe (sha256 mismatch).' }}; $ok = $true; break }}"),
         "catch { $last = $u; $why = $_.Exception.Message } };".to_string(),
-        format!("if (-not $ok) {{ if ([IO.File]::Exists('{d}')) {{ [IO.File]::Delete('{d}') }}; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why); exit 1 }};"),
+        format!("if (-not $ok) {{ try {{ [IO.File]::Delete('{d}') }} catch {{ }}; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why); exit 1 }};"),
         // A refused start prints one line, not PowerShell's error record (whose message line the
         // toast's tail cut off): UAC declined (ERROR_CANCELLED, 1223; Start-Process
         // keeps only its text, in the system's language) as UAC_DECLINED_MARK, anything else as its message.
@@ -449,6 +452,10 @@ fn installer_script(urls: &[&str], sha256: &str, dest: &Path) -> String {
     ]
     .join(" ")
 }
+
+/// What the script prints when the setup file from an earlier try can't be deleted. Printed inside
+/// a single-quoted PowerShell string, so no apostrophes.
+const SETUP_FILE_IN_USE: &str = "The nvm-windows setup file from an earlier try is still in use. Its setup window is probably still open: look for it on the taskbar or behind other windows and finish or close it, then click Install again. If there is no such window, restart Windows and try again.";
 
 /// After nvm-setup.exe (Inno Setup) ends: a non-zero exit code is a setup that did not install,
 /// so it is said as such instead of "setup finished, but EnvKit still can't find nvm.exe"
@@ -645,11 +652,12 @@ mod tests {
             [
                 "$ErrorActionPreference='Stop';",
                 "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;",
+                &format!(r"for ($i = 0; [IO.File]::Exists('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe'); $i++) {{ try {{ [IO.File]::Delete('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe') }} catch {{ if ($i -ge 6) {{ [Console]::Error.WriteLine('{SETUP_FILE_IN_USE}'); exit 1 }}; Start-Sleep -Milliseconds 500 }} }};"),
                 "$ok = $false; $last = ''; $why = '';",
                 r"foreach ($u in @('https://github.com/Env-Kit/envkit-releases/releases/download/services/nvm-setup-1.2.2.exe','https://github.com/coreybutler/nvm-windows/releases/download/1.2.2/nvm-setup.exe')) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $u -OutFile 'C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe';",
                 r"if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe'))).Replace('-','') -ine '2d5ad523aa6182205da77c0eb8210638aaa8792f4e6a4bc12e1ac854c5455a68') { throw 'the file is not the expected nvm-setup.exe (sha256 mismatch).' }; $ok = $true; break }",
                 "catch { $last = $u; $why = $_.Exception.Message } };",
-                r"if (-not $ok) { if ([IO.File]::Exists('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe')) { [IO.File]::Delete('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe') }; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why); exit 1 };",
+                r"if (-not $ok) { try { [IO.File]::Delete('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe') } catch { }; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why); exit 1 };",
                 r"try { $p = Start-Process -FilePath 'C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe' -ArgumentList '/SILENT','/NORESTART','/SP-' -Verb RunAs -PassThru -Wait -ErrorAction Stop } catch { $x = $_.Exception; $c = 0; for ($e = $x; $e; $e = $e.InnerException) { if ($e -is [ComponentModel.Win32Exception]) { $c = $e.NativeErrorCode } }; if ($c -eq 1223 -or $x.Message.Contains((New-Object ComponentModel.Win32Exception 1223).Message)) { [Console]::Error.WriteLine('ENVKIT_UAC_DECLINED') } else { [Console]::Error.WriteLine('The nvm-windows installer did not start: ' + $x.Message) }; exit 1 };",
                 INSTALLER_EXIT_CHECK,
             ]
@@ -703,6 +711,34 @@ mod tests {
         assert!(lines[0].starts_with("Could not download the nvm-windows installer from http://127.0.0.1:9/upstream/nvm-setup.exe: "), "{err}");
         assert!(!err.contains("FullyQualifiedErrorId"), "{err}");
         assert!(!dest.exists());
+    }
+
+    /// The setup file was held by another program, and the
+    /// error was PowerShell's record for the delete that failed, which names neither the file's
+    /// state nor what to do. (Windows gives this IOException when a handle is open on the file.)
+    #[cfg(windows)]
+    #[test]
+    fn a_setup_file_in_use_says_so_instead_of_an_error_record() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const REPORTED: &str = "Error occurred in handler for 'envkit:node:nvmInstallSelf': Error: Couldn't install nvm-windows: + ... up.exe')) { [IO.File]::Delete('~\\AppData\\Local\\Temp\\envki ...\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n+ CategoryInfo          : NotSpecified: (:) [], ParentContainsErrorRecordException\n+ FullyQualifiedErrorId : IOException";
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("envkit-nvm-setup.exe");
+        std::fs::write(&dest, b"an earlier try").unwrap();
+        // FILE_SHARE_READ only: no one else may write or delete it.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&dest).unwrap();
+        let (code, err) = run_failing_download(&["http://127.0.0.1:9/nvm-setup.exe"], &dest);
+        assert_eq!(code, Some(1), "{err}");
+        assert_eq!(err.trim(), SETUP_FILE_IN_USE);
+        for noise in ["CategoryInfo", "FullyQualifiedErrorId"] {
+            assert!(REPORTED.contains(noise) && !err.contains(noise), "{err}");
+        }
+        // Released: the old file goes and the download is tried.
+        drop(held);
+        let (code, err) = run_failing_download(&["http://127.0.0.1:9/nvm-setup.exe"], &dest);
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.starts_with("Could not download the nvm-windows installer from "), "{err}");
+        assert!(!dest.exists());
+        assert!(!SETUP_FILE_IN_USE.contains('\''));
     }
 
     /// The real mirror, download part only (the Start-Process step is cut off, the installer
