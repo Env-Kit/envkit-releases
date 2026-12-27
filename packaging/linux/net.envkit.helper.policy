@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Lets pkexec run EnvKit's helper (and nothing else) after an admin prompt.
+     Installed to /usr/share/polkit-1/actions/; the helper to /usr/lib/envkit/. -->
+<policyconfig>
+  <vendor>EnvKit</vendor>
+  <vendor_url>https://envkit.net</vendor_url>
+  <action id="net.envkit.helper">
+    <description>Update local development settings for EnvKit</description>
+    <message>EnvKit needs your permission to update /etc/hosts, trust its local certificate authority, or let its web server use ports 80 and 443.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/envkit/envkit-helper</annotate>
+  </action>
+</policyconfig>

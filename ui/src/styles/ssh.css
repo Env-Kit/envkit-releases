@@ -1,0 +1,643 @@
+/* Servers → SSH (pages/ssh): design S1 (sessions home) and S2 (a session tab). Loaded with the
+   page's chunk only. The terminal and every path / file name stay LTR inside an RTL window. */
+
+/* Full-bleed inside <main> (px-4 py-5, sm: px-6 py-6). */
+.ssh-root { display: grid; grid-template-rows: 40px minmax(0, 1fr); min-height: 0; margin: -1.25rem -1rem; height: calc(100% + 2.5rem); }
+@media (min-width: 640px) { .ssh-root { margin: -1.5rem; height: calc(100% + 3rem); } }
+
+/* the tab strip */
+.ssh-tabstrip { display: flex; align-items: stretch; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--background) 70%, var(--surface)); overflow-x: auto; scrollbar-width: none; }
+.ssh-stab { display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; font-weight: 500; color: var(--text-secondary); position: relative; min-width: 0; max-width: 220px; white-space: nowrap; border: 0; background: transparent; cursor: pointer; }
+.ssh-stab:hover { color: var(--foreground); }
+.ssh-stab.on { color: var(--foreground); background: var(--background); }
+.ssh-stab.on::after { content: ""; position: absolute; inset-inline: 0; top: 0; height: 2px; background: var(--primary); }
+/* The front tab's background and mint top edge glide between tabs (useSlidingIndicator); the tabs
+   themselves then stay transparent. A new tab grows in once. */
+.ssh-tabstrip { position: relative; isolation: isolate; }
+.ssh-tabstrip.is-glide .ssh-stab.on { background: transparent; }
+.ssh-tabstrip.is-glide .ssh-stab.on::after { display: none; }
+.ssh-tab-glide { background: var(--background); pointer-events: none; }
+.ssh-tab-glide::before { content: ""; position: absolute; inset-inline: 0; top: 0; height: 2px; background: var(--primary); border-radius: 0 0 2px 2px; }
+.ssh-stab { transition: color var(--m-base) var(--m-ease-out); }
+.ssh-stab.is-new { animation: ssh-tab-in var(--m-page) var(--m-ease-out) backwards; }
+@keyframes ssh-tab-in { from { opacity: 0; transform: translateY(4px); } }
+.ssh-stab .ssh-x { opacity: 0.55; transition: opacity var(--m-fast) var(--m-ease-out), background-color var(--m-fast) var(--m-ease-out); }
+.ssh-stab:hover .ssh-x, .ssh-stab.on .ssh-x, .ssh-stab .ssh-x:focus-visible { opacity: 1; }
+.ssh-stab .ssh-x { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: var(--text-muted); }
+.ssh-stab .ssh-x:hover { background: var(--surface-raised); color: var(--foreground); }
+.ssh-stab .ssh-tname { overflow: hidden; text-overflow: ellipsis; }
+.ssh-stab.add { color: var(--text-muted); padding: 0 10px; }
+.ssh-cd { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-muted); }
+.ssh-cd.ok { background: var(--success); }
+.ssh-cd.busy { background: var(--warning); }
+.ssh-cd.bad { background: var(--danger); }
+
+/* S1: the sessions home. Its one row is bounded (minmax(0, 1fr)), so the groups rail and the list scroll
+   inside it; an auto row grows with the list and clips the sessions below the window. */
+.ssh-home { animation: m-fade var(--m-base) var(--m-ease-out) backwards; display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.ssh-groups { border-inline-end: 1px solid var(--border); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; background: color-mix(in srgb, var(--surface) 40%, var(--background)); overflow-y: auto; }
+.ssh-gitem { transition: background-color var(--m-fast) var(--m-ease-out), color var(--m-fast) var(--m-ease-out); display: flex; align-items: center; gap: 12px; padding: 6px 12px; line-height: 20px; border-radius: 8px; font-size: 14px; color: var(--text-secondary); font-weight: 500; border: 0; background: transparent; text-align: start; cursor: pointer; min-width: 0; }
+.ssh-gitem:hover { background: color-mix(in srgb, var(--surface-raised) 60%, transparent); color: var(--foreground); }
+.ssh-gitem.on { background: var(--surface-raised); color: var(--foreground); }
+.ssh-gitem .ssh-n { margin-inline-start: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ssh-gitem .ssh-gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ssh-glabel { font-size: 12px; font-weight: 500; color: var(--text-muted); padding: 16px 12px 4px; }
+.ssh-main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; overflow-y: auto; }
+/* What SSH is, in one plain line above Quick connect. */
+.ssh-intro { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); max-width: 80ch; }
+.ssh-intro svg { flex: none; margin-top: 2px; color: var(--text-muted); }
+.ssh-qc { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 50%, transparent); flex-wrap: wrap; }
+.ssh-qc-title { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.ssh-qc-field { flex: 1 1 160px; min-width: 140px; position: relative; }
+/* The address is always LTR (dir="ltr"), so its padding is physical: the icon sits at the field's
+   inline start, which is the right edge in an RTL window. */
+.ssh-qc-field input { padding-left: 34px; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); }
+[dir='rtl'] .ssh-qc-field input { padding-left: 12px; padding-right: 34px; }
+.ssh-qc-field .ssh-qc-ic { position: absolute; inset-inline-start: 11px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+/* The session rows arrive one after another (capped: the 8th and later land together), like
+   cards; a filter switch re-mounts its rows, so the list re-settles on what was picked. */
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:not(.head) { animation: m-rise var(--m-page) var(--m-ease-out) backwards; }
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:nth-child(3) { animation-delay: 30ms; }
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:nth-child(4) { animation-delay: 60ms; }
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:nth-child(5) { animation-delay: 90ms; }
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:nth-child(6) { animation-delay: 120ms; }
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:nth-child(7) { animation-delay: 150ms; }
+:is(.ssh-list, .ssh-list > [role='group']) > .ssh-srow:nth-child(n + 8) { animation-delay: 180ms; }
+/* flex: none: the list is a flex item of .ssh-main (a column), and its overflow: hidden (the rounded
+   corners) makes its automatic minimum height 0, so it shrank to the space left and clipped the
+   sessions instead of overflowing .ssh-main, which then had nothing to scroll (1.0.12-test.1, 26
+   sessions, WebKit and WebView2 alike). */
+.ssh-list { flex: none; container-type: inline-size; border-radius: 14px; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 40%, transparent); overflow: hidden; }
+.ssh-srow { transition: background-color var(--m-fast) var(--m-ease-out); display: grid; grid-template-columns: 28px minmax(0, 1.25fr) minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 0.9fr) 148px; gap: 12px; align-items: center; padding: 0 16px; min-height: 48px; border-top: 1px solid var(--border); font-size: 14px; }
+.ssh-srow:first-child { border-top: 0; }
+.ssh-srow.head { min-height: 36px; font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.ssh-srow:not(.head):hover { background: color-mix(in srgb, var(--surface-raised) 45%, transparent); }
+.ssh-srow .ssh-name { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; }
+.ssh-srow .ssh-host { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; text-align: start; }
+.ssh-srow > * { min-width: 0; }
+.ssh-srow .ssh-auth { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; }
+.ssh-srow .ssh-auth svg { flex: none; }
+.ssh-srow .ssh-act { display: flex; justify-content: flex-end; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.ssh-ghdr { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 13px; font-weight: 600; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 35%, transparent); flex-wrap: wrap; }
+.ssh-ghdr .ssh-count { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.ssh-ghdr .ssh-note { color: var(--text-muted); font-weight: 400; font-size: 12px; }
+.ssh-tag { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border); color: var(--text-secondary); }
+/* Dragging sessions (pages/ssh/useSessionDrag.ts): a grip at the row's inline start on hover, the
+   dragged row dimmed, a 2px line where it lands, a tinted group under the pointer. No lift, no shadow. */
+.ssh-srow:not(.head) { position: relative; }
+.ssh-grip { position: absolute; inset-inline-start: 1px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 14px; height: 28px; color: var(--text-muted); opacity: 0; transition: opacity var(--m-fast) var(--m-ease-out); pointer-events: none; }
+.ssh-srow.ssh-draggable { cursor: grab; }
+.ssh-srow.ssh-draggable:hover .ssh-grip, .ssh-srow.ssh-draggable:focus-within .ssh-grip { opacity: 1; }
+.ssh-srow.ssh-dragged { opacity: 0.45; }
+.ssh-srow.ssh-drop-before::before, .ssh-srow.ssh-drop-after::after { content: ''; position: absolute; inset-inline: 12px; height: 2px; border-radius: 1px; background: var(--primary); pointer-events: none; z-index: 1; }
+.ssh-srow.ssh-drop-before::before { top: -1px; }
+.ssh-srow.ssh-drop-after::after { bottom: -1px; }
+.ssh-ghdr.ssh-drop-on, .ssh-gitem.ssh-drop-on { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent); color: var(--foreground); }
+.ssh-gdrop { border: 1px dashed var(--border); cursor: default; margin-top: 2px; }
+body.ssh-dragging, body.ssh-dragging * { cursor: grabbing !important; user-select: none; }
+.ssh-dragghost { position: fixed; z-index: 60; pointer-events: none; display: flex; align-items: center; gap: 6px; max-width: 240px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-raised); color: var(--foreground); font-size: 13px; font-weight: 600; }
+.ssh-dragghost svg { flex: none; color: var(--text-muted); }
+.ssh-movechoice { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.ssh-movechoice:hover { background: color-mix(in srgb, var(--surface-raised) 60%, transparent); }
+@media (prefers-reduced-motion: reduce) { .ssh-grip { transition: none; } }
+.ssh-star { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; }
+.ssh-star.on { color: #f5b301; }
+.ssh-star:hover { background: var(--surface-raised); }
+.ssh-colordot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-muted); }
+.ssh-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ssh-ltr { direction: ltr; unicode-bidi: isolate; }
+
+/* The home's empty state: what to do, one button. */
+.ssh-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 40px 24px 44px; }
+.ssh-empty h3 { margin: 4px 0 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.ssh-empty p { margin: 0; max-width: 46ch; font-size: 14px; line-height: 20px; color: var(--text-secondary); }
+.ssh-empty-ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: var(--text-secondary); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border); }
+
+/* S2: a session tab */
+.ssh-tab { animation: m-fade var(--m-base) var(--m-ease-out) backwards; display: grid; grid-template-rows: minmax(0, 1fr) auto 28px; min-height: 0; }
+.ssh-split { display: grid; min-height: 0; }
+.ssh-sftp { border-inline-end: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 55%, var(--background)); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+.ssh-sftp.drop::after { content: ""; position: absolute; inset: 6px; border: 2px dashed var(--primary); border-radius: 10px; background: color-mix(in srgb, var(--primary) 8%, transparent); pointer-events: none; }
+.ssh-sftp-head { padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); container: sftp / inline-size; }
+.ssh-bc { flex: 1; display: flex; align-items: center; gap: 2px; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; color: var(--text-secondary); height: 30px; padding: 0 8px; border-radius: 8px; background: var(--background); border: 1px solid var(--border); overflow: hidden; white-space: nowrap; direction: ltr; min-width: 0; }
+.ssh-bc button { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 1px; cursor: pointer; border-radius: 4px; }
+.ssh-bc button:hover { color: var(--foreground); text-decoration: underline; }
+.ssh-bc .cur { color: var(--foreground); }
+.ssh-bc .sepc { color: var(--text-muted); opacity: .7; padding: 0 2px; }
+/* The header's second row: follow pill, count, upload. Nothing wraps; the pill's label truncates
+   first, then hides, so a narrow panel never overlaps (1.0.12-test.6 report). */
+.ssh-sftp-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ssh-sftp-meta > * { flex-shrink: 0; }
+.ssh-follow { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; flex: 0 1 auto !important; white-space: nowrap; font-size: 12px; font-weight: 500; line-height: 18px; padding: 2px 8px 2px 6px; border-radius: 999px; border: 0; cursor: pointer; color: var(--text-secondary); background: var(--surface-raised); }
+.ssh-follow-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container sftp (max-width: 200px) { .ssh-follow-label { display: none; } .ssh-follow { padding: 3px; } }
+.ssh-follow.on { color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 25%, transparent); }
+.ssh-fhead, .ssh-frow { display: grid; grid-template-columns: minmax(0, 1fr) 72px 92px; gap: 8px; padding: 0 12px; align-items: center; }
+.ssh-fhead { font-size: 11px; color: var(--text-muted); height: 28px; border-bottom: 1px solid var(--border); font-weight: 500; }
+.ssh-flist { flex: 1; overflow-y: auto; font-size: 12px; outline: none; }
+.ssh-frow { transition: background-color var(--m-fast) var(--m-ease-out); height: 32px; width: 100%; border: 0; background: transparent; color: var(--foreground); text-align: start; font: inherit; cursor: default; }
+.ssh-frow:hover { background: color-mix(in srgb, var(--surface-raised) 55%, transparent); }
+.ssh-frow.sel { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.ssh-frow.droptarget { box-shadow: inset 0 0 0 2px var(--primary); }
+.ssh-frow .nm { display: flex; align-items: center; gap: 8px; min-width: 0; direction: ltr; unicode-bidi: isolate; }
+.ssh-frow .sz, .ssh-frow .dt { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ssh-frow .sz { direction: ltr; unicode-bidi: isolate; }
+[dir='rtl'] .ssh-frow .sz { text-align: left; }
+.dark .ssh-qc, .dark .ssh-list { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 4%, transparent); }
+/* File and folder icons: Material Icon Theme SVGs (assets/file-icons, MIT); a link gets a small mark. */
+.ssh-fi { flex: none; width: 16px; height: 16px; object-fit: contain; }
+.ssh-linkmark { flex: none; color: var(--text-muted); margin-inline-start: -2px; }
+.ssh-sftp-msg { padding: 16px 12px; font-size: 13px; color: var(--text-secondary); }
+.ssh-termwrap { position: relative; min-width: 0; min-height: 0; background: var(--term-bg, var(--background)); }
+.ssh-term { position: absolute; inset: 0; padding: 8px 4px 4px 12px; direction: ltr; }
+/* The kept terminal's own element (pages/ssh/term-cache.ts): moved between the view and a hidden holder. */
+.ssh-term-el { width: 100%; height: 100%; }
+.ssh-term .xterm { height: 100%; }
+.ssh-term .xterm-viewport { scrollbar-width: thin; }
+.ssh-splitter { width: 6px; margin-inline-start: -3px; cursor: col-resize; position: relative; z-index: 2; }
+.ssh-splitter { transition: background-color var(--m-base) var(--m-ease-out); }
+.ssh-splitter:hover, .ssh-splitter.drag { background: color-mix(in srgb, var(--primary) 35%, transparent); }
+.ssh-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--background) 82%, transparent); z-index: 3; }
+.ssh-overlay { animation: m-fade var(--m-base) var(--m-ease-out) backwards; }
+.ssh-overlay > .ssh-card { animation: m-dialog-in var(--m-page) var(--m-ease-out) 40ms backwards; }
+.ssh-card { width: min(520px, 100%); border-radius: 14px; border: 1px solid var(--border); background: var(--surface); padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 4%, transparent), 0 16px 40px -12px rgb(0 0 0 / .35); }
+.ssh-card-head { display: flex; align-items: center; gap: 12px; }
+.ssh-card-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent); }
+.ssh-card.danger .ssh-card-ic { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 25%, transparent); }
+.ssh-card.danger { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 5%, var(--surface)); }
+.ssh-card h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.ssh-card p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.ssh-fp { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; padding: 8px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border); word-break: break-all; direction: ltr; unicode-bidi: isolate; text-align: start; }
+.ssh-banner { animation: m-slide-down var(--m-page) var(--m-ease-out) backwards; position: absolute; inset-inline: 12px; top: 10px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; border: 1px solid color-mix(in oklab, var(--surface) 84%, var(--foreground)); background: var(--surface); box-shadow: 0 6px 18px rgb(0 0 0 / .14), 0 -4px 0 6px var(--background); }
+/* The banner sits over the terminal's first row: the second shadow is a band in the terminal's own
+   background (TerminalPane themes xterm from --background) above and beside it, so the xterm cursor
+   at row 0 can't peek past the banner's rounded top corner (Mac report: a mint block above it).
+   The edges are opaque (pre-blended over --surface): a translucent hairline on a rounded corner
+   anti-aliases unevenly on Retina. */
+.ssh-banner.bad { border-color: color-mix(in srgb, var(--danger) 40%, var(--surface)); }
+/* The reason wraps up to three lines (the whole text is in its title); Reconnect stays in reach. */
+.ssh-banner-text { flex: 1 1 auto; min-width: 0; line-height: 18px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.ssh-banner > button { flex: none; }
+.ssh-search { position: absolute; top: 8px; inset-inline-end: 16px; z-index: 3; display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+.ssh-search input { width: 200px; }
+
+/* transfers */
+.ssh-drawer { animation: m-slide-up var(--m-page) var(--m-ease-out) backwards; border-top: 1px solid var(--border); background: var(--surface); max-height: 220px; display: flex; flex-direction: column; }
+.ssh-drawer-head { display: flex; align-items: center; gap: 8px; padding: 6px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.ssh-drawer-body { overflow-y: auto; }
+.ssh-xfer { display: grid; grid-template-columns: 16px minmax(0, 1.4fr) minmax(0, 2fr) 152px minmax(80px, auto); gap: 16px; align-items: center; padding: 8px 16px; font-size: 13px; }
+.ssh-xfer + .ssh-xfer { border-top: 1px solid var(--border); }
+.ssh-xfer .ssh-sub { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); direction: ltr; unicode-bidi: isolate; text-align: start; }
+.ssh-bar { height: 4px; border-radius: 4px; background: var(--surface-raised); overflow: hidden; }
+.ssh-bar i { display: block; height: 100%; width: 100%; background: var(--primary); border-radius: 4px; transform-origin: left center; transition: transform var(--m-slow) var(--m-ease-out); }
+[dir="rtl"] .ssh-bar i { transform-origin: right center; }
+
+/* status bar */
+.ssh-status { display: flex; align-items: center; gap: 14px; padding: 0 14px; font-size: 12px; color: var(--text-secondary); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 60%, var(--background)); white-space: nowrap; overflow: hidden; }
+.ssh-status .sbi { display: inline-flex; align-items: center; gap: 6px; }
+.ssh-status .ok { color: var(--success); }
+.ssh-status .bad { color: var(--danger); }
+.ssh-mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); }
+
+/* Columns are hidden by class (ssh-c-*), never by position: a row has a drag grip before its cells,
+   so :nth-child(4) was the host there and the last connection in the header. */
+@media (max-width: 900px) {
+  .ssh-home { grid-template-columns: minmax(0, 1fr); }
+  .ssh-groups { display: none; }
+  .ssh-srow { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 148px; }
+  .ssh-srow > .ssh-c-last, .ssh-srow > .ssh-c-auth { display: none; }
+}
+@media (max-width: 560px) {
+  .ssh-main { padding: 16px; }
+  .ssh-qc-title { width: 100%; }
+  .ssh-srow { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; padding: 0 12px; }
+  .ssh-srow > .ssh-c-host { display: none; }
+  .ssh-srow.head { display: none; }
+  .ssh-ghdr .ssh-note { display: none; }
+  .ssh-tab .ssh-split { grid-template-columns: minmax(0, 1fr) !important; }
+  .ssh-tab .ssh-sftp, .ssh-tab .ssh-splitter { display: none; }
+  .ssh-xfer { grid-template-columns: 16px minmax(0, 1fr) 96px auto; gap: 10px; }
+  .ssh-xfer > :nth-child(4) { display: none; }
+  .ssh-status { gap: 10px; }
+}
+
+/* Columns that would crowd the actions go first (the last connection). Measured on the list
+   itself, not the window: the sidebar and the groups column take ~500px of a 1200px window, so a
+   window query left the host and the sign-in cut ("root@203.0.113.2…", "EnvKit k…"). A window of
+   900px or less has its own columns above (no sign-in either), which this must not overrule. */
+@media (min-width: 901px) {
+  @container (max-width: 800px) {
+    .ssh-srow:not(.ssh-own-cols) { grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 0.9fr) 148px; }
+    .ssh-srow:not(.ssh-own-cols) > .ssh-c-last { display: none; }
+  }
+}
+
+/* The tab strip: keyboard focus, and the row a file is open from. */
+.ssh-stab:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px; border-radius: 6px; }
+.ssh-frow { position: relative; }
+.ssh-frow.open::before { content: ""; position: absolute; inset-inline-start: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--primary); }
+.ssh-frow:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px; }
+
+/* The file editor, over the terminal of its tab. */
+.ssh-editor { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--background); animation: ssh-ed-in var(--m-base) var(--m-ease-out) backwards; }
+@keyframes ssh-ed-in { from { opacity: 0; transform: translateY(6px); } }
+.ssh-ed-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 60%, var(--background)); min-width: 0; }
+.ssh-ed-head > .ssh-ed-title { flex: 1 1 auto; min-width: 0; }
+.ssh-ed-head > :not(.ssh-ed-title) { flex-shrink: 0; }
+.ssh-ed-head > .ssh-follow { flex: none !important; }
+/* Too narrow for every control: the chip, then the view switch, keep only their icons (the words
+   stay for screen readers and in the tooltip), so Save and Close are never pushed out. */
+.ssh-editor { container: edhead / inline-size; }
+@container edhead (max-width: 520px) { .ssh-ed-head { gap: 4px; } .ssh-ed-head > .ssh-follow { font-size: 0; gap: 0; padding: 4px 6px; } .ssh-ed-head > .ssh-seg button { font-size: 0; gap: 0; } }
+@container edhead (max-width: 700px) { .ssh-ed-head:has(> .ssh-seg) > .ssh-follow { font-size: 0; gap: 0; padding: 4px 6px; } }
+.ssh-ed-dirty { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 18%, transparent); animation: m-fade var(--m-base) var(--m-ease-out) backwards; }
+.ssh-ed-body { position: relative; min-height: 0; }
+.ssh-ed-cm { position: absolute; inset: 0; }
+.ssh-ed-cm > div { height: 100%; }
+.ssh-ed-cm .cm-editor { height: 100%; background: var(--background); font-size: 13px; }
+.ssh-ed-cm .cm-editor.cm-focused { outline: none; }
+.ssh-ed-cm .cm-scroller { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); line-height: 1.55; }
+.ssh-ed-cm .cm-gutters { background: color-mix(in srgb, var(--surface) 45%, var(--background)); border-inline-end: 1px solid var(--border); color: var(--text-muted); }
+.ssh-ed-cm .cm-activeLineGutter { background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--foreground); }
+.ssh-ed-cm .cm-activeLine { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
+.ssh-ed-cm .cm-panels { background: var(--surface); color: var(--foreground); border-color: var(--border); }
+.ssh-ed-cm .cm-panels input, .ssh-ed-cm .cm-panels button { font: inherit; font-size: 12px; }
+.ssh-ed-cm .cm-textfield { background: var(--background); border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); padding: 2px 6px; }
+.ssh-ed-cm .cm-button { background: var(--surface-raised); background-image: none; border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); }
+.ssh-ed-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; font-size: 14px; color: var(--text-secondary); }
+.ssh-ed-msg p { margin: 0; max-width: 46ch; }
+.ssh-ed-img { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; overflow: auto;
+  background-color: var(--background);
+  background-image: linear-gradient(45deg, color-mix(in srgb, var(--foreground) 5%, transparent) 25%, transparent 25%, transparent 75%, color-mix(in srgb, var(--foreground) 5%, transparent) 75%), linear-gradient(45deg, color-mix(in srgb, var(--foreground) 5%, transparent) 25%, transparent 25%, transparent 75%, color-mix(in srgb, var(--foreground) 5%, transparent) 75%);
+  background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+.ssh-ed-img img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 8px 28px -12px rgb(0 0 0 / .35); animation: m-fade var(--m-page) var(--m-ease-out) backwards; }
+@media (max-width: 560px) { .ssh-ed-head .ssh-follow { display: none; } }
+
+/* SFTP as a file manager: multi-select, rubber band, drag to move, permissions. */
+.ssh-flist { position: relative; user-select: none; -webkit-user-select: none; }
+.ssh-frow .pm { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 11px; color: var(--text-muted); letter-spacing: .02em; white-space: nowrap; overflow: hidden; }
+.ssh-frow.sel { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.ssh-frow.sel:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.ssh-frow.sel .nm { color: var(--foreground); }
+.ssh-frow.sel + .ssh-frow.sel { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--primary) 10%, transparent); }
+.ssh-frow.cut { opacity: .5; }
+.ssh-frow.droptarget, .ssh-bc button.droptarget { box-shadow: inset 0 0 0 2px var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.ssh-band { position: absolute; z-index: 2; pointer-events: none; border: 1px solid color-mix(in srgb, var(--primary) 70%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); border-radius: 3px; }
+.ssh-selchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding-inline: 9px 3px; border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--background)); animation: m-fade var(--m-fast) var(--m-ease-out) backwards; white-space: nowrap; }
+.ssh-selchip button, .ssh-filter button { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
+.ssh-selchip button:hover, .ssh-filter button:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
+.ssh-filter { display: flex; align-items: center; gap: 6px; height: 28px; padding-inline: 9px 5px; border-radius: 8px; border: 0; background: var(--background); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border), 0 0 0 0 transparent; transition: box-shadow var(--m-fast) var(--m-ease-out); animation: m-fade var(--m-fast) var(--m-ease-out) backwards; }
+/* Edge and focus glow from one shape (see `.field` in globals.css): no border + ring seam at the corners. */
+.ssh-filter:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 60%, var(--border)), 0 0 0 3px color-mix(in oklab, var(--ring) 20%, transparent); }
+.ssh-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--foreground); font-size: 12.5px; }
+.ssh-filter input::-webkit-search-cancel-button { display: none; }
+.ssh-dragchip { position: fixed; z-index: var(--z-dropdown, 50); pointer-events: none; display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 26px; padding: 0 10px; border-radius: 8px; font-size: 12px; color: var(--foreground); background: var(--surface-raised, var(--surface)); border: 1px solid var(--border); box-shadow: 0 10px 24px -10px rgb(0 0 0 / .45); }
+.ssh-dragchip.ok { border-color: var(--primary); }
+.ssh-dragchip .dest { color: var(--primary); white-space: nowrap; }
+.ssh-perm-grid { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 72px); align-items: center; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--surface) 50%, transparent); }
+.ssh-perm-grid > span, .ssh-perm-grid .ssh-perm-row, .ssh-perm-grid .ssh-perm-cell { height: 36px; display: flex; align-items: center; }
+.ssh-perm-col { justify-content: center; font-size: 11.5px; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border); }
+.ssh-perm-grid > span:first-child { border-bottom: 1px solid var(--border); }
+.ssh-perm-row { padding-inline: 14px; font-size: 13px; color: var(--text-secondary); }
+.ssh-perm-cell { justify-content: center; cursor: pointer; transition: background-color var(--m-fast) var(--m-ease-out); }
+.ssh-perm-cell:hover { background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.ssh-perm-sym { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 13px; letter-spacing: .08em; color: var(--text-secondary); }
+.ssh-chip { display: inline-flex; align-items: center; line-height: 1; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--pill-edge-neutral); background: transparent; color: var(--text-secondary); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12px; cursor: pointer; transition: background-color var(--m-fast) var(--m-ease-out), color var(--m-fast) var(--m-ease-out), border-color var(--m-fast) var(--m-ease-out); }
+.ssh-chip:hover { color: var(--foreground); border-color: color-mix(in srgb, var(--primary) 40%, var(--pill-edge-neutral)); }
+.ssh-chip.on { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--background)); background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.ssh-chip:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 2px; }
+.ssh-perm-rec { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); }
+@media (prefers-reduced-motion: reduce) { .ssh-selchip, .ssh-filter { animation: none; } }
+
+/* Rows that just arrived (an upload landed, a copy, a new file): one calm flash of the brand tint. */
+.ssh-frow.flash { animation: ssh-row-flash 1.6s var(--m-ease-out) both; }
+@keyframes ssh-row-flash {
+  0%, 30% { background-color: color-mix(in srgb, var(--primary) 22%, transparent); }
+  100% { background-color: transparent; }
+}
+.ssh-frow.sel.flash { animation-name: ssh-row-flash-sel; }
+@keyframes ssh-row-flash-sel {
+  0%, 30% { background-color: color-mix(in srgb, var(--primary) 26%, transparent); }
+  100% { background-color: color-mix(in srgb, var(--primary) 14%, transparent); }
+}
+
+/* Transfers: a finished one fills, turns success green with a check drawing in, then settles. */
+.ssh-bar i { transition: transform var(--m-slow) var(--m-ease-out), background-color var(--m-slow) var(--m-ease-out); }
+.ssh-bar.ok i { background: var(--success); }
+.ssh-bar.bad i { background: var(--danger); }
+.ssh-bar.ok { animation: ssh-bar-settle 2.4s var(--m-ease-out) .35s both; }
+@keyframes ssh-bar-settle {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 45%, transparent); opacity: 1; }
+  25% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); opacity: 1; }
+  100% { box-shadow: 0 0 0 0 transparent; opacity: .55; }
+}
+.ssh-xfer-ok { color: var(--success); font-weight: 500; }
+.ssh-xfer-mark { flex: none; overflow: visible; }
+.ssh-xfer-mark circle { fill: color-mix(in srgb, currentColor 14%, transparent); stroke: currentColor; stroke-width: 1.4; transform-origin: center; animation: ssh-mark-pop var(--m-slow) var(--m-ease-out) both; }
+.ssh-xfer-mark path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: ssh-mark-draw .42s var(--m-ease-out) .18s forwards; }
+.ssh-xfer-mark.ok { color: var(--success); }
+.ssh-xfer-mark.bad { color: var(--danger); }
+@keyframes ssh-mark-pop { from { transform: scale(.4); opacity: 0; } }
+@keyframes ssh-mark-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .ssh-xfer-mark path { stroke-dashoffset: 0; } }
+.reduce-effects .ssh-xfer-mark path { stroke-dashoffset: 0; }
+
+/* The file viewer (FileViewer.tsx). */
+.ssh-ed-preview { position: absolute; inset: 0; overflow: auto; background: var(--background); }
+.ssh-vw-skel { width: min(320px, 60%); height: 180px; border-radius: 10px; background: var(--surface-raised); }
+.ssh-vw-hint { margin: 0; padding: 8px 16px; font-size: 12px; color: var(--text-muted); text-align: center; }
+.ssh-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--surface-raised); }
+.ssh-seg button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; font: inherit; font-size: 12px; color: var(--text-secondary); background: transparent; white-space: nowrap; cursor: pointer; transition: background-color var(--m-fast) var(--m-ease-out), color var(--m-fast) var(--m-ease-out); }
+.ssh-seg button:hover { color: var(--foreground); }
+.ssh-seg button.on { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.ssh-seg button:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 1px; }
+
+.ssh-vw-img { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--background); }
+.ssh-vw-stage { position: relative; overflow: hidden; outline: none; touch-action: none; }
+.ssh-vw-stage.pan { cursor: grab; }
+.ssh-vw-stage.panning { cursor: grabbing; }
+.ssh-vw-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }
+.ssh-vw-stage img { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center; will-change: transform; user-select: none; -webkit-user-drag: none;
+  box-shadow: 0 10px 32px -14px rgb(0 0 0 / .4);
+  background-color: var(--surface);
+  background-image: conic-gradient(color-mix(in srgb, var(--foreground) 9%, transparent) 25%, transparent 0 50%, color-mix(in srgb, var(--foreground) 9%, transparent) 0 75%, transparent 0);
+  background-size: 16px 16px;
+  animation: m-fade var(--m-page) var(--m-ease-out) backwards; }
+.ssh-vw-stage img.pending { opacity: 0; }
+.ssh-vw-stage img.smooth { transition: transform var(--m-page) var(--m-ease-out); }
+.ssh-vw-stage img.pixels { image-rendering: pixelated; }
+.ssh-vw-bar { display: flex; align-items: center; gap: 2px; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--surface); }
+.ssh-vw-info { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-inline-end: 8px; }
+.ssh-vw-pct { min-width: 52px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.ssh-vw-pct:hover { background: var(--surface-raised); }
+.ssh-vw-pct:focus-visible { outline: 2px solid var(--ring, var(--primary)); }
+.ssh-vw-sep { width: 1px; height: 16px; margin: 0 6px; background: var(--border); }
+
+.ssh-vw-media { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: var(--background); }
+.ssh-vw-media video { max-width: 100%; max-height: 100%; border-radius: 8px; background: #000; box-shadow: 0 10px 32px -14px rgb(0 0 0 / .5); }
+.ssh-vw-audio { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(460px, 100%); padding: 24px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.ssh-vw-audio audio { width: 100%; }
+.ssh-vw-pdf { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--surface); }
+.ssh-vw-pdf iframe { width: 100%; height: 100%; border: 0; background: var(--surface-raised); }
+
+.ssh-vw-font { position: absolute; inset: 0; overflow: auto; padding: 24px 28px; background: var(--background); color: var(--foreground); }
+.ssh-vw-font p { margin: 0 0 14px; line-height: 1.25; overflow-wrap: anywhere; }
+.ssh-vw-font .ssh-vw-font-name { font-size: 13px; color: var(--text-muted); }
+.ssh-vw-font-px { display: inline-block; width: 34px; font: 11px/1 var(--font-mono, ui-monospace, monospace); color: var(--text-muted); vertical-align: middle; }
+
+.ssh-vw-hex, .ssh-vw-arch { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--background); }
+.ssh-vw-hexhead { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); background: var(--surface); }
+.ssh-vw-hex pre { margin: 0; overflow: auto; padding: 12px 16px; font: 12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); color: var(--foreground); white-space: pre; }
+.ssh-vw-archlist { overflow: auto; padding: 4px 0; }
+.ssh-vw-archrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; height: 28px; padding: 0 14px; font-size: 12px; }
+.ssh-vw-archrow:hover { background: color-mix(in srgb, var(--surface-raised) 55%, transparent); }
+.ssh-vw-archsz { color: var(--text-muted); direction: ltr; unicode-bidi: isolate; }
+
+.ssh-md { max-width: 78ch; margin: 0 auto; padding: 24px 28px 48px; font-size: 14px; line-height: 1.65; color: var(--foreground); overflow-wrap: anywhere; }
+.ssh-md > :first-child { margin-top: 0; }
+.ssh-md h1, .ssh-md h2, .ssh-md h3, .ssh-md h4, .ssh-md h5, .ssh-md h6 { margin: 1.4em 0 .5em; line-height: 1.25; font-weight: 650; }
+.ssh-md h1 { font-size: 1.75em; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+.ssh-md h2 { font-size: 1.4em; padding-bottom: .25em; border-bottom: 1px solid var(--border); }
+.ssh-md h3 { font-size: 1.18em; }
+.ssh-md p, .ssh-md ul, .ssh-md ol, .ssh-md blockquote, .ssh-md pre, .ssh-md .ssh-md-table { margin: 0 0 1em; }
+.ssh-md ul, .ssh-md ol { padding-inline-start: 1.6em; }
+.ssh-md ul { list-style: disc; }
+.ssh-md ol { list-style: decimal; }
+.ssh-md ul.tasks { list-style: none; padding-inline-start: .4em; }
+.ssh-md ul.tasks input { margin-inline-end: .5em; vertical-align: middle; accent-color: var(--primary); }
+.ssh-md li > ul, .ssh-md li > ol, .ssh-md li > p { margin-bottom: .25em; }
+.ssh-md a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ssh-md code, .md-inline code { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: .88em; padding: .1em .35em; border-radius: 4px; background: var(--surface-raised); }
+.ssh-md pre { padding: 12px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); overflow: auto; }
+.ssh-md pre code { padding: 0; background: none; font-size: 12.5px; }
+.ssh-md blockquote { padding: 0 1em; border-inline-start: 3px solid var(--border); color: var(--text-secondary); }
+.ssh-md hr { border: 0; border-top: 1px solid var(--border); margin: 1.6em 0; }
+.ssh-md-table { overflow: auto; }
+.ssh-md table, .ssh-csv table { border-collapse: collapse; font-size: 13px; }
+.ssh-md th, .ssh-md td { border: 1px solid var(--border); padding: 6px 10px; text-align: start; }
+.ssh-md th { background: var(--surface); font-weight: 600; }
+.ssh-md-deadlink { text-decoration: underline dotted; color: var(--text-secondary); }
+
+.ssh-json { padding: 14px 18px; font: 12.5px/1.65 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); color: var(--foreground); }
+.ssh-json summary { cursor: pointer; list-style: none; border-radius: 4px; padding-inline-start: 14px; position: relative; }
+.ssh-json summary::-webkit-details-marker { display: none; }
+.ssh-json summary::before { content: ""; position: absolute; left: 2px; top: .6em; border: 4px solid transparent; border-left-color: var(--text-muted); transition: transform var(--m-fast) var(--m-ease-out); transform-origin: 2px 4px; }
+.ssh-json details[open] > summary::before { transform: rotate(90deg); }
+.ssh-json summary:hover { background: color-mix(in srgb, var(--surface-raised) 60%, transparent); }
+.ssh-json .jc { padding-inline-start: 16px; border-inline-start: 1px solid color-mix(in srgb, var(--border) 70%, transparent); margin-inline-start: 5px; }
+.ssh-json .jl { padding-inline-start: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ssh-json .jk { color: var(--primary); }
+.ssh-json .jp, .ssh-json .js, .ssh-json .jm { color: var(--text-muted); }
+.ssh-json .jstr { color: var(--success); }
+.ssh-json .jnum { color: var(--warning); }
+.ssh-json .jbool, .ssh-json .jnull { color: var(--danger); }
+
+.ssh-csv { min-width: 100%; width: max-content; }
+.ssh-csv table { min-width: 100%; }
+.ssh-csv th, .ssh-csv td { border-bottom: 1px solid var(--border); border-inline-end: 1px solid color-mix(in srgb, var(--border) 60%, transparent); padding: 5px 10px; text-align: start; white-space: pre; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.ssh-csv thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); font-weight: 600; }
+.ssh-csv tbody tr:hover { background: color-mix(in srgb, var(--surface-raised) 55%, transparent); }
+.ssh-csv .n { color: var(--text-muted); font-size: 11px; text-align: end; width: 1%; }
+/* Compact Markdown (announcement banner): no page padding, smaller headings and gaps. */
+.ssh-md.ssh-md-compact { max-width: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.55; }
+.ssh-md-compact h1, .ssh-md-compact h2, .ssh-md-compact h3, .ssh-md-compact h4, .ssh-md-compact h5, .ssh-md-compact h6 { margin: .6em 0 .3em; font-size: 1.05em; padding-bottom: 0; border-bottom: 0; }
+.ssh-md-compact p, .ssh-md-compact ul, .ssh-md-compact ol, .ssh-md-compact blockquote, .ssh-md-compact pre, .ssh-md-compact .ssh-md-table { margin: 0 0 .5em; }
+.ssh-md-compact > :last-child { margin-bottom: 0; }
+.ssh-md-compact hr { margin: .6em 0; }
+
+/* Command snippets (Ctrl+Shift+P): a palette over the terminal, the status bar button, Manage. */
+.ssh-snip-back { position: absolute; inset: 0; z-index: 4; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 16px; background: color-mix(in srgb, var(--background) 55%, transparent); animation: m-fade var(--m-base) var(--m-ease-out) backwards; }
+.ssh-snip { width: min(640px, 100%); max-height: calc(100% - 8px); display: flex; flex-direction: column; border-radius: 14px; border: 1px solid color-mix(in oklab, var(--surface) 84%, var(--foreground)); background: var(--surface); overflow: hidden; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 4%, transparent), 0 16px 40px -12px rgb(0 0 0 / .35); animation: m-dialog-in var(--m-page) var(--m-ease-out) 40ms backwards; }
+.ssh-snip-search { padding: 12px 12px 8px; }
+.ssh-snip-list { list-style: none; margin: 0; padding: 0 8px 8px; overflow-y: auto; max-height: 34vh; min-height: 0; flex: 0 1 auto; }
+.ssh-snip-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: var(--text-secondary); transition: background-color var(--m-fast) var(--m-ease-out), color var(--m-fast) var(--m-ease-out); }
+.ssh-snip-item:hover { background: color-mix(in srgb, var(--surface-raised) 60%, transparent); color: var(--foreground); }
+.ssh-snip-item.on { background: var(--surface-raised); color: var(--foreground); box-shadow: inset 2px 0 0 var(--primary); }
+[dir="rtl"] .ssh-snip-item.on { box-shadow: inset -2px 0 0 var(--primary); }
+.ssh-snip-scope { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); }
+.ssh-snip-detail { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
+.ssh-snip-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.ssh-snip-foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 60%, var(--background)); }
+.ssh-kbd { margin-inline-start: 6px; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .7; }
+.ssh-status .ssh-sb-btn { border: 0; background: transparent; color: inherit; font: inherit; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; }
+.ssh-status .ssh-sb-btn:hover { color: var(--foreground); background: color-mix(in srgb, var(--surface-raised) 60%, transparent); }
+.ssh-status .ssh-sb-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ssh-snip-manage { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.ssh-snip-manage li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
+.ssh-snip-manage li:hover { background: color-mix(in srgb, var(--surface-raised) 60%, transparent); }
+.ssh-snip-var { margin-inline-end: 6px; padding: 0 5px; border-radius: 4px; background: var(--surface-raised); direction: ltr; unicode-bidi: isolate; }
+.ssh-snip-vars { display: flex; flex-direction: column; gap: 4px; margin-top: -8px; }
+.ssh-snip-vars code { direction: ltr; unicode-bidi: isolate; }
+@media (prefers-reduced-motion: reduce) { .ssh-snip-back, .ssh-snip { animation: none; } }
+
+/* Environment tags (Servers → session → Environment): a tinted chip (text + a low-alpha border, no
+   fill), and the tab's top line in the session's color or, without one, its tag's. A tag treated
+   like production keeps its red line on the front tab too. */
+.ssh-env { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 500; line-height: 16px; padding: 0 6px; border-radius: 6px; border: 1px solid; background: transparent; white-space: nowrap; }
+.ssh-stab.has-line::before { content: ""; position: absolute; inset-inline: 0; top: 0; height: 2px; background: var(--ssh-tab-line); opacity: 0.85; z-index: 1; }
+.ssh-stab.has-line.on::before { opacity: 1; }
+.ssh-stab.warn.on::before { height: 3px; }
+
+/* ==== Server status row (ServerStats.tsx, plan 2026-12-17 §1). Own block: keep it together. ==== */
+/* A fourth row between the transfers drawer and the connection footer; an empty slot when the row is off. */
+.ssh-tab.ssh-tab-sys { grid-template-rows: minmax(0, 1fr) auto auto 28px; }
+.ssh-sys {
+  position: relative; display: flex; align-items: center; gap: 0; height: 26px; padding: 0 12px; min-width: 0;
+  font-size: 12px; color: var(--text-secondary); white-space: nowrap;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 35%, var(--background));
+}
+.ssh-sys > .relative:first-child { margin-inline-end: 8px; }
+.ssh-sys-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; padding: 0 10px; height: 16px; transition: opacity var(--m-base) var(--m-ease-out); }
+/* Only the host name gives way (it truncates); every other chip keeps its width and fitChips moves it into "+N" instead. */
+.ssh-sys-chip[data-chip="host"] { flex: 0 1 auto; overflow: hidden; }
+.ssh-sys-chip[data-chip="host"] .ssh-sys-v { min-width: 0; }
+.ssh-sys > .ssh-sys-chip:first-child, .ssh-sys > .relative:first-child + .ssh-sys-chip { padding-inline-start: 0; }
+.ssh-sys > .ssh-sys-chip + .ssh-sys-chip { border-inline-start: 1px solid color-mix(in srgb, var(--border) 85%, transparent); }
+.ssh-sys-chip > svg:first-child { flex: none; color: var(--text-muted); }
+.ssh-sys-v { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 11.5px; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+.ssh-sys-v.num { text-align: end; }
+.ssh-sys-v.txt { overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
+.ssh-sys-chip[data-chip="host"] .ssh-sys-v { color: var(--foreground); }
+/* Colour only for meaning: a high value, with its icon. */
+.ssh-sys-chip.warn, .ssh-sys-chip.warn > svg:first-child { color: var(--warning); }
+.ssh-sys-chip.danger, .ssh-sys-chip.danger > svg:first-child { color: var(--danger); }
+.ssh-sys-spark { flex: none; overflow: visible; }
+.ssh-sys-spark line { stroke: var(--border); stroke-width: 1; }
+.ssh-sys-spark polyline { fill: none; stroke: var(--chart-line, var(--text-muted)); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+.ssh-sys-chip.warn .ssh-sys-spark polyline { stroke: var(--warning); }
+.ssh-sys-chip.danger .ssh-sys-spark polyline { stroke: var(--danger); }
+/* No sample for 10 s while the tab is in front: the numbers dim, they don't vanish. */
+.ssh-sys.stale .ssh-sys-chip { opacity: .5; }
+.ssh-sys-morewrap { position: relative; flex: none; margin-inline-start: auto; padding-inline-start: 8px; }
+.ssh-sys-more { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border: 0; border-radius: 6px; font: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); background: color-mix(in srgb, var(--surface-raised) 70%, transparent); cursor: pointer; }
+.ssh-sys-more:hover { color: var(--foreground); background: var(--surface-raised); }
+.ssh-sys-more:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ssh-sys-more.warn { color: var(--warning); }
+.ssh-sys-pop {
+  position: absolute; bottom: calc(100% + 6px); inset-inline-end: 0; z-index: 5; min-width: 220px; max-width: min(420px, 80vw); max-height: min(60vh, 360px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+  box-shadow: 0 10px 28px -10px rgb(0 0 0 / .35); animation: m-fade var(--m-base) var(--m-ease-out) backwards;
+}
+.ssh-sys-poprow { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; }
+.ssh-sys-poprow + .ssh-sys-poprow { border-top: 1px solid var(--border); }
+.ssh-sys-poprow .ssh-sys-chip { padding: 0; border: 0; }
+.ssh-sys-poptitle { font-size: 11px; color: var(--text-muted); white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .ssh-sys-chip { transition: none; } .ssh-sys-pop { animation: none; } }
+/* ==== end server status row ==== */
+/* ==== Split panes (SplitLayout.tsx, PanePicker.tsx, TabView Pane; plan 2026-12-17 §2). Own block: keep it together. ==== */
+.ssh-panes { position: absolute; inset: 0; isolation: isolate; z-index: 0; }
+.ssh-panes.is-dragging { user-select: none; cursor: inherit; }
+/* A pane keeps what it draws inside it (a narrow one never spills its header or footer into the next). */
+.ssh-pane-slot { position: absolute; min-width: 0; min-height: 0; overflow: hidden; }
+.ssh-pane { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--background); overflow: hidden; container-type: inline-size; }
+.ssh-pane-head > * { flex-shrink: 0; }
+.ssh-pane-head > .ssh-pane-title { flex-shrink: 1; }
+/* A narrow pane's header: the title, the menu and close; the rest is in the menu. */
+@container (max-width: 240px) { .ssh-pane-head .ssh-pane-env, .ssh-pane-head .ssh-pane-badge, .ssh-pane-head .ssh-pane-zoom { display: none; } }
+.ssh-pane-body { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* xterm's own css paints the viewport #000; a pane's height rarely fits whole rows, so the strip under the last row showed black. */
+.ssh-pane-body .xterm-viewport { background-color: transparent !important; }
+/* The focused pane of a split: a 1px ring in the brand colour, drawn over its content (no side stripe). */
+.ssh-pane.is-multi::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--m-fast) var(--m-ease-out); }
+.ssh-pane.is-multi.is-focused::after { box-shadow: inset 0 0 0 1px var(--ring); }
+.ssh-pane-head { flex: none; display: flex; align-items: center; gap: 6px; height: 26px; padding-inline: 10px 4px; font-size: 12px; color: var(--text-secondary); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 35%, var(--background)); min-width: 0; }
+.ssh-pane.is-focused .ssh-pane-head { color: var(--foreground); }
+.ssh-pane-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ssh-pane-env { flex: none; }
+.ssh-pane-badge { flex: none; font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--surface-raised); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* Dividers: a 1px hairline with a 7px hit area; brand tint only while hovered or dragged. */
+.ssh-divider { position: absolute; z-index: 5; touch-action: none; outline: none; }
+.ssh-divider.is-v { width: 7px; margin-inline-start: -3px; cursor: col-resize; }
+.ssh-divider.is-h { height: 7px; margin-top: -3px; cursor: row-resize; }
+.ssh-divider::before { content: ""; position: absolute; background: var(--border); transition: background-color var(--m-fast) var(--m-ease-out); }
+.ssh-divider.is-v::before { inset-block: 0; inset-inline-start: 3px; width: 1px; }
+.ssh-divider.is-h::before { inset-inline: 0; top: 3px; height: 1px; }
+.ssh-divider:hover::before, .ssh-divider.is-drag::before { background: color-mix(in srgb, var(--primary) 60%, transparent); }
+.ssh-divider:focus-visible::before { background: var(--ring); box-shadow: 0 0 0 1px var(--ring); }
+/* A new pane: the picker in its middle. */
+.ssh-pane.is-pick .ssh-pane-body { display: grid; place-items: center; padding: 12px; background: color-mix(in srgb, var(--surface) 30%, var(--background)); }
+.ssh-pick-over { z-index: 6; padding: 12px; }
+.ssh-pick { width: min(420px, 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 4%, transparent), 0 12px 32px -14px rgb(0 0 0 / .35); animation: m-dialog-in var(--m-page) var(--m-ease-out) backwards; }
+.ssh-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.ssh-pick-label { font-size: 11px; font-weight: 500; color: var(--text-muted); padding-inline: 8px; }
+.ssh-pick-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; }
+.ssh-pick-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; min-width: 0; }
+.ssh-pick-row.on { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.ssh-pick-note { margin: 0; padding-inline: 8px; font-size: 12px; color: var(--text-muted); }
+.ssh-pick-kbd, .ssh-keys kbd { flex: none; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--background); color: var(--text-secondary); }
+/* The strip: a split tab's pane count, and the Split menu at the strip's end. */
+.ssh-stab-panes { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ssh-stab.ssh-split-btn { flex: none; gap: 6px; padding: 0 10px; }
+.ssh-keys { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ssh-keys td { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.ssh-keys td:last-child { text-align: end; white-space: nowrap; padding-inline-start: 16px; }
+@media (prefers-reduced-motion: reduce) { .ssh-pane.is-multi::after, .ssh-divider::before { transition: none; } .ssh-pick { animation: none; } }
+/* ==== end split panes ==== */
+/* ==== Drag to split (usePaneDrag.ts; plan 2026-12-17 §2 P3). Own block. ==== */
+/* Where a dragged tab lands: a quiet wash with a hairline, not the brand colour. */
+.ssh-drop { position: fixed; z-index: 55; pointer-events: none; border-radius: 6px; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface-raised, var(--surface)) 70%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 6%, transparent); }
+.ssh-drop.is-swap { border-style: dashed; }
+.ssh-stab.is-dragged { opacity: 0.45; }
+.ssh-pane.is-multi .ssh-pane-head { cursor: grab; touch-action: none; }
+.ssh-pane-head button { cursor: pointer; }
+.ssh-tabstrip.is-drop { box-shadow: inset 0 -2px 0 var(--ring); }
+/* ==== end drag to split ==== */
+/* ==== Torn-off windows (ssh.html, SshSection mode="window"; plan 2026-12-17 §3 T1). Own block. ==== */
+.ssh-window { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--background); color: var(--foreground); }
+.ssh-window .ssh-root { margin: 0; height: 100%; flex: 1 1 auto; }
+/* macOS: the strip is the title bar; room for the traffic lights, draggable like the empty strip. */
+.ssh-win-lights { flex: none; width: 72px; }
+.ssh-tabstrip .app-drag { min-width: 24px; }
+/* An empty torn-off window, or "+": the session picker in the middle. */
+.ssh-win-pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; min-height: 0; }
+/* ==== end torn-off windows ==== */
+
+/* The shared file list's columns (components/files/FileList.tsx, lib/file-columns.ts): one grid
+   template for the header and every row, set on .fl; the list scrolls sideways under its minimum. */
+.fl { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow-x: auto; overflow-y: hidden; }
+.fl > .ssh-fhead, .fl > .ssh-flist > .ssh-frow { grid-template-columns: var(--fl-cols); min-width: var(--fl-min); }
+.fl > .ssh-flist { min-width: var(--fl-min); }
+.fl > .ssh-fhead { flex: none; position: relative; user-select: none; -webkit-user-select: none; }
+.fl-head { position: relative; display: flex; align-items: center; min-width: 0; height: 100%; }
+.fl-head.end { justify-content: flex-end; }
+.fl-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The whole cell is the sort/drag target (the label alone was a small one); the grip stays on top. */
+.fl-sort { flex: 1 1 auto; align-self: stretch; display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; padding: 3px 6px; margin-block: 2px; margin-inline: -6px; border-radius: 6px; cursor: pointer; min-width: 0; transition: background-color var(--m-fast) var(--m-ease-out), color var(--m-fast) var(--m-ease-out); touch-action: none; }
+.fl-sort.end { flex-direction: row-reverse; }
+.fl-sort:hover { color: var(--foreground); background: color-mix(in srgb, var(--surface-raised) 70%, transparent); }
+.fl-sort.on { color: var(--foreground); }
+.fl-sort:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }
+.fl-arrow { flex: none; transition: transform var(--m-fast) var(--m-ease-out), opacity var(--m-fast); }
+.fl-arrow.off { opacity: 0; }
+.fl-sort:hover .fl-arrow.off { opacity: .45; }
+/* The edge between two headers: a wide invisible grab area, a hairline that lights up on hover. */
+.fl-grip { position: absolute; top: 4px; bottom: 4px; inset-inline-end: -8px; width: 8px; cursor: col-resize; z-index: 1; touch-action: none; }
+.fl-grip::after { content: ""; position: absolute; top: 2px; bottom: 2px; inset-inline-start: 3px; width: 1px; background: var(--border); transition: background-color var(--m-fast); }
+.fl-grip:hover::after, body.fl-resizing .fl-grip:hover::after { background: var(--primary); width: 2px; inset-inline-start: 3px; }
+body.fl-resizing, body.fl-resizing * { cursor: col-resize !important; }
+.fl-head.dragging { opacity: .35; }
+.fl-head.insert-before::before, .fl-head.insert-after::after { content: ""; position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 2px; background: var(--primary); }
+.fl-head.insert-before::before { inset-inline-start: -5px; }
+.fl-head.insert-after::after { inset-inline-end: -5px; }
+.fl-ghost { position: fixed; z-index: 70; pointer-events: none; display: flex; align-items: center; padding: 0 10px; font-size: 11px; font-weight: 600; color: var(--foreground); border-radius: 6px; background: var(--surface-raised); box-shadow: 0 6px 18px -6px rgb(0 0 0 / .35), inset 0 0 0 1px var(--border); }
+.ssh-frow .kd, .ssh-frow .ow { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ssh-frow > span { min-width: 0; }
+/* RTL: a name stays left to right but sits at the column's start (the right). */
+[dir='rtl'] .ssh-frow .nm { justify-content: flex-end; }
+/* ==== Broadcast input (TabView, BroadcastDialog.tsx, lib/ssh-broadcast.ts). Own block: keep it together. ==== */
+/* Every receiving pane: a 2px brand outline over its content (stronger than the focus ring) and a chip in its header, so it is never on unnoticed. */
+.ssh-pane.is-multi.is-broadcast::after { box-shadow: inset 0 0 0 2px var(--primary); }
+.ssh-pane.is-broadcast .ssh-pane-head { background: color-mix(in srgb, var(--primary) 10%, var(--background)); }
+.ssh-bcast-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--foreground); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.ssh-bcast-chip:hover { background: color-mix(in srgb, var(--primary) 26%, transparent); }
+.ssh-bcast-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* A receiving pane that isn't connected: skipped until it is (dashed, muted). */
+.ssh-bcast-chip.is-paused { border-style: dashed; background: transparent; color: var(--text-secondary); }
+.ssh-status .ssh-bcast-sb { color: var(--foreground); background: color-mix(in srgb, var(--primary) 16%, transparent); font-weight: 600; }
+.ssh-bcast-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: 10px; max-height: 260px; overflow: auto; }
+.ssh-bcast-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; font-size: 13px; cursor: pointer; min-width: 0; }
+.ssh-bcast-row:hover { background: color-mix(in srgb, var(--surface-raised) 60%, transparent); }
+.ssh-bcast-row.is-off { cursor: not-allowed; color: var(--text-muted); }
+.ssh-bcast-note { font-size: 13px; font-weight: 500; color: var(--foreground); }
+/* ==== end broadcast input ==== */

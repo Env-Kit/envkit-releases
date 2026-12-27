@@ -1,0 +1,10 @@
+Usage: envkit logs search [options] <query> <ids...>
+
+Search the whole file of one or more log sources (matching entries with byte
+offsets)
+
+Options:
+  -r, --regex           treat the query as a regular expression
+  -c, --case-sensitive  match case
+  -m, --max <count>     most matches to print (default: "200")
+  -h, --help            display help for command

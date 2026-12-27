@@ -1,0 +1,19 @@
+# Caddy, the second web server (general.web_server = "caddy"): the Caddyfile is rendered on every
+# apply (caddy.rs) and reloaded through its admin endpoint. The XDG folders keep Caddy's own
+# state out of the user's home.
+# SIGTERM is a graceful stop.
+id = "caddy"
+label = "Caddy"
+kind = "web"
+install = "caddy"
+binaries = ["{active:caddy}/caddy", "{active:caddy}/*/caddy"]
+args = ["run", "--config", "{data}/conf/caddy/Caddyfile", "--adapter", "caddyfile"]
+ports = ["caddy_http", "caddy_https"]
+ready = { kind = "tcp", port = "caddy_http" }
+stop = { signal = "TERM", timeout_secs = 10 }
+version_args = ["version"]
+dirs = ["{data}/conf/caddy/data", "{data}/conf/caddy/xdg/data", "{data}/conf/caddy/xdg/config"]
+
+[env]
+XDG_DATA_HOME = "{data}/conf/caddy/xdg/data"
+XDG_CONFIG_HOME = "{data}/conf/caddy/xdg/config"

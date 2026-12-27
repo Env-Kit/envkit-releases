@@ -1,0 +1,6 @@
+127.0.0.1 localhost
+# a line of the user
+
+# BEGIN envkit
+127.0.0.1 shop.test
+# END envkit

@@ -1,0 +1,60 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everyone can read this. Remove passwords, keys, server addresses and customer names from logs and pictures.
+        For a security problem, do not use this form: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: EnvKit version
+      description: Settings → General. A click on the version copies it.
+      placeholder: 1.0.15
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and version
+      placeholder: Windows 11 24H2, macOS 26.1, Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The steps, one per line, so that we can do the same.
+      placeholder: |
+        1. Open Services → PHP
+        2. Install 8.4
+        3. Press Start
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Copy error messages as text.
+    validations:
+      required: true
+  - type: input
+    id: service
+    attributes:
+      label: Service or site type
+      description: If it is about one. With the version.
+      placeholder: MySQL 8.4, Laravel site on nginx
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The last lines of the service's log. In EnvKit, open Logs and choose the service.
+      render: text
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Your EnvKit
+      options:
+        - label: I built it myself from the source code.

@@ -1,0 +1,20 @@
+Usage: envkit snapshot [options] <engine>
+
+Take a snapshot of every database on a server: mysql (MySQL or MariaDB) or
+postgres. A stopped server is started for it and stopped again. Exits 1 when a
+database could not be copied. Restore from Databases → Snapshots.
+
+The copies are in EnvKit's data folder, without the server's users and their
+rights. Outside EnvKit's Cron, run it as the user who runs EnvKit, with the
+full path of envkit. A Cron task is ended after an hour: EnvKit still finishes
+the copies, but the task counts as failed.
+
+Options:
+  --keep <n>            keep the last n snapshots of each database and delete
+                        older ones, once the new one is complete; without it
+                        nothing is deleted. Only snapshots taken with --keep by
+                        the same Cron task are deleted; all runs outside
+                        EnvKit's Cron count as one task. Those of another
+                        server version line (8.0 and 8.4) stay
+  --instance <version>  an extra MySQL/MariaDB version instead of the main one
+  -h, --help            display help for command

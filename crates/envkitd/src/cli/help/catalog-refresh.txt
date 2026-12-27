@@ -1,0 +1,6 @@
+Usage: envkit catalog-refresh [options]
+
+Fetch latest versions from upstream APIs
+
+Options:
+  -h, --help  display help for command

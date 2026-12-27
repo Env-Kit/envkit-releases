@@ -1,0 +1,2 @@
+#!/bin/sh
+ELECTRON_RUN_AS_NODE=1 exec "/opt/EnvKit/envkit" "/opt/EnvKit/resources/app.asar/dist/cli/index.js" "$@"

@@ -1,0 +1,7 @@
+SQL to ER Diagram, bundled with EnvKit.
+Source: https://github.com/Masry2001/sqltoerdiagram (commit 0a30f2345bc0cdabbb3c8815b2b5c3162288c1d5),
+built on https://github.com/royalbhati/sqltoerdiagram by Royal Bhati. MIT license (LICENSE.txt).
+EnvKit changes: no analytics script, no SEO/landing content, Share/Embed hidden, relative paths,
+a Content-Security-Policy meta in index.html.
+To make the files again: `npm install` and `npx vite build --base ./` in a checkout of that commit, then the
+index.html changes above by hand.

@@ -1,0 +1,125 @@
+[package]
+name = "envkit-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Test builds only (`--profile wintest`, for one): ENVKIT_UPDATE_PUBKEYS may replace the
+# trusted update keys, and the env hooks of seams.rs (ENVKIT_HELPER on Windows, the window's
+# ENVKIT_URL_OPENER / ENVKIT_UI_SCRIPT) are read. Debug builds have it anyway; a shipped release
+# build never does.
+test-seams = []
+# The official download's private part (src/extensions.rs): needs the folder src/extensions_private,
+# which isn't in this repository, and no dependency of its own.
+private-extensions = []
+
+[dependencies]
+envkit-platform.workspace = true
+# The privileged helper's hostname rule (validate_hostname): core sends only names it accepts.
+envkit-helper.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+tokio.workspace = true
+nix.workspace = true
+rcgen.workspace = true
+ring = "0.17"
+# ACME (Let's Encrypt) client without hyper: its HttpClient is implemented on ureq (acme.rs).
+instant-acme = { version = "0.8.5", default-features = false, features = ["ring"] }
+x509-parser = "0.16"
+http = "1"
+bytes = "1"
+http-body-util = "0.1"
+# The HTTP-01 listener's dual-stack socket (already built for tokio).
+socket2 = "0.6"
+pem.workspace = true
+time.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+regex.workspace = true
+# Electron's BENIGN_RE has a few lookaround alternatives the regex crate has no syntax for
+# (error_report.rs); only those go through fancy-regex.
+fancy-regex = "0.14"
+# MongoDB documents for the Databases page's browser (wire protocol spoken directly, no driver).
+bson = { version = "2", default-features = false }
+# The same rustls ureq uses (ring provider): a client that trusts EnvKit's own CA.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The roots ureq trusts by default (already in the tree through ureq): http_client adds the
+# user's extra CA bundle to them.
+webpki-roots = "0.26"
+# The OS trust store (Windows certificate store, macOS keychain, Linux CA files, SSL_CERT_FILE),
+# trusted next to webpki-roots by http_client (already in the tree through rustls-platform-verifier).
+rustls-native-certs = "0.8"
+# Mozilla's full root certificates (already in the tree through rustls-platform-verifier): PHP's
+# cacert.pem is written from them when it is missing (php_ca).
+webpki-root-certs = "1"
+sha2.workspace = true
+# Share passwords: the $apr1$ hash nginx/Apache check and the bcrypt hash Caddy takes (share_auth.rs).
+md-5 = "0.10"
+bcrypt = "0.17"
+flate2.workspace = true
+tar.workspace = true
+lzma-rust2.workspace = true
+zip.workspace = true
+# File watching for browser auto-refresh (inotify, FSEvents, ReadDirectoryChangesW).
+notify = { version = "6", default-features = false, features = ["macos_fsevent"] }
+# Update signatures (updates.rs): the verifier tauri-plugin-updater uses, and base64 for its
+# wrapped key / signature strings.
+minisign-verify = "=0.3.0"
+base64 = "0.22"
+# Encrypted exports (.ekx: ekx.rs, the vault backup) and the vault (vault.rs): argon2id +
+# XChaCha20-Poly1305, buffers zeroized. Same versions as the SSH export.
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+# Addresses in a project's .env (project_services.rs): WHATWG URL parsing, as the JavaScript side's URL (already in
+# the tree through ureq).
+url = "2"
+# The Servers section's SSH client (ssh/): one pure-Rust connection carries the terminal, the SFTP
+# panel and the folder probe. `ring` (already in the tree) instead of the default aws-lc-rs, which
+# needs cmake/NASM on Windows. Pinned exact: russh changes its API between minors.
+russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh-sftp = "=4.0.0"
+libunftp = { version = "0.27.2", default-features = false, features = ["ring"] }
+# Files → FTP / FTPS connections (vfs/ftp.rs): tokio + rustls with ring (no native-tls, no aws-lc).
+# `deprecated` only unlocks implicit FTPS (port 990), which some hosts still use.
+suppaftp = { version = "13.1", default-features = false, features = ["tokio-rustls-ring", "deprecated"] }
+unftp-sbe-fs = "0.4.3"
+unftp-core = "0.1.3"
+async-trait = "0.1"
+# The Files page's local deletes go to the OS trash (Recycle Bin, macOS Trash, freedesktop trash).
+# The `windows` 0.62 and objc2 crates it uses are already in the app through Tauri.
+trash = { version = "5.4", default-features = false, features = ["coinit_multithreaded", "freedesktop"] }
+slog = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+# Secrets are only in the OS credential store (secret_store.rs). Windows Credential Manager.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# macOS Keychain.
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Secret Service over D-Bus (GNOME Keyring, KWallet); libdbus is already linked by the window.
+# Without a running secret service the key is refused, never written to a file.
+keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+# A paused clock, for the tests of long time limits.
+tokio = { workspace = true, features = ["test-util"] }
+# Test keys for the SSH client (the version russh already brings).
+rand = { version = "0.10", features = ["thread_rng"] }
+x509-parser = { version = "0.16", features = ["verify"] }
+# The tar.xz test makes its archive (the encoder stays out of the app).
+lzma-rust2 = { workspace = true, features = ["encoder"] }
+
+[lints]
+workspace = true

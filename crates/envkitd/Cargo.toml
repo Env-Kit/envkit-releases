@@ -1,0 +1,77 @@
+[package]
+name = "envkitd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "EnvKit engine daemon, its client library and the envkit CLI"
+
+[lib]
+name = "envkitd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "envkitd"
+path = "src/bin/envkitd.rs"
+
+[[bin]]
+name = "envkit"
+path = "src/bin/envkit.rs"
+
+# MCP server (stdio) generated from the op registry.
+[[bin]]
+name = "envkit-mcp"
+path = "src/bin/envkit-mcp.rs"
+
+# Test helper only: a TCP service with scriptable misbehaviour. Not packaged.
+[[bin]]
+name = "envkit-testsvc"
+path = "src/bin/envkit-testsvc.rs"
+
+[dependencies]
+envkit-core.workspace = true
+envkit-platform.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+nix.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# The SSH attach stream's output (server.rs), as base64 in its JSON lines.
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[features]
+# The official download's private part (envkit-core src/extensions.rs).
+private-extensions = ["envkit-core/private-extensions"]
+
+[dev-dependencies]
+tempfile.workspace = true
+# ssh_e2e: the in-test SSH + SFTP server (the versions envkit-core already uses).
+russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh-sftp = "=4.0.0"
+rand = { version = "0.10", features = ["thread_rng"] }
+# files_transfer_e2e: a test connector for the transfer queue (the version envkit-core uses).
+async-trait = "0.1"
+# files_storage_e2e: the FTPS server's self-signed certificate.
+rcgen.workspace = true
+# For tests/extensions_private (the private part's own, see envkit-core extensions.rs).
+tar.workspace = true
+flate2.workspace = true
+toml.workspace = true
+zip.workspace = true
+# acme_e2e: reads and verifies the certificate chain Pebble issued.
+pem.workspace = true
+x509-parser = { version = "0.16", features = ["verify"] }
+# mongo_browser_e2e: the in-test OP_MSG server where no MongoDB build is mirrored (Linux).
+bson = { version = "2", default-features = false }
+# settings_tools_e2e: the fake backends check the proof-of-work and the update's sha512.
+sha2.workspace = true
+# The ER diagram server's pages, fetched with a real HTTP client (common::http_fetch).
+ureq.workspace = true
+
+[lints]
+workspace = true

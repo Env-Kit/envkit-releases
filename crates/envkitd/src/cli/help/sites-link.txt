@@ -1,0 +1,7 @@
+Usage: envkit sites-link [options] <path>
+
+Register an existing project folder (no copy)
+
+Options:
+  -n, --name <name>  Site name (default: folder name)
+  -h, --help         display help for command

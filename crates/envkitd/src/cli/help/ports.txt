@@ -1,0 +1,11 @@
+Usage: envkit ports [options] [command]
+
+Web ports 80 and 443
+
+Options:
+  -h, --help      display help for command
+
+Commands:
+  enable-low      Let the web server use ports below 1024 without root (Linux;
+                  asks for an administrator once)
+  help [command]  display help for command

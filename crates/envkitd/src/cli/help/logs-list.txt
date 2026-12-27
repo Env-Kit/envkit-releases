@@ -1,0 +1,6 @@
+Usage: envkit logs list [options]
+
+List log sources
+
+Options:
+  -h, --help  display help for command

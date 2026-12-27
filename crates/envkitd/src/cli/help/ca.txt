@@ -1,0 +1,11 @@
+Usage: envkit ca [options] [command]
+
+EnvKit's local certificate authority (HTTPS for your sites)
+
+Options:
+  -h, --help      display help for command
+
+Commands:
+  untrust         Remove EnvKit's local certificate from this computer's trust
+                  store (asks for an administrator)
+  help [command]  display help for command

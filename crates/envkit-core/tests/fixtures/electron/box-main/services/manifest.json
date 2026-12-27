@@ -1,0 +1,62 @@
+{
+  "nginx": {
+    "version": "1.28.0",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\nginx\\1.28.0",
+    "installedAt": "2026-10-18T17:44:55.527Z"
+  },
+  "php": {
+    "version": "8.5.6",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\php\\8.5.6",
+    "installedAt": "2026-10-18T19:31:50.883Z"
+  },
+  "mysql": {
+    "version": "13.0.2",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\mysql\\13.0.2",
+    "installedAt": "2026-10-21T13:17:45.297Z"
+  },
+  "nodejs": {
+    "version": "26.12.0",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\nodejs\\26.12.0",
+    "installedAt": "2026-10-18T17:46:06.947Z"
+  },
+  "redis": {
+    "version": "8.8.0",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\redis\\8.8.0",
+    "installedAt": "2026-10-18T18:08:46.058Z"
+  },
+  "mongodb": {
+    "version": "8.0.4",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\mongodb\\8.0.4",
+    "installedAt": "2026-10-21T13:17:56.484Z"
+  },
+  "postgres": {
+    "version": "18.4",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\postgres\\18.4",
+    "installedAt": "2026-10-21T12:39:33.814Z"
+  },
+  "apache": {
+    "version": "2.4.69",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\apache\\2.4.69",
+    "installedAt": "2026-10-20T19:53:04.079Z"
+  },
+  "mercure": {
+    "version": "1.1.2",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\mercure\\1.1.2",
+    "installedAt": "2026-10-20T19:53:17.077Z"
+  },
+  "rustfs": {
+    "version": "1.0.3",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\rustfs\\1.0.3",
+    "installedAt": "2026-10-20T19:53:32.581Z"
+  },
+  "minio": {
+    "version": "latest",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\minio\\latest",
+    "installedAt": "2026-10-20T19:53:46.687Z"
+  },
+  "silo": {
+    "version": "20261018000000.0.0",
+    "path": "C:\\Users\\me\\AppData\\Local\\envkit\\services\\silo\\20261018000000.0.0",
+    "installedAt": "2026-10-20T20:02:55.728Z"
+  }
+}

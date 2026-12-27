@@ -1,0 +1,6 @@
+Usage: envkit composer [options]
+
+Run Composer with the site (or default) PHP
+
+Options:
+  -h, --help  display help for command

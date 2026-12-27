@@ -1,0 +1,25 @@
+# FrankenPHP, Caddy with PHP embedded (general.web_server = "frankenphp"), Windows and macOS as
+# in the Electron app: the Caddyfile is rendered on every apply (caddy.rs, Engine::FrankenPhp)
+# next to Caddy's and reloaded through its own admin endpoint; the XDG folders keep Caddy's state
+# out of the user's home. Its PHP reads EnvKit's php.ini through PHPRC (frankenphp.rs), never the
+# one compiled into the binary, and no conf.d (PHP_INI_SCAN_DIR emptied, as for EnvKit's own PHP).
+# Windows has no signals; FrankenPHP keeps no state worth a graceful stop (config comes from the file).
+id = "frankenphp"
+label = "FrankenPHP"
+kind = "web"
+install = "frankenphp"
+binaries = ["{active:frankenphp}/frankenphp.exe"]
+args = ["run", "--config", "{data}/conf/frankenphp/Caddyfile", "--adapter", "caddyfile"]
+ports = ["frankenphp_http", "frankenphp_https"]
+ready = { kind = "tcp", port = "frankenphp_http" }
+stop = { signal = "KILL", timeout_secs = 5 }
+version_args = ["version"]
+cwd = "{data}/conf/frankenphp"
+log = "{data}/logs/frankenphp/frankenphp.log"
+dirs = ["{data}/conf/frankenphp/data", "{data}/conf/frankenphp/xdg/data", "{data}/conf/frankenphp/xdg/config", "{data}/logs/frankenphp"]
+
+[env]
+PHPRC = "{data}/conf/frankenphp/php.ini"
+PHP_INI_SCAN_DIR = ""
+XDG_DATA_HOME = "{data}/conf/frankenphp/xdg/data"
+XDG_CONFIG_HOME = "{data}/conf/frankenphp/xdg/config"

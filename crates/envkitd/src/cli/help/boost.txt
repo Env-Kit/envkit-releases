@@ -1,0 +1,8 @@
+Usage: envkit boost [options] [site]
+
+Add EnvKit to a Laravel site's Boost guidelines (.ai/guidelines/envkit.md + php
+artisan boost:update)
+
+Options:
+  --overwrite  replace an .ai/guidelines/envkit.md that EnvKit did not write
+  -h, --help   display help for command

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!-- EnvKit: only this folder's own scripts and worker run here (defence in depth for the frame
+       the Databases page opens); inline styles for the tool's own UI. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <title>SQL to ER Diagram — Free Online SQL Diagram &amp; ERD Generator</title>
+  <style>#btn-share,#btn-embed{display:none!important}</style>
+  <script type="module" crossorigin src="./assets/index-CYXPjfYM.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Clp86Zec.css">
+</head>
+<body>
+  <h1 class="sr-only">ER diagram</h1>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="name">SQL&nbsp;to&nbsp;ER&nbsp;Diagram</span>
+      </span>
+      <div class="menu-wrap doc-wrap">
+        <button id="doc-btn" class="btn ghost caret doc-btn" title="Your diagrams (saved in this browser)" aria-haspopup="true"><span id="doc-name">Untitled diagram</span></button>
+        <input id="doc-rename" class="doc-rename" type="text" aria-label="Diagram name" maxlength="80" hidden />
+        <div id="doc-menu" class="menu doc-menu" hidden></div>
+      </div>
+      <div id="sel-wrap" class="menu-wrap sel-wrap" hidden>
+        <button id="sel-info" class="sel-info" aria-haspopup="true"
+                title="The selected table's columns, and its lines: relations (foreign keys) and dashed links (drawn by hand or inferred). Click to list the related tables."></button>
+        <div id="sel-menu" class="menu sel-menu" hidden></div>
+      </div>
+      <span id="line-info" class="line-info" hidden title="The highlighted line and the two tables it joins"></span>
+    </div>
+
+    <div class="actions">
+      <!-- diagram content actions (view controls live on the canvas, bottom-right) -->
+      <div class="tb-group">
+        <button id="btn-example" class="btn ghost" title="Load a sample schema">Example</button>
+        <button id="btn-infer" class="btn ghost" title="Auto-detect relationships by column name (for schemas without foreign keys)">Infer links</button>
+      </div>
+
+      <!-- output: get the diagram out -->
+      <div class="tb-group">
+        <div class="menu-wrap">
+          <button id="btn-file" class="btn ghost caret" title="Open, save or embed a project">File</button>
+          <div id="file-menu" class="menu" hidden>
+            <button id="btn-new" class="menu-item" title="Start a new, empty diagram">New diagram</button>
+            <button id="btn-open" class="menu-item" title="Open a saved project (.json) as a new diagram">Open project…</button>
+            <button id="btn-save" class="menu-item" title="Save SQL + layout to a file">Save project</button>
+            <div class="menu-sep"></div>
+            <button id="btn-embed" class="menu-item" title="Get an &lt;iframe&gt; snippet to embed this diagram (read-only, live)">Embed diagram…</button>
+          </div>
+        </div>
+        <input id="file-open" type="file" accept=".json,application/json" hidden />
+        <div class="menu-wrap">
+          <button id="btn-export" class="btn ghost caret" title="Export the diagram (image or code)">Export</button>
+          <div id="export-menu" class="menu" hidden>
+            <div class="menu-label">Image</div>
+            <button class="menu-item" data-export="png">PNG</button>
+            <button class="menu-item" data-export="svg">SVG</button>
+            <div class="menu-sep"></div>
+            <div class="menu-label">Code</div>
+            <button class="menu-item" data-export="mermaid">Mermaid</button>
+            <button class="menu-item" data-export="dbml">DBML</button>
+            <button class="menu-item" data-export="plantuml">PlantUML</button>
+          </div>
+        </div>
+        <button id="btn-share" class="btn primary" title="Copy a shareable link — the diagram is encoded in the URL, nothing is stored on a server">Share</button>
+      </div>
+
+      <!-- app utilities -->
+      <div class="tb-group utils">
+        <a id="link-github" class="btn ghost icon muted" href="https://github.com/royalbhati/sqltoerdiagram" target="_blank" rel="noopener noreferrer"
+           title="View source on GitHub — SQL to ER Diagram is open source" aria-label="GitHub repository">
+          <svg class="ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+        </a>
+        <button id="btn-theme" class="btn ghost icon muted" title="Toggle light / dark" aria-label="Toggle theme">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout" id="layout">
+    <section class="editor-pane" id="editor-pane">
+      <div class="pane-head">
+        <div class="pane-head-left">
+          <div class="seg" id="mode-toggle" role="tablist" aria-label="Editor mode">
+            <button class="seg-btn active" data-mode="code" role="tab" title="Edit the SQL">Code</button>
+            <button class="seg-btn" data-mode="visual" role="tab" title="Edit tables &amp; columns visually">Visual</button>
+          </div>
+          <span id="status" class="status"></span>
+        </div>
+        <div class="pane-head-right">
+          <div class="menu-wrap">
+            <button id="btn-format" class="btn ghost caret compact" title="Input format (SQL · Prisma · DBML · Mermaid · PlantUML · SQLAlchemy · Sequelize)">Auto</button>
+            <div id="format-menu" class="menu" hidden></div>
+          </div>
+          <div class="menu-wrap" id="dialect-wrap">
+            <button id="btn-dialect" class="btn ghost caret compact" title="Target SQL dialect">PostgreSQL</button>
+            <div id="dialect-menu" class="menu" hidden></div>
+          </div>
+          <button id="btn-collapse-sql" class="icon-btn" title="Hide SQL panel" aria-label="Hide SQL panel">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="editor-stack">
+        <pre class="hl" aria-hidden="true"><code id="hl"></code></pre>
+        <textarea id="sql" spellcheck="false" autocomplete="off" autocapitalize="off"
+          placeholder="Paste SQL (CREATE TABLE), BigQuery WITH…, Prisma, SQLAlchemy, or Sequelize…"></textarea>
+      </div>
+      <div class="visual-editor" id="visual-editor" hidden></div>
+    </section>
+
+    <div class="splitter" id="splitter" title="Drag to resize"></div>
+
+    <section class="canvas-pane">
+      <canvas id="canvas"></canvas>
+
+      <button id="btn-open-sql" class="reopen-sql" title="Show SQL panel" aria-label="Show SQL panel">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>
+        </svg>
+        <span>SQL</span>
+      </button>
+
+      <div id="empty" class="empty-hint">
+        <div class="empty-card">
+          <h2>Paste SQL, see the schema.</h2>
+          <p>Drop your <code>CREATE TABLE</code> statements on the left. Drag tables, scroll to zoom, double-click to rename, export when done.</p>
+          <button id="btn-example2" class="btn primary">Load example schema</button>
+          <p class="privacy">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            100% local — your schema never leaves your browser. No accounts, no uploads.
+          </p>
+        </div>
+      </div>
+
+      <div class="tables-toggle">
+        <button id="btn-tables" class="btn ghost" title="Search, select and hide tables">Tables</button>
+      </div>
+
+      <div class="tool-palette">
+        <button id="tool-note" class="btn ghost tool" title="Add a sticky note">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8l6-6V6a2 2 0 0 0-2-2Z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/>
+          </svg>
+          <span>Note</span>
+        </button>
+        <button id="tool-group" class="btn ghost tool" title="Add a group box">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+          </svg>
+          <span>Group</span>
+        </button>
+      </div>
+
+      <div class="zoom-controls">
+        <div class="menu-wrap">
+          <button id="btn-arrange" class="btn ghost caret" title="Auto-arrange options">Arrange</button>
+          <div id="arrange-menu" class="menu up" hidden>
+            <button class="menu-item" data-act="arrange-groups" title="Re-pack the tables inside each group box so lines cross less; the groups stay. Without groups, the whole diagram is one group.">Arrange inside groups</button>
+            <button class="menu-item" data-act="arrange-lines-straight">Arrange lines straight</button>
+          </div>
+        </div>
+        <button id="btn-fit" class="btn ghost" title="Fit diagram to screen">Fit</button>
+        <span class="vsep" aria-hidden="true"></span>
+        <button id="zoom-out" class="btn ghost icon" title="Zoom out" aria-label="Zoom out">−</button>
+        <button id="zoom-reset" class="btn ghost" title="Reset zoom">100%</button>
+        <button id="zoom-in" class="btn ghost icon" title="Zoom in" aria-label="Zoom in">+</button>
+      </div>
+    </section>
+  </main>
+
+</body>
+</html>

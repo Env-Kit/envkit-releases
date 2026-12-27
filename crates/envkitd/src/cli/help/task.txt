@@ -1,0 +1,9 @@
+Usage: envkit task [options] [name]
+
+Run a task from the site's envkit.json (lists them without a name). Shows the
+commands and asks first; runs in the site folder with the site's PHP and Node
+
+Options:
+  -s, --site <site>  site name (default: the site whose folder holds cwd)
+  -y, --yes          run without asking (review the commands first)
+  -h, --help         display help for command

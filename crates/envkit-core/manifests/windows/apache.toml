@@ -1,0 +1,15 @@
+# Apache httpd (general.web_server = "apache"), Windows only as in the Electron app. httpd.conf
+# is the install's own, patched before every start (apache.rs), and Includes the vhosts rendered
+# on every apply. PHP runs through mod_fcgid, so Apache needs no php-cgi on a port. httpd has no
+# graceful reload on Windows: a changed config restarts it. Its child httpd and the php-cgi
+# processes go with it (job object).
+id = "apache"
+label = "Apache"
+kind = "web"
+install = "apache"
+binaries = ["{active:apache}/Apache24/bin/httpd.exe", "{active:apache}/bin/httpd.exe"]
+args = ["-d", "{root}", "-f", "{root}/conf/httpd.conf"]
+ports = ["apache_http", "apache_https"]
+ready = { kind = "tcp", port = "apache_http" }
+stop = { signal = "KILL", timeout_secs = 5 }
+version_args = ["-v"]

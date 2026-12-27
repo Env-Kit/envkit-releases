@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the macOS EnvKit build. The Electron build also needs
+  allow-jit / unsigned-executable-memory for V8; this build has no V8 in its own processes (the
+  WKWebView content runs in Apple's WebKit processes), so only what the app itself does is here:
+  osascript and Terminal scripting (Open in Terminal, the admin prompt) send Apple Events.
+  No app sandbox: EnvKit manages services, the hosts file and trust settings.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

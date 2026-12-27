@@ -1,0 +1,28 @@
+{
+  "mainBinaryName": "EnvKit",
+  "bundle": {
+    "active": true,
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../dist/THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt"
+    },
+    "targets": [
+      "app"
+    ],
+    "externalBin": [
+      "binaries/envkitd",
+      "binaries/envkit-cli",
+      "binaries/envkit-mcp",
+      "binaries/envkit-helper"
+    ],
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true,
+      "entitlements": "../packaging/macos/entitlements.mac.plist"
+    }
+  }
+}

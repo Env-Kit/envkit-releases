@@ -1,0 +1,6 @@
+Usage: envkit start [options] [services...]
+
+Start services (nginx, php-fpm, mysql, postgres, redis, memcached)
+
+Options:
+  -h, --help  display help for command

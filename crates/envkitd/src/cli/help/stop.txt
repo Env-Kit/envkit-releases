@@ -1,0 +1,6 @@
+Usage: envkit stop [options] [services...]
+
+Stop services
+
+Options:
+  -h, --help  display help for command

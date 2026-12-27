@@ -1,0 +1,213 @@
+/*
+ * The motion layer: one place for the app's timing, easing and the few motion recipes every
+ * screen shares. Plain CSS (no library), compositor-only (transform / opacity), one-shot
+ * entrances, no layout animation in a loop. Hooks for what CSS can't do live in lib/motion.ts.
+ *
+ *   tokens        --m-ease-out (quint) · --m-ease-in · --m-ease-spring · --m-fast 120 ms ·
+ *                 --m-base 160 ms · --m-page 220 ms · --m-slow 320 ms · --m-rise 6px · --m-step 35 ms
+ *   .m-rise       a one-shot fade + 6px rise (a card, a panel, a dialog body)
+ *   .m-stagger    its direct children rise one after another, capped at the 6th (the rest land
+ *                 with the 6th, so a long list never waits)
+ *   .m-fade       a one-shot fade (a tab's content, a swapped pane)
+ *   .m-lift       an interactive card: on hover the border tints and it rises 1px with a soft shadow
+ *   .m-press      pressed: scale 0.98 (Button already has it; for cards and custom buttons)
+ *   .m-pop        a success mark landing: scale 0.8 → 1 with a soft overshoot
+ *   .m-shimmer    a loading block: a soft band sweeps across, then rests (Skeleton uses it). A
+ *                 block inside an element with `--i` waits --i × 90 ms, so the sweep travels
+ *                 across a grid of placeholder cards like one light instead of 30 separate ones
+ *   .m-focus-up   a headline coming into focus: fade + 8px rise + a 6px blur that clears (the
+ *                 first time a page's title shows; `--m-delay` staggers title, subtitle, actions)
+ *   .m-swap       a state word replaced in place (a status pill's label): fade + 4px rise; key the
+ *                 element on the state so React re-mounts it
+ *   .m-ping       a halo that grows out of a status dot and fades: something in flight right now.
+ *                 Decorative under Reduce visual effects unless `data-live` says it is the only
+ *                 sign that work is happening (then it keeps going; the OS setting still stops it)
+ *   .m-nudge      a button whose arrow (`.m-nudge-i`) moves 2px toward where it goes on hover
+ *   .m-slide-down / .m-slide-up   a banner from the top / a drawer from the bottom
+ *
+ * Every recipe has a static fallback: under prefers-reduced-motion and Settings → Performance →
+ * Reduce visual effects (`html.reduce-effects`) the global rules in globals.css switch
+ * transitions off and flatten animations, and the hover lift / press scale below stand still.
+ * Loops pause while the window is hidden (`html.doc-hidden`, set by useDocumentHiddenClass).
+ *
+ * Curves (2026-11-26, after a study of Laravel Cloud's motion): quint-out for entrances, the
+ * standard curve for fills and colour changes, the drawer curve (a fast start with a long settle)
+ * for anything that slides in as a panel. Durations stay short: the app is a tool, not a page.
+ */
+
+:root {
+  --m-ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* ease-out-quint */
+  --m-ease-in: cubic-bezier(0.64, 0, 0.78, 0);
+  --m-ease-in-out: cubic-bezier(0.83, 0, 0.17, 1);
+  --m-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --m-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --m-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --m-fast: 120ms;
+  --m-base: 160ms;
+  --m-page: 220ms;
+  --m-slow: 320ms;
+  --m-rise: 6px;
+  --m-step: 35ms;
+  --m-lift-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 20px -10px rgba(15, 23, 42, 0.22);
+  --m-lift-border: color-mix(in srgb, var(--primary) 28%, var(--border));
+}
+.dark {
+  --m-lift-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.7);
+  --m-lift-border: color-mix(in srgb, var(--primary) 24%, var(--border));
+}
+
+@keyframes m-rise {
+  from { opacity: 0; transform: translateY(var(--m-rise)); }
+}
+@keyframes m-fade {
+  from { opacity: 0; }
+}
+@keyframes m-pop {
+  from { opacity: 0; transform: scale(0.8); }
+}
+@keyframes m-slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+}
+@keyframes m-slide-up {
+  from { opacity: 0; transform: translateY(10px); }
+}
+/* The band crosses in the first 62% and the rest of the cycle is a pause, so a page of
+   placeholders breathes instead of strobing. */
+@keyframes m-shimmer {
+  0% { transform: translateX(-100%); }
+  62%, 100% { transform: translateX(100%); }
+}
+@keyframes m-shimmer-rtl {
+  0% { transform: translateX(100%); }
+  62%, 100% { transform: translateX(-100%); }
+}
+@keyframes m-focus-up {
+  from { opacity: 0; transform: translateY(8px); filter: blur(6px); }
+}
+@keyframes m-swap {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@keyframes m-ping {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+@keyframes m-focus-in {
+  from { box-shadow: 0 0 0 0 transparent; }
+}
+/* No `to`: it runs up to the element's own transform. */
+@keyframes splash-fill {
+  from { transform: scaleX(0.08); }
+}
+@keyframes m-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+/* The recipes sit in the components layer, so a Tailwind utility on the same element still wins. */
+@layer components {
+  /* ---------- entrances (one-shot; `backwards` so no transform lingers after) ---------- */
+  .m-rise { animation: m-rise var(--m-page) var(--m-ease-out) backwards; }
+  .m-fade { animation: m-fade var(--m-base) var(--m-ease-out) backwards; }
+  .m-pop { animation: m-pop 260ms var(--m-ease-spring) backwards; }
+  .m-slide-down { animation: m-slide-down var(--m-page) var(--m-ease-out) backwards; }
+  .m-slide-up { animation: m-slide-up var(--m-page) var(--m-ease-out) backwards; }
+  /* The launch screen's bar (Splash.tsx): fills to 95% once and waits there; ready = full. */
+  .splash-fill { transform: scaleX(0.95); animation: splash-fill 1600ms linear; }
+  .splash-fill.is-done { transform: none; animation: none; transition: transform 200ms ease-out; }
+  .m-dialog-in { animation: m-dialog-in var(--m-page) var(--m-ease-out) backwards; }
+  /* filter is animated on the title's own small box only (never a page or a list) */
+  .m-focus-up { animation: m-focus-up 520ms var(--m-ease-out) var(--m-delay, 0ms) backwards; }
+  .m-swap { display: inline-block; animation: m-swap 200ms var(--m-ease-out) backwards; }
+
+  .m-stagger > * { animation: m-rise var(--m-page) var(--m-ease-out) backwards; }
+  .m-stagger > :nth-child(2) { animation-delay: calc(var(--m-step) * 1); }
+  .m-stagger > :nth-child(3) { animation-delay: calc(var(--m-step) * 2); }
+  .m-stagger > :nth-child(4) { animation-delay: calc(var(--m-step) * 3); }
+  .m-stagger > :nth-child(5) { animation-delay: calc(var(--m-step) * 4); }
+  .m-stagger > :nth-child(n + 6) { animation-delay: calc(var(--m-step) * 5); }
+  /* Replays stop once a list has been shown (data-revealed). */
+  [data-revealed] .m-stagger > *,
+  [data-revealed] .m-rise { animation: none; }
+
+  /* ---------- interaction ---------- */
+  .m-lift {
+    transition:
+      transform var(--m-base) var(--m-ease-out),
+      box-shadow var(--m-base) var(--m-ease-out),
+      border-color var(--m-base) var(--m-ease-out),
+      background-color var(--m-base) var(--m-ease-out);
+  }
+  @media (hover: hover) {
+    .m-lift:hover {
+      transform: translateY(-1px);
+      border-color: var(--m-lift-border);
+      box-shadow: var(--m-lift-shadow);
+    }
+  }
+  .m-press { transition: transform var(--m-fast) var(--m-ease-out); }
+  /* `translate` (not `transform`) so an icon that is mirrored in RTL keeps its scaleX(-1) */
+  .m-nudge .m-nudge-i { transition: translate var(--m-base) var(--m-ease-out); }
+  @media (hover: hover) {
+    .m-nudge:hover:not(:disabled) .m-nudge-i { translate: 2px 0; }
+    [dir='rtl'] .m-nudge:hover:not(:disabled) .m-nudge-i { translate: -2px 0; }
+  }
+
+  /* ---------- live ---------- */
+  .m-ping { position: relative; }
+  .m-ping::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    pointer-events: none;
+    animation: m-ping 1.8s var(--m-ease-out) infinite;
+  }
+  .m-press:active { transform: scale(0.98); }
+  .m-lift.m-press:active { transform: translateY(0) scale(0.99); }
+
+  /* The focus ring grows in instead of snapping (keyboard only; :focus-visible). Box-shadow rings
+     (Tailwind `ring`) animate from nothing to their own value; outlines are left as they are.
+     Text fields (`.field`, globals.css) are left out: their edge is an inset shadow that this
+     keyframe would blank for half the animation; they transition their own box-shadow. */
+  :where(button, a, [role='tab'], [role='button'], [role='radio'], [role='switch'], input, select, textarea, summary):focus-visible:not(.field) {
+    animation: m-focus-in var(--m-base) var(--m-ease-out);
+  }
+
+  /* ---------- loading ---------- */
+  .m-shimmer { position: relative; overflow: hidden; isolation: isolate; }
+  .m-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--foreground) 7%, transparent) 50%, transparent 80%);
+    animation: m-shimmer 2.2s var(--m-ease-standard) calc(min(var(--i, 0), 6) * 90ms) infinite;
+  }
+  [dir='rtl'] .m-shimmer::after { animation-name: m-shimmer-rtl; }
+
+  /* ---------- static fallbacks ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    .m-lift:hover,
+    .m-press:active,
+    .m-lift.m-press:active { transform: none; }
+    .m-shimmer::after { animation: none; opacity: 0; }
+    .m-nudge .m-nudge-i { transition: none; }
+    .m-nudge:hover .m-nudge-i { translate: none; }
+    .m-ping::after { animation: none; opacity: 0; }
+  }
+  .reduce-effects .m-lift:hover,
+  .reduce-effects .m-press:active,
+  .reduce-effects .m-lift.m-press:active { transform: none; }
+  .reduce-effects .m-shimmer::after { animation: none !important; opacity: 0; }
+  .reduce-effects .m-nudge:hover .m-nudge-i { translate: none; }
+  .reduce-effects .m-ping:not([data-live])::after { animation: none !important; opacity: 0; }
+  /* globals.css cuts every animation to 0.001 ms × 1 under .reduce-effects: put a live halo's
+     real timing back (it is a CPU setting, not a motion preference) */
+  .reduce-effects .m-ping[data-live]::after { animation-duration: 1.8s !important; animation-iteration-count: infinite !important; }
+}
+
+/* A hidden window runs no loop (Chromium throttles rAF there, but not CSS animations on an
+   occluded window): every animation holds its frame until the window shows again. */
+.doc-hidden *,
+.doc-hidden *::before,
+.doc-hidden *::after { animation-play-state: paused !important; }

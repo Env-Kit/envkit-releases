@@ -1,0 +1,33 @@
+{
+  "bundle": {
+    "active": true,
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../dist/THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt"
+    },
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "EnvKit",
+    "homepage": "https://envkit.net",
+    "copyright": "Copyright EnvKit. Licensed under GPL-3.0-only.",
+    "shortDescription": "EnvKit local web development stack",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English"
+        ],
+        "customLanguageFiles": {
+          "English": "../packaging/windows/English.nsh"
+        }
+      }
+    }
+  }
+}

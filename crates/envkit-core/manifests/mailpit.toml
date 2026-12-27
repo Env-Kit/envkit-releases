@@ -1,0 +1,14 @@
+# Mailpit catches every mail PHP sends (php.ini's sendmail_path points at its
+# `sendmail` mode). Downloaded and checksum-verified by the installer (catalog.toml).
+id = "mailpit"
+label = "Mailpit"
+kind = "mail"
+install = "mailpit"
+binaries = ["{active:mailpit}/mailpit"]
+args = ["--listen", "127.0.0.1:{port:mailpit_http}", "--smtp", "127.0.0.1:{port:mailpit_smtp}",
+        "--database", "{data}/data/mailpit/mailpit.db"]
+ports = ["mailpit_http", "mailpit_smtp"]
+ready = { kind = "tcp", port = "mailpit_http" }
+stop = { signal = "TERM", timeout_secs = 10 }
+version_args = ["version"]
+dirs = ["{data}/data/mailpit"]

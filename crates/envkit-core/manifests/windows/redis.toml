@@ -1,0 +1,13 @@
+# Redis for Windows from EnvKit's mirror (an msys2 build). Stopped by ending its job (no
+# signals). It runs in its config folder: it would read a C:\ config path as relative.
+id = "redis"
+label = "Redis"
+kind = "cache"
+install = "redis"
+binaries = ["{active:redis}/redis-server.exe", "{active:redis}/*/redis-server.exe"]
+cwd = "{data}/conf/redis"
+args = ["redis.conf"]
+ports = ["redis"]
+ready = { kind = "tcp", port = "redis" }
+stop = { signal = "KILL", timeout_secs = 5 }
+version_args = ["-v"]

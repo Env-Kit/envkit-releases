@@ -1,0 +1,9 @@
+id = "redis"
+label = "Redis"
+kind = "cache"
+binaries = ["/usr/bin/redis-server", "redis-server"]
+args = ["{data}/conf/redis/redis.conf"]
+ports = ["redis"]
+ready = { kind = "tcp", port = "redis" }
+stop = { signal = "TERM", timeout_secs = 20 }
+version_args = ["-v"]

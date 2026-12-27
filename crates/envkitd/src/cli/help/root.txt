@@ -1,0 +1,65 @@
+Usage: envkit [options] [command]
+
+EnvKit — local dev environment manager
+
+Options:
+  -V, --version                  output the version number
+  -h, --help                     display help for command
+
+Commands:
+  php                            Run PHP for the registered site containing cwd
+                                 (else the default PHP)
+  composer                       Run Composer with the site (or default) PHP
+  artisan                        Run php artisan in the site root containing cwd
+  init                           Create config and data directories
+  sites                          List registered projects
+  sites-link [options] <path>    Register an existing project folder (no copy)
+  sites-remove <name>            Remove a project from EnvKit (files on disk are
+                                 kept)
+  sites-new <name>               Create a new Laravel project under
+                                 envkit/projects
+  apply                          Render configs, certs, and sync hosts file
+  start [services...]            Start services (nginx, php-fpm, mysql,
+                                 postgres, redis, memcached)
+  stop [services...]             Stop services
+  status                         Show sites and service status
+  catalog-refresh                Fetch latest versions from upstream APIs
+  install <service> <version>    Download and install a bundled service
+  activate <service> <version>   Make an installed version the active one
+                                 (restarts the service on it if it was running).
+                                 For services with per-version data
+                                 (MySQL/MariaDB, PostgreSQL, MongoDB,
+                                 MinIO, RustFS; on macOS and Linux also
+                                 Valkey, Typesense)
+                                 each version has its own data folder, so the
+                                 other version's data is not visible after
+                                 switching
+  update <service> <version>     Update an installed service to a new version
+  uninstall <service> [version]  Remove a service (or just one installed
+                                 version) and delete its files
+  services                       List bundled services, versions, and install
+                                 status
+  sleep <site>                   Put a site to sleep: pause its background
+                                 processes and show a wake page
+  wake [options] <site>          Wake a sleeping site (restart its background
+                                 processes)
+  snapshot [options] <engine>    Take a snapshot of every database on a server
+                                 (mysql or postgres), for a backup job
+  doctor [options] [site]        Check the environment (services, ports, HTTPS
+                                 trust, PATH, data dir); with a site name or "."
+                                 also its .env, APP_KEY, dependencies, PHP,
+                                 extensions and database. Read-only; exits 1
+                                 when a check fails
+  boost [options] [site]         Add EnvKit to a Laravel site's Boost guidelines
+                                 (.ai/guidelines/envkit.md + php artisan
+                                 boost:update)
+  task [options] [name]          Run a task from the site's envkit.json (lists
+                                 them without a name). Shows the commands and
+                                 asks first; runs in the site folder with the
+                                 site's PHP and Node
+  ports                          Web ports 80 and 443: let the web server use
+                                 them without root (Linux)
+  ca                             EnvKit's local certificate: remove it from this
+                                 computer's trust store
+  logs                           Log viewer
+  help [command]                 display help for command

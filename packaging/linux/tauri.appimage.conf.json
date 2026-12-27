@@ -1,0 +1,22 @@
+{
+  "bundle": {
+    "active": true,
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../dist/THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt"
+    },
+    "targets": ["appimage"],
+    "publisher": "EnvKit",
+    "homepage": "https://envkit.net",
+    "copyright": "Copyright EnvKit. Licensed under GPL-3.0-only.",
+    "shortDescription": "EnvKit local web development stack",
+    "category": "DeveloperTool",
+    "externalBin": ["binaries/envkitd", "binaries/envkit", "binaries/envkit-mcp", "binaries/envkit-helper"],
+    "icon": ["icons/icon.png"],
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}

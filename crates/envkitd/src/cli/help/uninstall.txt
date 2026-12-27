@@ -1,0 +1,6 @@
+Usage: envkit uninstall [options] <service> [version]
+
+Remove a service (or just one installed version) and delete its files
+
+Options:
+  -h, --help  display help for command

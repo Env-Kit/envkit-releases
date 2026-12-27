@@ -1,0 +1,6 @@
+Usage: envkit install [options] <service> <version>
+
+Download and install a bundled service
+
+Options:
+  -h, --help  display help for command

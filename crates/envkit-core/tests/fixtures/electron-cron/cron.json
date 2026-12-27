@@ -1,0 +1,34 @@
+{
+  "jobs": [
+    {
+      "id": "76a3d469-f5ef-4f01-9a4e-223128236a1c",
+      "name": "Backup",
+      "schedule": "0 3 * * *",
+      "command": "php artisan backup:run",
+      "enabled": true,
+      "lastRunAt": "2026-11-06T03:00:00.412Z",
+      "lastStatus": "ok",
+      "lastExitCode": 0,
+      "site": "shop"
+    },
+    {
+      "id": "4e39741a-da6f-4d95-b192-43cf278c0d07",
+      "name": "Ping",
+      "schedule": "*/5 * * * *",
+      "command": "curl -s http://shop.test/ping",
+      "cwd": "/srv/tools",
+      "enabled": false,
+      "lastRunAt": "2026-11-06T02:55:00.010Z",
+      "lastStatus": "fail",
+      "lastExitCode": 7,
+      "notes": "kept by a newer build"
+    },
+    {
+      "id": "legacy-job",
+      "name": "Old",
+      "schedule": "@daily",
+      "command": "echo hi",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,879 @@
+/*
+ * Supporter skins (components/supporter, lib/supporter.ts). A supporter theme is a whole skin, not
+ * a recolor: each one under html[data-supporter-theme="<id>"] sets
+ *   - its tonal system: page, card, raised, popover and hairline borders all carry the theme's hue,
+ *     ONE primary (--primary/--ring) for meaning and a second hue (--accent);
+ *   - its own status colours (--success/--warning/--danger), still green / amber / red so a
+ *     running service reads the same, tuned to sit on that page;
+ *   - a signature light on the window (.app-shell background layers from --skin-wash-a/-b: a city
+ *     glow, gold corners, aurora ribbons, a dot grid, dusk, a canopy) and, for the warm themes, a
+ *     fine grain. Painted once: static gradients and one tiled SVG noise, nothing animated, so idle
+ *     CPU is unchanged. Off with Reduce visual effects and on a vibrant (glass) window;
+ *   - its own corner radius (--radius) and heading weight/tracking (--skin-h-weight/-tracking);
+ *   - selection, caret, focus glow (--skin-selection, --skin-glow) and scrollbar thumb;
+ *   - a chart palette (--chart-1…5, --chart-line for sparklines);
+ *   - an SSH terminal palette (--term-bg/-fg/-cursor and the 16 ANSI colours --term-<name> and
+ *     --term-bright-<name>; lib/terminal-theme.ts reads them).
+ * --brand-mark is the logo's "K" (components/EnvKitLogo.tsx; unset = the fixed #34B895).
+ * The default mint theme sets no attribute.
+ *
+ * The previews (THEME_SWATCHES / THEME_SKINS in lib/supporter.ts) copy these values; a test
+ * (lib/__tests__/supporter-themes.test.ts) fails when they drift, and checks the contrast below.
+ *
+ * Specificity: html[data-…] (0,1,1) beats :root and .dark (0,1,0), so the light block also wins in
+ * dark mode; every dark block therefore sets the SAME keys as its light block (html.dark[data-…] is
+ * 0,2,1). Rules here are unlayered, so they win over Tailwind's utilities.
+ *
+ * WCAG 2.1 AA, every theme and mode, all ≥ 4.5:1 (the test recomputes): foreground,
+ * --muted-foreground and --primary on the page; --text-muted and --text-secondary on
+ * --surface-raised; --text-muted, --primary and --accent on --card; --primary-foreground on
+ * --primary; --accent-foreground on --accent; success, warning and danger on the page and on
+ * --card; foreground, --text-muted and --primary on the strongest point of each wash. The terminal
+ * foreground is ≥ 7:1 on its background and every ANSI colour but black ≥ 3.5:1.
+ */
+
+/* ---- Shared skin rules (every supporter theme) ---- */
+
+html[data-supporter-theme] {
+  caret-color: var(--primary);
+  accent-color: var(--primary);
+}
+html[data-supporter-theme] ::selection {
+  background: var(--skin-selection);
+}
+
+/* Headings take the theme's voice: weight and tracking only, the type scale stays fixed. */
+html[data-supporter-theme] :is(h1, h2) {
+  font-weight: var(--skin-h-weight);
+  letter-spacing: var(--skin-h-tracking);
+}
+
+/* Focus: the usual 2px ring in the theme's ring colour plus a soft glow in its own hue. Only on
+   elements that already draw a focus ring (the ring-2 utilities), so nothing gains a ring it did
+   not have. */
+html[data-supporter-theme] :is([class*='focus-visible:ring-2'], [class*='focus:ring-2']):focus-visible {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--ring) 80%, transparent),
+    0 0 14px 2px var(--skin-glow);
+}
+
+/* Scrollbar thumb in the theme's hue (the shape stays globals.css's slim floating thumb). */
+html[data-supporter-theme] ::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--primary) 45%, var(--text-secondary)) 34%, transparent);
+}
+html[data-supporter-theme] ::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--primary) 45%, var(--text-secondary)) 58%, transparent);
+}
+html[data-supporter-theme] ::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--primary) 80%, transparent);
+}
+
+/* The signature light shows through the title bar and sidebar: they let more of the window
+   behind them through than the default 80-85 % (text on them still sits on the page tone, the
+   washes are checked for contrast at full strength). */
+html[data-supporter-theme]:not(.vibrancy):not(.reduce-effects) .app-chrome {
+  background-color: color-mix(in srgb, var(--background) 45%, transparent);
+}
+
+/* A fine film grain for the warm themes (Gold, Rose, Forest): one 160px SVG noise tile, ~4 % ink,
+   rasterised once and tiled. */
+html[data-supporter-theme] {
+  --skin-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Reduce visual effects: the skin keeps its colours, the window goes flat. */
+html.reduce-effects[data-supporter-theme] .app-shell {
+  background-image: none !important;
+}
+html.reduce-effects[data-supporter-theme] :is([class*='focus-visible:ring-2'], [class*='focus:ring-2']):focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+/* ---- The skins ---- */
+
+/* Midnight — city lights after dark: deep ink-blue, electric blue, violet */
+html[data-supporter-theme='midnight'] {
+  --brand-mark: #2f5fd0;
+  --background: #e7eaf5;
+  --foreground: #161b36;
+  --card-foreground: #161b36;
+  --popover-foreground: #161b36;
+  --secondary-foreground: #161b36;
+  --card: #f9faff;
+  --popover: #f9faff;
+  --primary: #2850bb;
+  --primary-foreground: #ffffff;
+  --secondary: #dde2f1;
+  --muted: #dde2f1;
+  --muted-foreground: #4a5277;
+  --accent: #6d3fc4;
+  --accent-foreground: #ffffff;
+  --border: rgba(40, 60, 150, 0.15);
+  --input: rgba(40, 60, 150, 0.25);
+  --ring: #2850bb;
+  --surface: #f9faff;
+  --surface-raised: #d6dcef;
+  --text-secondary: #2f3658;
+  --text-muted: #4a5277;
+  --success: #2f6b1c;
+  --warning: #8a5300;
+  --danger: #c0254d;
+  --radius: 0.625rem;
+  --skin-wash-a: rgba(47, 91, 208, 0.12);
+  --skin-wash-b: rgba(109, 63, 196, 0.10);
+  --skin-glow: rgba(47, 91, 208, 0.35);
+  --skin-selection: rgba(47, 91, 208, 0.22);
+  --chart-1: #2f5bd0;
+  --chart-2: #6d3fc4;
+  --chart-3: #00728f;
+  --chart-4: #2f6b1c;
+  --chart-5: #b8510b;
+  --chart-line: #2f5bd0;
+  --term-bg: #e7eaf5;
+  --term-fg: #343b58;
+  --term-cursor: #2f5bd0;
+  --term-black: #343b58;
+  --term-red: #c0254d;
+  --term-green: #3f6b1c;
+  --term-yellow: #8a5300;
+  --term-blue: #2e5bd0;
+  --term-magenta: #7a3fd0;
+  --term-cyan: #00728f;
+  --term-white: #5a6390;
+  --term-bright-black: #5a6390;
+  --term-bright-red: #e0335f;
+  --term-bright-green: #4f8226;
+  --term-bright-yellow: #a66500;
+  --term-bright-blue: #3f72e8;
+  --term-bright-magenta: #9254f1;
+  --term-bright-cyan: #00799a;
+  --term-bright-white: #161b36;
+}
+html.dark[data-supporter-theme='midnight'] {
+  --brand-mark: #7aa2f7;
+  --background: #0b0d17;
+  --foreground: #dde3ff;
+  --card-foreground: #dde3ff;
+  --popover-foreground: #dde3ff;
+  --secondary-foreground: #dde3ff;
+  --card: #121526;
+  --popover: #0e1120;
+  --primary: #7aa2f7;
+  --primary-foreground: #0a1024;
+  --secondary: #1b1f36;
+  --muted: #121526;
+  --muted-foreground: #a3acd4;
+  --accent: #bb9af7;
+  --accent-foreground: #170b30;
+  --border: rgba(122, 162, 247, 0.16);
+  --input: rgba(122, 162, 247, 0.30);
+  --ring: #7aa2f7;
+  --surface: #121526;
+  --surface-raised: #1b1f36;
+  --text-secondary: #a9b1d6;
+  --text-muted: #8d96c0;
+  --success: #9ece6a;
+  --warning: #e0af68;
+  --danger: #f7768e;
+  --radius: 0.625rem;
+  --skin-wash-a: rgba(122, 162, 247, 0.22);
+  --skin-wash-b: rgba(187, 154, 247, 0.16);
+  --skin-glow: rgba(122, 162, 247, 0.45);
+  --skin-selection: rgba(122, 162, 247, 0.28);
+  --chart-1: #7aa2f7;
+  --chart-2: #bb9af7;
+  --chart-3: #7dcfff;
+  --chart-4: #9ece6a;
+  --chart-5: #ff9e64;
+  --chart-line: #7aa2f7;
+  --term-bg: #0b0d17;
+  --term-fg: #c0caf5;
+  --term-cursor: #7aa2f7;
+  --term-black: #1b1f36;
+  --term-red: #f7768e;
+  --term-green: #9ece6a;
+  --term-yellow: #e0af68;
+  --term-blue: #7aa2f7;
+  --term-magenta: #bb9af7;
+  --term-cyan: #7dcfff;
+  --term-white: #a9b1d6;
+  --term-bright-black: #565f89;
+  --term-bright-red: #ff899d;
+  --term-bright-green: #b9f27c;
+  --term-bright-yellow: #ff9e64;
+  --term-bright-blue: #8db0ff;
+  --term-bright-magenta: #c7a9ff;
+  --term-bright-cyan: #a4daff;
+  --term-bright-white: #dde3ff;
+}
+html[data-supporter-theme='midnight'] {
+  --skin-h-weight: 600;
+  --skin-h-tracking: -0.015em;
+}
+html[data-supporter-theme='midnight']:not(.vibrancy) .app-shell {
+  background-image: radial-gradient(120% 70% at 50% -25%, var(--skin-wash-a), transparent 70%), radial-gradient(55% 45% at 100% 0%, var(--skin-wash-b), transparent 70%);
+}
+html.vibrancy[data-supporter-theme='midnight'] {
+  --glass-chrome: rgba(231, 234, 245, 0.5);
+  --glass-pane: rgba(231, 234, 245, 0.86);
+}
+html.vibrancy.dark[data-supporter-theme='midnight'] {
+  --glass-chrome: rgba(11, 13, 23, 0.5);
+  --glass-pane: rgba(11, 13, 23, 0.86);
+}
+
+/* Gold — black lacquer and champagne gold, with gold hairlines */
+html[data-supporter-theme='gold'] {
+  --brand-mark: #a06a06;
+  --background: #f4f0e8;
+  --foreground: #1f1a12;
+  --card-foreground: #1f1a12;
+  --popover-foreground: #1f1a12;
+  --secondary-foreground: #1f1a12;
+  --card: #fffdf9;
+  --popover: #fffdf9;
+  --primary: #7f5600;
+  --primary-foreground: #ffffff;
+  --secondary: #ebe3d4;
+  --muted: #ebe3d4;
+  --muted-foreground: #5f5340;
+  --accent: #25685a;
+  --accent-foreground: #ffffff;
+  --border: rgba(150, 105, 10, 0.22);
+  --input: rgba(150, 105, 10, 0.34);
+  --ring: #9a6a08;
+  --surface: #fffdf9;
+  --surface-raised: #e8dfcc;
+  --text-secondary: #463c2c;
+  --text-muted: #5f5340;
+  --success: #3d6b1f;
+  --warning: #9a4a0a;
+  --danger: #b3261e;
+  --radius: 0.5rem;
+  --skin-wash-a: rgba(212, 160, 60, 0.18);
+  --skin-wash-b: rgba(150, 105, 10, 0.10);
+  --skin-glow: rgba(190, 140, 30, 0.40);
+  --skin-selection: rgba(212, 160, 60, 0.30);
+  --chart-1: #7f5600;
+  --chart-2: #25685a;
+  --chart-3: #8f3f2a;
+  --chart-4: #4d5a8a;
+  --chart-5: #6b6b1f;
+  --chart-line: #7f5600;
+  --term-bg: #f4f0e8;
+  --term-fg: #3c3226;
+  --term-cursor: #7f5600;
+  --term-black: #3c3226;
+  --term-red: #a8341f;
+  --term-green: #5b6b12;
+  --term-yellow: #7f5600;
+  --term-blue: #2d6170;
+  --term-magenta: #8f3f71;
+  --term-cyan: #3b6e4f;
+  --term-white: #6b5d4a;
+  --term-bright-black: #7c6f5c;
+  --term-bright-red: #c4452c;
+  --term-bright-green: #6f8418;
+  --term-bright-yellow: #a06a06;
+  --term-bright-blue: #3a7a8c;
+  --term-bright-magenta: #a8508a;
+  --term-bright-cyan: #4b8a64;
+  --term-bright-white: #1f1a12;
+}
+html.dark[data-supporter-theme='gold'] {
+  --brand-mark: #e3b65c;
+  --background: #0b0a08;
+  --foreground: #f3ead7;
+  --card-foreground: #f3ead7;
+  --popover-foreground: #f3ead7;
+  --secondary-foreground: #f3ead7;
+  --card: #15130f;
+  --popover: #100e0b;
+  --primary: #e3b65c;
+  --primary-foreground: #1e1404;
+  --secondary: #211d16;
+  --muted: #15130f;
+  --muted-foreground: #c4b79e;
+  --accent: #8cc7b0;
+  --accent-foreground: #06170f;
+  --border: rgba(227, 182, 92, 0.18);
+  --input: rgba(227, 182, 92, 0.32);
+  --ring: #e3b65c;
+  --surface: #15130f;
+  --surface-raised: #211d16;
+  --text-secondary: #c4b79e;
+  --text-muted: #a39780;
+  --success: #a9c97a;
+  --warning: #f0a35a;
+  --danger: #f0806e;
+  --radius: 0.5rem;
+  --skin-wash-a: rgba(227, 182, 92, 0.11);
+  --skin-wash-b: rgba(170, 110, 30, 0.09);
+  --skin-glow: rgba(227, 182, 92, 0.40);
+  --skin-selection: rgba(227, 182, 92, 0.26);
+  --chart-1: #e3b65c;
+  --chart-2: #8cc7b0;
+  --chart-3: #e08a6a;
+  --chart-4: #b4a6e0;
+  --chart-5: #c9c46a;
+  --chart-line: #e3b65c;
+  --term-bg: #0b0a08;
+  --term-fg: #e6dcc6;
+  --term-cursor: #e3b65c;
+  --term-black: #211d16;
+  --term-red: #ea6962;
+  --term-green: #a9b665;
+  --term-yellow: #e3b65c;
+  --term-blue: #7daea3;
+  --term-magenta: #d3869b;
+  --term-cyan: #89b482;
+  --term-white: #d4be98;
+  --term-bright-black: #7c6f64;
+  --term-bright-red: #f28b82;
+  --term-bright-green: #c2d38a;
+  --term-bright-yellow: #f2cc7f;
+  --term-bright-blue: #9cc4ba;
+  --term-bright-magenta: #e2a3b5;
+  --term-bright-cyan: #a6c99f;
+  --term-bright-white: #f3ead7;
+}
+html[data-supporter-theme='gold'] {
+  --skin-h-weight: 600;
+  --skin-h-tracking: 0.01em;
+}
+html[data-supporter-theme='gold']:not(.vibrancy) .app-shell {
+  background-image: var(--skin-grain), radial-gradient(85% 60% at 0% 0%, var(--skin-wash-a), transparent 70%), radial-gradient(75% 65% at 100% 100%, var(--skin-wash-b), transparent 70%);
+}
+html.vibrancy[data-supporter-theme='gold'] {
+  --glass-chrome: rgba(244, 240, 232, 0.5);
+  --glass-pane: rgba(244, 240, 232, 0.86);
+}
+html.vibrancy.dark[data-supporter-theme='gold'] {
+  --glass-chrome: rgba(11, 10, 8, 0.5);
+  --glass-pane: rgba(11, 10, 8, 0.86);
+}
+
+/* Aurora — polar night with green and violet ribbons of light */
+html[data-supporter-theme='aurora'] {
+  --brand-mark: #6d3fd6;
+  --background: #eceff7;
+  --foreground: #141a2c;
+  --card-foreground: #141a2c;
+  --popover-foreground: #141a2c;
+  --secondary-foreground: #141a2c;
+  --card: #fbfcff;
+  --popover: #fbfcff;
+  --primary: #6233d0;
+  --primary-foreground: #ffffff;
+  --secondary: #e1e5f2;
+  --muted: #e1e5f2;
+  --muted-foreground: #4b5370;
+  --accent: #0b6e5f;
+  --accent-foreground: #ffffff;
+  --border: rgba(60, 50, 140, 0.14);
+  --input: rgba(60, 50, 140, 0.24);
+  --ring: #6233d0;
+  --surface: #fbfcff;
+  --surface-raised: #dde1ef;
+  --text-secondary: #323a56;
+  --text-muted: #4b5370;
+  --success: #0b6e4a;
+  --warning: #8a5200;
+  --danger: #be1e4a;
+  --radius: 0.75rem;
+  --skin-wash-a: rgba(16, 185, 129, 0.16);
+  --skin-wash-b: rgba(124, 58, 237, 0.14);
+  --skin-glow: rgba(98, 51, 208, 0.35);
+  --skin-selection: rgba(98, 51, 208, 0.20);
+  --chart-1: #6233d0;
+  --chart-2: #0b6e5f;
+  --chart-3: #0f6fa8;
+  --chart-4: #b3337a;
+  --chart-5: #7a6a00;
+  --chart-line: #6233d0;
+  --term-bg: #eceff7;
+  --term-fg: #2a3150;
+  --term-cursor: #6233d0;
+  --term-black: #2a3150;
+  --term-red: #be1e4a;
+  --term-green: #0b6e4a;
+  --term-yellow: #8a5200;
+  --term-blue: #1d5fd0;
+  --term-magenta: #6233d0;
+  --term-cyan: #0b6e5f;
+  --term-white: #5b6385;
+  --term-bright-black: #5b6385;
+  --term-bright-red: #e0335f;
+  --term-bright-green: #108a5e;
+  --term-bright-yellow: #a66500;
+  --term-bright-blue: #3a78e8;
+  --term-bright-magenta: #7c4ff0;
+  --term-bright-cyan: #0f8a78;
+  --term-bright-white: #141a2c;
+}
+html.dark[data-supporter-theme='aurora'] {
+  --brand-mark: #6ee7b7;
+  --background: #060b10;
+  --foreground: #e4f1f2;
+  --card-foreground: #e4f1f2;
+  --popover-foreground: #e4f1f2;
+  --secondary-foreground: #e4f1f2;
+  --card: #0c151c;
+  --popover: #09111a;
+  --primary: #b39dff;
+  --primary-foreground: #160a33;
+  --secondary: #142029;
+  --muted: #0c151c;
+  --muted-foreground: #a3b9c0;
+  --accent: #6ee7b7;
+  --accent-foreground: #04170f;
+  --border: rgba(110, 231, 183, 0.13);
+  --input: rgba(150, 200, 230, 0.28);
+  --ring: #b39dff;
+  --surface: #0c151c;
+  --surface-raised: #142029;
+  --text-secondary: #a3b9c0;
+  --text-muted: #91a9b0;
+  --success: #4ade80;
+  --warning: #fcd34d;
+  --danger: #fb7185;
+  --radius: 0.75rem;
+  --skin-wash-a: rgba(52, 211, 153, 0.24);
+  --skin-wash-b: rgba(139, 92, 246, 0.28);
+  --skin-glow: rgba(110, 231, 183, 0.40);
+  --skin-selection: rgba(179, 157, 255, 0.28);
+  --chart-1: #b39dff;
+  --chart-2: #6ee7b7;
+  --chart-3: #67e8f9;
+  --chart-4: #f9a8d4;
+  --chart-5: #fcd34d;
+  --chart-line: #b39dff;
+  --term-bg: #060b10;
+  --term-fg: #d4e4e6;
+  --term-cursor: #6ee7b7;
+  --term-black: #142029;
+  --term-red: #fb7185;
+  --term-green: #4ade80;
+  --term-yellow: #fcd34d;
+  --term-blue: #60a5fa;
+  --term-magenta: #b39dff;
+  --term-cyan: #5eead4;
+  --term-white: #cbd5e1;
+  --term-bright-black: #5b7280;
+  --term-bright-red: #fda4af;
+  --term-bright-green: #86efac;
+  --term-bright-yellow: #fde68a;
+  --term-bright-blue: #93c5fd;
+  --term-bright-magenta: #d0c2ff;
+  --term-bright-cyan: #99f6e4;
+  --term-bright-white: #f1f5f9;
+}
+html[data-supporter-theme='aurora'] {
+  --skin-h-weight: 600;
+  --skin-h-tracking: -0.02em;
+}
+html[data-supporter-theme='aurora']:not(.vibrancy) .app-shell {
+  background-image: radial-gradient(55% 38% at 18% -4%, var(--skin-wash-a), transparent 72%), radial-gradient(60% 44% at 72% -8%, var(--skin-wash-b), transparent 72%), radial-gradient(40% 30% at 45% 0%, var(--skin-wash-a), transparent 70%);
+}
+html.vibrancy[data-supporter-theme='aurora'] {
+  --glass-chrome: rgba(236, 239, 247, 0.5);
+  --glass-pane: rgba(236, 239, 247, 0.86);
+}
+html.vibrancy.dark[data-supporter-theme='aurora'] {
+  --glass-chrome: rgba(6, 11, 16, 0.5);
+  --glass-pane: rgba(6, 11, 16, 0.86);
+}
+
+/* Mono — ink on paper: pure black and white, sharp corners, one signal orange */
+html[data-supporter-theme='mono'] {
+  --brand-mark: #0a0a0a;
+  --background: #f2f2f2;
+  --foreground: #0a0a0a;
+  --card-foreground: #0a0a0a;
+  --popover-foreground: #0a0a0a;
+  --secondary-foreground: #0a0a0a;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --secondary: #e8e8e8;
+  --muted: #e8e8e8;
+  --muted-foreground: #545454;
+  --accent: #c2410c;
+  --accent-foreground: #ffffff;
+  --border: rgba(0, 0, 0, 0.16);
+  --input: rgba(0, 0, 0, 0.30);
+  --ring: #0a0a0a;
+  --surface: #ffffff;
+  --surface-raised: #e4e4e4;
+  --text-secondary: #333333;
+  --text-muted: #545454;
+  --success: #166534;
+  --warning: #8a4a00;
+  --danger: #b91c1c;
+  --radius: 0.25rem;
+  --skin-wash-a: rgba(0, 0, 0, 0.10);
+  --skin-wash-b: rgba(0, 0, 0, 0.00);
+  --skin-glow: rgba(194, 65, 12, 0.30);
+  --skin-selection: rgba(194, 65, 12, 0.20);
+  --chart-1: #0a0a0a;
+  --chart-2: #c2410c;
+  --chart-3: #6b6b6b;
+  --chart-4: #1e4f8a;
+  --chart-5: #a3a3a3;
+  --chart-line: #0a0a0a;
+  --term-bg: #f2f2f2;
+  --term-fg: #1a1a1a;
+  --term-cursor: #c2410c;
+  --term-black: #0a0a0a;
+  --term-red: #b42318;
+  --term-green: #2f6b2f;
+  --term-yellow: #7a5c00;
+  --term-blue: #2c4f7c;
+  --term-magenta: #6e3c6e;
+  --term-cyan: #1f6363;
+  --term-white: #545454;
+  --term-bright-black: #6b6b6b;
+  --term-bright-red: #c2410c;
+  --term-bright-green: #3d8a3d;
+  --term-bright-yellow: #946f00;
+  --term-bright-blue: #3a66a0;
+  --term-bright-magenta: #8a4f8a;
+  --term-bright-cyan: #2a8080;
+  --term-bright-white: #0a0a0a;
+}
+html.dark[data-supporter-theme='mono'] {
+  --brand-mark: #f5f5f5;
+  --background: #0a0a0a;
+  --foreground: #f5f5f5;
+  --card-foreground: #f5f5f5;
+  --popover-foreground: #f5f5f5;
+  --secondary-foreground: #f5f5f5;
+  --card: #141414;
+  --popover: #101010;
+  --primary: #f5f5f5;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1f1f1f;
+  --muted: #141414;
+  --muted-foreground: #b0b0b0;
+  --accent: #ff6b35;
+  --accent-foreground: #1a0800;
+  --border: rgba(255, 255, 255, 0.14);
+  --input: rgba(255, 255, 255, 0.28);
+  --ring: #f5f5f5;
+  --surface: #141414;
+  --surface-raised: #1f1f1f;
+  --text-secondary: #b0b0b0;
+  --text-muted: #939393;
+  --success: #7ee08a;
+  --warning: #ffb347;
+  --danger: #ff6b6b;
+  --radius: 0.25rem;
+  --skin-wash-a: rgba(255, 255, 255, 0.10);
+  --skin-wash-b: rgba(255, 255, 255, 0.00);
+  --skin-glow: rgba(255, 107, 53, 0.40);
+  --skin-selection: rgba(255, 107, 53, 0.28);
+  --chart-1: #f5f5f5;
+  --chart-2: #ff6b35;
+  --chart-3: #8a8a8a;
+  --chart-4: #9fb4cc;
+  --chart-5: #525252;
+  --chart-line: #f5f5f5;
+  --term-bg: #0a0a0a;
+  --term-fg: #e5e5e5;
+  --term-cursor: #ff6b35;
+  --term-black: #1f1f1f;
+  --term-red: #ef8a80;
+  --term-green: #a8c7a0;
+  --term-yellow: #e6d39e;
+  --term-blue: #9fb4cc;
+  --term-magenta: #c5a3c0;
+  --term-cyan: #9cc9c4;
+  --term-white: #d4d4d4;
+  --term-bright-black: #6b6b6b;
+  --term-bright-red: #ff6b35;
+  --term-bright-green: #c2dfba;
+  --term-bright-yellow: #f2e4b8;
+  --term-bright-blue: #bccde0;
+  --term-bright-magenta: #dcc0d8;
+  --term-bright-cyan: #bfe0dc;
+  --term-bright-white: #ffffff;
+}
+html[data-supporter-theme='mono'] {
+  --skin-h-weight: 700;
+  --skin-h-tracking: -0.03em;
+}
+html[data-supporter-theme='mono']:not(.vibrancy) .app-shell {
+  background-image: radial-gradient(circle at 1px 1px, var(--skin-wash-a) 1px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+html.vibrancy[data-supporter-theme='mono'] {
+  --glass-chrome: rgba(242, 242, 242, 0.5);
+  --glass-pane: rgba(242, 242, 242, 0.86);
+}
+html.vibrancy.dark[data-supporter-theme='mono'] {
+  --glass-chrome: rgba(10, 10, 10, 0.5);
+  --glass-pane: rgba(10, 10, 10, 0.86);
+}
+
+/* Rose — dusk violet with rose, iris and soft gold */
+html[data-supporter-theme='rose'] {
+  --brand-mark: #b4405e;
+  --background: #f6edf0;
+  --foreground: #2a1621;
+  --card-foreground: #2a1621;
+  --popover-foreground: #2a1621;
+  --secondary-foreground: #2a1621;
+  --card: #fffafb;
+  --popover: #fffafb;
+  --primary: #a63d5a;
+  --primary-foreground: #ffffff;
+  --secondary: #efe0e6;
+  --muted: #efe0e6;
+  --muted-foreground: #694a58;
+  --accent: #5f4596;
+  --accent-foreground: #ffffff;
+  --border: rgba(130, 40, 80, 0.15);
+  --input: rgba(130, 40, 80, 0.26);
+  --ring: #a63d5a;
+  --surface: #fffafb;
+  --surface-raised: #ecdbe2;
+  --text-secondary: #4d3240;
+  --text-muted: #694a58;
+  --success: #286b5b;
+  --warning: #8f5310;
+  --danger: #b4234f;
+  --radius: 0.875rem;
+  --skin-wash-a: rgba(215, 130, 126, 0.18);
+  --skin-wash-b: rgba(144, 122, 169, 0.16);
+  --skin-glow: rgba(180, 64, 94, 0.32);
+  --skin-selection: rgba(215, 130, 126, 0.28);
+  --chart-1: #a63d5a;
+  --chart-2: #5f4596;
+  --chart-3: #286983;
+  --chart-4: #8f5310;
+  --chart-5: #286b5b;
+  --chart-line: #a63d5a;
+  --term-bg: #f6edf0;
+  --term-fg: #4a3a52;
+  --term-cursor: #a63d5a;
+  --term-black: #4a3a52;
+  --term-red: #b4234f;
+  --term-green: #286983;
+  --term-yellow: #8f5310;
+  --term-blue: #3d7c87;
+  --term-magenta: #6f52a8;
+  --term-cyan: #a63d5a;
+  --term-white: #6e5a72;
+  --term-bright-black: #7d6a84;
+  --term-bright-red: #cc3d68;
+  --term-bright-green: #317e9e;
+  --term-bright-yellow: #a96515;
+  --term-bright-blue: #2d7c88;
+  --term-bright-magenta: #8565c4;
+  --term-bright-cyan: #c2566f;
+  --term-bright-white: #2a1621;
+}
+html.dark[data-supporter-theme='rose'] {
+  --brand-mark: #ebbcba;
+  --background: #191724;
+  --foreground: #e0def4;
+  --card-foreground: #e0def4;
+  --popover-foreground: #e0def4;
+  --secondary-foreground: #e0def4;
+  --card: #1f1d2e;
+  --popover: #1c1a29;
+  --primary: #ebbcba;
+  --primary-foreground: #26131a;
+  --secondary: #26233a;
+  --muted: #1f1d2e;
+  --muted-foreground: #b3afcc;
+  --accent: #c4a7e7;
+  --accent-foreground: #1c1030;
+  --border: rgba(235, 188, 186, 0.15);
+  --input: rgba(224, 222, 244, 0.26);
+  --ring: #ebbcba;
+  --surface: #1f1d2e;
+  --surface-raised: #26233a;
+  --text-secondary: #b3afcc;
+  --text-muted: #a09cbb;
+  --success: #9ccfa8;
+  --warning: #f6c177;
+  --danger: #eb6f92;
+  --radius: 0.875rem;
+  --skin-wash-a: rgba(235, 111, 146, 0.16);
+  --skin-wash-b: rgba(196, 167, 231, 0.16);
+  --skin-glow: rgba(235, 188, 186, 0.40);
+  --skin-selection: rgba(196, 167, 231, 0.26);
+  --chart-1: #ebbcba;
+  --chart-2: #c4a7e7;
+  --chart-3: #9ccfd8;
+  --chart-4: #f6c177;
+  --chart-5: #eb6f92;
+  --chart-line: #ebbcba;
+  --term-bg: #191724;
+  --term-fg: #e0def4;
+  --term-cursor: #ebbcba;
+  --term-black: #26233a;
+  --term-red: #eb6f92;
+  --term-green: #3e8fb0;
+  --term-yellow: #f6c177;
+  --term-blue: #9ccfd8;
+  --term-magenta: #c4a7e7;
+  --term-cyan: #ebbcba;
+  --term-white: #e0def4;
+  --term-bright-black: #6e6a86;
+  --term-bright-red: #f08aa8;
+  --term-bright-green: #5aa6c4;
+  --term-bright-yellow: #f9d39c;
+  --term-bright-blue: #b9e0e6;
+  --term-bright-magenta: #d6c1f0;
+  --term-bright-cyan: #f3d3d1;
+  --term-bright-white: #ffffff;
+}
+html[data-supporter-theme='rose'] {
+  --skin-h-weight: 500;
+  --skin-h-tracking: -0.005em;
+}
+html[data-supporter-theme='rose']:not(.vibrancy) .app-shell {
+  background-image: var(--skin-grain), linear-gradient(180deg, transparent 35%, var(--skin-wash-a) 100%), radial-gradient(70% 55% at 100% 0%, var(--skin-wash-b), transparent 70%);
+}
+html.vibrancy[data-supporter-theme='rose'] {
+  --glass-chrome: rgba(246, 237, 240, 0.5);
+  --glass-pane: rgba(246, 237, 240, 0.86);
+}
+html.vibrancy.dark[data-supporter-theme='rose'] {
+  --glass-chrome: rgba(25, 23, 36, 0.5);
+  --glass-pane: rgba(25, 23, 36, 0.86);
+}
+
+/* Forest — cabin at dusk: moss, bark and lichen green, with grain */
+html[data-supporter-theme='forest'] {
+  --brand-mark: #4d6b1c;
+  --background: #edf0e4;
+  --foreground: #232a1f;
+  --card-foreground: #232a1f;
+  --popover-foreground: #232a1f;
+  --secondary-foreground: #232a1f;
+  --card: #fbfcf6;
+  --popover: #fbfcf6;
+  --primary: #46661a;
+  --primary-foreground: #ffffff;
+  --secondary: #e2e7d6;
+  --muted: #e2e7d6;
+  --muted-foreground: #525c48;
+  --accent: #2a6582;
+  --accent-foreground: #ffffff;
+  --border: rgba(60, 80, 30, 0.16);
+  --input: rgba(60, 80, 30, 0.28);
+  --ring: #46661a;
+  --surface: #fbfcf6;
+  --surface-raised: #dee4d1;
+  --text-secondary: #384131;
+  --text-muted: #525c48;
+  --success: #2b6e45;
+  --warning: #865400;
+  --danger: #ad3030;
+  --radius: 0.75rem;
+  --skin-wash-a: rgba(110, 140, 60, 0.18);
+  --skin-wash-b: rgba(60, 120, 110, 0.10);
+  --skin-glow: rgba(70, 102, 26, 0.35);
+  --skin-selection: rgba(110, 140, 60, 0.26);
+  --chart-1: #46661a;
+  --chart-2: #2a6582;
+  --chart-3: #865400;
+  --chart-4: #8a4466;
+  --chart-5: #2b6e5e;
+  --chart-line: #46661a;
+  --term-bg: #edf0e4;
+  --term-fg: #3a4234;
+  --term-cursor: #46661a;
+  --term-black: #3a4234;
+  --term-red: #ad3030;
+  --term-green: #4d6b1c;
+  --term-yellow: #865400;
+  --term-blue: #2a6582;
+  --term-magenta: #8a4466;
+  --term-cyan: #2b6e5e;
+  --term-white: #646e58;
+  --term-bright-black: #7a8470;
+  --term-bright-red: #c4453c;
+  --term-bright-green: #5e8222;
+  --term-bright-yellow: #a06a00;
+  --term-bright-blue: #357d9e;
+  --term-bright-magenta: #a2567c;
+  --term-bright-cyan: #358674;
+  --term-bright-white: #232a1f;
+}
+html.dark[data-supporter-theme='forest'] {
+  --brand-mark: #a7c080;
+  --background: #1b2124;
+  --foreground: #e2d9c2;
+  --card-foreground: #e2d9c2;
+  --popover-foreground: #e2d9c2;
+  --secondary-foreground: #e2d9c2;
+  --card: #232a2e;
+  --popover: #1f2629;
+  --primary: #a7c080;
+  --primary-foreground: #162008;
+  --secondary: #2d353b;
+  --muted: #232a2e;
+  --muted-foreground: #b5b9a5;
+  --accent: #7fbbb3;
+  --accent-foreground: #071a17;
+  --border: rgba(167, 192, 128, 0.15);
+  --input: rgba(211, 198, 170, 0.26);
+  --ring: #a7c080;
+  --surface: #232a2e;
+  --surface-raised: #2d353b;
+  --text-secondary: #b5b9a5;
+  --text-muted: #a2a690;
+  --success: #83c092;
+  --warning: #dbbc7f;
+  --danger: #e67e80;
+  --radius: 0.75rem;
+  --skin-wash-a: rgba(167, 192, 128, 0.10);
+  --skin-wash-b: rgba(127, 187, 179, 0.07);
+  --skin-glow: rgba(167, 192, 128, 0.40);
+  --skin-selection: rgba(167, 192, 128, 0.26);
+  --chart-1: #a7c080;
+  --chart-2: #7fbbb3;
+  --chart-3: #dbbc7f;
+  --chart-4: #d699b6;
+  --chart-5: #e69875;
+  --chart-line: #a7c080;
+  --term-bg: #1b2124;
+  --term-fg: #d3c6aa;
+  --term-cursor: #a7c080;
+  --term-black: #2d353b;
+  --term-red: #e67e80;
+  --term-green: #a7c080;
+  --term-yellow: #dbbc7f;
+  --term-blue: #7fbbb3;
+  --term-magenta: #d699b6;
+  --term-cyan: #83c092;
+  --term-white: #d3c6aa;
+  --term-bright-black: #7a8478;
+  --term-bright-red: #f09294;
+  --term-bright-green: #bcd39b;
+  --term-bright-yellow: #e7cc95;
+  --term-bright-blue: #97cbc4;
+  --term-bright-magenta: #e2aec7;
+  --term-bright-cyan: #9cd1aa;
+  --term-bright-white: #f2ebd8;
+}
+html[data-supporter-theme='forest'] {
+  --skin-h-weight: 600;
+  --skin-h-tracking: -0.01em;
+}
+html[data-supporter-theme='forest']:not(.vibrancy) .app-shell {
+  background-image: var(--skin-grain), radial-gradient(80% 60% at 0% 0%, var(--skin-wash-a), transparent 70%), radial-gradient(70% 60% at 100% 100%, var(--skin-wash-b), transparent 70%);
+}
+html.vibrancy[data-supporter-theme='forest'] {
+  --glass-chrome: rgba(237, 240, 228, 0.5);
+  --glass-pane: rgba(237, 240, 228, 0.86);
+}
+html.vibrancy.dark[data-supporter-theme='forest'] {
+  --glass-chrome: rgba(27, 33, 36, 0.5);
+  --glass-pane: rgba(27, 33, 36, 0.86);
+}

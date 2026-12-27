@@ -1,0 +1,17 @@
+{
+  "nginx": {
+    "version": "1.28.0",
+    "path": "C:\\Users\\me\\envkit-ci\\ui-scratch-rb\\data\\services\\nginx\\1.28.0",
+    "installedAt": "2026-10-27T21:52:45.342Z"
+  },
+  "php": {
+    "version": "8.5.12",
+    "path": "C:\\Users\\me\\envkit-ci\\ui-scratch-rb\\data\\services\\php\\8.5.12",
+    "installedAt": "2026-10-27T21:52:46.963Z"
+  },
+  "mysql": {
+    "version": "13.0.2",
+    "path": "C:\\Users\\me\\envkit-ci\\ui-scratch-rb\\data\\services\\mysql\\13.0.2",
+    "installedAt": "2026-10-27T21:52:49.430Z"
+  }
+}

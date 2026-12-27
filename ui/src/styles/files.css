@@ -1,0 +1,173 @@
+/* Files (pages/files): a connections rail on the left, the picked server's files across the rest
+   (tabs on top when several are open), the transfer queue at the bottom. The rows, header and
+   path bar are the shared list's (.ssh-frow / .ssh-fhead / .ssh-bc in ssh.css, components/files).
+   Solid tinted borders and inset-shadow focus, as the inputs and pills since #478. With "Show this
+   computer" the local pane stays left and the server right, in RTL too (the panes keep LTR order;
+   their contents follow the page direction). */
+
+/* Full-bleed inside <main> (px-4 py-5, sm: px-6 py-6), like Servers. */
+.fv-root { display: grid; grid-template-columns: 288px minmax(0, 1fr); min-height: 0; margin: -1.25rem -1rem; height: calc(100% + 2.5rem); background: var(--background); }
+@media (min-width: 640px) { .fv-root { margin: -1.5rem; height: calc(100% + 3rem); } }
+@media (max-width: 860px) { .fv-root { grid-template-columns: 232px minmax(0, 1fr); } }
+
+/* The connections rail */
+.fv-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: color-mix(in srgb, var(--surface) 70%, var(--background)); border-inline-end: 1px solid var(--border); }
+.fv-side-head { display: flex; align-items: center; gap: 8px; height: 48px; padding-inline: 16px 8px; flex: none; }
+.fv-side-title { margin: 0; flex: 1; font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+.fv-side-add { color: var(--foreground); }
+.fv-side-search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 12px 8px; padding-inline: 10px; border-radius: 8px; color: var(--text-muted); background: var(--background); box-shadow: inset 0 0 0 1px var(--border); transition: box-shadow var(--m-fast) var(--m-ease-out); flex: none; }
+.fv-side-search:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 60%, var(--border)), 0 0 0 3px color-mix(in oklab, var(--ring) 20%, transparent); }
+.fv-side-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--foreground); font: inherit; font-size: 13px; }
+.fv-side-search input::placeholder { color: var(--text-muted); }
+.fv-side-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 8px 12px; scrollbar-width: thin; }
+.fv-side-sec + .fv-side-sec { margin-top: 14px; }
+.fv-side-h { margin: 0 0 4px; padding-inline: 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.fv-side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.fv-side-note { margin: 8px; font-size: 13px; color: var(--text-secondary); }
+.fv-side-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px; font-size: 13px; line-height: 19px; color: var(--text-secondary); }
+.fv-side-foot { flex: none; padding: 10px 16px; border-top: 1px solid var(--border); }
+.fv-conn { position: relative; width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); font: inherit; text-align: start; cursor: pointer; transition: background-color var(--m-fast) var(--m-ease-out); }
+.fv-conn:hover { background: var(--surface-raised); }
+.fv-conn.on { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.fv-conn.on .fv-conn-ic { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.fv-conn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }
+.fv-conn-ic { position: relative; flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--text-secondary); background: var(--surface-raised); transition: color var(--m-fast), background-color var(--m-fast); }
+.fv-conn-dot { position: absolute; inset-inline-end: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 70%, var(--background)); background: var(--text-muted); }
+.fv-conn-dot.connected { background: var(--success); }
+.fv-conn-dot.connecting { background: var(--warning); }
+.fv-conn-dot.failed { background: var(--danger); }
+.fv-conn-name { font-size: 13px; font-weight: 500; line-height: 18px; }
+.fv-conn-sub { min-width: 0; font-size: 11.5px; line-height: 16px; color: var(--text-muted); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); }
+.fv-conn-via { flex: none; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.fv-conn .ssh-env { font-size: 10.5px; padding-inline: 6px; }
+.fv-conn-sub.plain { font-family: inherit; }
+[dir='rtl'] .fv-conn .fv-ltr { text-align: right; }
+.fv-markrow { display: flex; align-items: center; gap: 2px; }
+/* Plain FTP: a quiet word, never a colour alarm (the editor explains it). */
+.fv-conn-plain, .fv-where-plain { flex: none; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); white-space: nowrap; }
+.fv-markrow .fv-conn { min-height: 40px; min-width: 0; flex: 1; }
+.fv-markx { opacity: 0; transition: opacity var(--m-fast); }
+.fv-markrow:hover .fv-markx, .fv-markx:focus-visible { opacity: 1; }
+
+/* The right side: tabs, the stage, the queue */
+.fv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.fv-tabs { display: flex; align-items: stretch; gap: 2px; height: 40px; flex: none; padding: 0 8px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--background) 70%, var(--surface)); overflow-x: auto; scrollbar-width: none; }
+.fv-tab { position: relative; display: flex; align-items: center; min-width: 0; max-width: 240px; color: var(--text-secondary); }
+.fv-tab.on { color: var(--foreground); background: color-mix(in srgb, var(--surface) 55%, var(--background)); }
+.fv-tab.on::after { content: ""; position: absolute; inset-inline: 0; bottom: -1px; height: 2px; background: var(--primary); }
+.fv-tab-btn { display: flex; align-items: center; gap: 8px; height: 100%; min-width: 0; padding-inline: 12px 4px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.fv-tab-btn:hover { color: var(--foreground); }
+.fv-tab-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); border-radius: 6px; }
+.fv-tab-local { padding-inline: 12px; }
+/* A tab being dragged: it follows the pointer along the strip; out of the window it fades and a
+   chip says where it goes (a new window, or the window it is let go over). */
+.fv-tab.dragging { background: var(--surface); box-shadow: 0 2px 10px rgb(0 0 0 / .18); border-radius: 6px 6px 0 0; transition: none; }
+.fv-tab.dragging .fv-tab-btn { cursor: grabbing; }
+.fv-tab.is-out { opacity: .45; box-shadow: none; }
+.fv-tab-ghost { position: fixed; z-index: 60; display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-raised, var(--surface)); color: var(--foreground); font-size: 12.5px; font-weight: 500; box-shadow: 0 8px 24px rgb(0 0 0 / .25); pointer-events: none; }
+.fv-tab-ghost-hint { flex: none; color: var(--text-muted); font-weight: 400; font-size: 11.5px; }
+/* Another window's tab dragged over this one (lib/tab-drag.ts): a bar where it lands in the strip,
+   or a ring round the page when there is no strip. The hint is on the drag ghost (its own window),
+   never in the page, so nothing covers the traffic lights. */
+.fv-tabs { position: relative; }
+.fv-tabs.is-drop { background: color-mix(in srgb, var(--primary) 8%, color-mix(in srgb, var(--background) 70%, var(--surface))); }
+.fv-drop-marker { position: absolute; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--primary); pointer-events: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent); transition: left 80ms ease-out; }
+.fv-main { position: relative; }
+.fv-drop-ring { position: absolute; inset: 6px; z-index: 40; border: 2px solid var(--primary); border-radius: 10px; background: color-mix(in srgb, var(--primary) 6%, transparent); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .fv-drop-marker { transition: none; } }
+/* The main window on another page (components/shell/TabDropRing.tsx): below the title bar, clear of the traffic lights. */
+.tab-drop-ring { position: fixed; inset: 44px 6px 6px; z-index: 300; border: 2px solid var(--primary); border-radius: 10px; background: color-mix(in srgb, var(--primary) 5%, transparent); pointer-events: none; }
+/* A Files window of its own (files.html): the page fills it; the strip is the title bar on a Mac. */
+.files-window { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--background); color: var(--foreground); }
+.files-window .fv-root { margin: 0; height: 100%; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr); }
+/* macOS: room for the traffic lights (always on the left, also right to left). */
+.files-window.mac .fv-tabs { padding-left: 84px; }
+.fv-tab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); opacity: .9; }
+.fv-tab-x { opacity: .55; margin-inline-end: 4px; }
+.fv-tab:hover .fv-tab-x, .fv-tab.on .fv-tab-x, .fv-tab-x:focus-visible { opacity: 1; }
+.fv-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.fv-tabpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fv-tabpanel[hidden] { display: none; }
+.fv-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 32px 24px; background: color-mix(in srgb, var(--surface) 35%, var(--background)); }
+.fv-empty h3 { margin: 6px 0 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.fv-empty p { margin: 0 0 8px; max-width: 46ch; font-size: 14px; line-height: 20px; color: var(--text-secondary); }
+.fv-empty-ic { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; color: var(--text-secondary); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border); }
+
+/* A connection's files */
+.fv-commander { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.fv-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); direction: ltr; }
+.fv-panes.single { grid-template-columns: minmax(0, 1fr); }
+.fv-pane { container-type: inline-size; direction: var(--fv-dir, inherit); display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; background: color-mix(in srgb, var(--surface) 55%, var(--background)); border-inline-end: 1px solid var(--border); }
+[dir='rtl'] .fv-pane { --fv-dir: rtl; }
+.fv-pane:last-child { border-inline-end: 0; }
+.fv-panes:not(.single) .fv-pane::before { content: ""; position: absolute; inset-inline: 0; top: 0; height: 2px; background: transparent; transition: background-color var(--m-fast) var(--m-ease-out); z-index: 1; }
+.fv-panes:not(.single) .fv-pane.active::before { background: var(--primary); }
+.fv-pane.drop::after { content: ""; position: absolute; inset: 8px; border: 2px dashed var(--primary); border-radius: 12px; background: color-mix(in srgb, var(--primary) 8%, transparent); pointer-events: none; z-index: 3; }
+.fv-pane-head { padding: 12px 16px 10px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 80%, var(--background)); }
+.fv-where { min-height: 30px; display: flex; align-items: center; }
+.fv-whereline { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }
+.fv-where-ic { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--text-secondary); background: var(--surface-raised); }
+.fv-where-name { font-size: 15px; font-weight: 600; letter-spacing: -0.005em; min-width: 0; }
+.fv-where-sub { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); min-width: 0; }
+.fv-where-via { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.fv-drive { width: auto; min-width: 96px; margin-inline-start: auto; }
+.fv-toolbar { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.fv-pathbox { flex: 1 1 280px; min-width: 0; display: flex; align-items: center; gap: 6px; height: 34px; padding-inline: 10px 4px; border-radius: 8px; background: var(--background); box-shadow: inset 0 0 0 1px var(--border); transition: box-shadow var(--m-fast) var(--m-ease-out); }
+.fv-pathbox.editing, .fv-pathbox:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 60%, var(--border)), 0 0 0 3px color-mix(in oklab, var(--ring) 20%, transparent); }
+.fv-pathic { flex: none; color: var(--text-muted); }
+.fv-pathbox .ssh-bc { height: 100%; padding: 0; border: 0; background: transparent; border-radius: 0; font-size: 12.5px; }
+.fv-pathinput { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--foreground); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12.5px; }
+.fv-pathedit { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--m-fast), background-color var(--m-fast); }
+.fv-pathbox:hover .fv-pathedit, .fv-pathedit:focus-visible { opacity: 1; }
+.fv-pathedit:hover { background: var(--surface-raised); color: var(--foreground); }
+.fv-pathedit:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }
+.fv-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.fv-tools > button, .fv-tools .fv-toolbtn { flex: none; }
+.fv-toolbtn { height: 32px; }
+.fv-sep { width: 1px; height: 20px; margin-inline: 6px; background: var(--border); flex: none; }
+.fv-pressed { color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.fv-filter { font-size: 13px; }
+.fv-listwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fv-cover { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 16px; }
+.fv-pane-msg { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; font-size: 13px; }
+.fv-pane-foot { height: 30px; padding: 0 16px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--surface) 80%, var(--background)); }
+.fv-foot-sel { margin-inline-start: auto; color: var(--text-secondary); }
+/* A narrow pane (next to this computer): icon-only Upload / Download, the path on its own row. */
+@container (max-width: 640px) {
+  .fv-toollabel { display: none; }
+  .fv-upload { font-size: 0; gap: 2px; }
+}
+/* The list inside a Files pane: roomier rows than the Servers panel. */
+.fv-pane .ssh-fhead { height: 32px; padding: 0 16px; font-size: 12px; background: color-mix(in srgb, var(--surface) 60%, var(--background)); }
+.fv-pane .ssh-frow { height: 34px; padding: 0 16px; font-size: 13px; }
+.fv-pane .ssh-frow .sz, .fv-pane .ssh-frow .dt { font-size: 12.5px; }
+.fv-pane .ssh-fi { width: 18px; height: 18px; }
+.fv-pane .ssh-frow:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }
+.fv-pane .ssh-frow.focus:not(:focus-visible) { box-shadow: none; }
+.fv-dragchip { position: fixed; z-index: 60; pointer-events: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--primary-foreground, #fff); background: var(--primary); box-shadow: 0 6px 18px -6px rgb(0 0 0 / .4); }
+.fv-editor { position: absolute; inset: 0; z-index: 20; background: var(--background); display: flex; flex-direction: column; }
+/* The queue */
+.fv-queue { border-top: 1px solid var(--border); background: var(--surface); flex: none; }
+.fv-qbar { display: flex; align-items: center; gap: 12px; padding: 4px 10px; min-height: 36px; }
+.fv-qtoggle { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--foreground); font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.fv-qtoggle:hover { background: var(--surface-raised); }
+.fv-qtoggle:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }
+.fv-qprog { width: 160px; }
+.fv-qlist { list-style: none; margin: 0; padding: 0 0 6px; max-height: 240px; overflow-y: auto; border-top: 1px solid var(--border); }
+.fv-qrow { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+.fv-qrow + .fv-qrow { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.fv-qrow.done, .fv-qrow.skipped, .fv-qrow.canceled { color: var(--text-secondary); }
+.fv-qstate { min-width: 72px; text-align: end; }
+/* The conflict dialog */
+.fv-cname { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-raised); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-cside { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
+.fv-newer { margin-inline-start: 6px; font-size: 11px; font-weight: 500; color: var(--primary); }
+.fv-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13px; }
+.fv-props dt { color: var(--text-muted); }
+.fv-props dd { margin: 0; overflow-wrap: anywhere; }
+/* The bookmarks dialog (Ctrl/⌘B) */
+.fv-marklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fv-marklist li { display: flex; align-items: center; gap: 4px; }
+.fv-mark { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; border: 0; background: transparent; color: var(--foreground); font: inherit; text-align: start; cursor: pointer; }
+.fv-mark:hover { background: var(--surface-raised); }
+.fv-mark:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring, var(--primary)); }

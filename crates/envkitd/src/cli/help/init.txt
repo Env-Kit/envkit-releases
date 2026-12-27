@@ -1,0 +1,6 @@
+Usage: envkit init [options]
+
+Create config and data directories
+
+Options:
+  -h, --help  display help for command

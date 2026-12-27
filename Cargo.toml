@@ -1,0 +1,77 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["desktop"]
+
+[workspace.package]
+version = "1.0.16"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
+toml_edit = "0.22"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "net", "io-util", "sync", "time", "signal", "fs", "io-std"] }
+nix = { version = "0.29", features = ["signal", "process", "fs", "user", "net", "resource"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
+pem = "3"
+time = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tempfile = "3"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+sha2 = "0.10"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+flate2 = "1"
+tar = "0.4"
+# .tar.xz archives (the mirrored macOS Rust toolchain): a streaming pure-Rust decoder (no liblzma
+# to build; lzma-rs decoded a whole block in memory).
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz", "optimization"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_JobObjects",
+  "Win32_System_Diagnostics_ToolHelp", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",
+  "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Time", "Win32_System_Pipes", "Win32_Security_Authorization", "Win32_System_Memory",
+  "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Services", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_Graphics_Dwm",
+] }
+envkit-platform = { path = "crates/envkit-platform" }
+envkit-core = { path = "crates/envkit-core" }
+envkit-helper = { path = "crates/envkit-helper" }
+
+# The encrypted export's KDF (64 MiB, 3 passes) would take seconds unoptimised: debug builds
+# (envkitd under the e2e tests) optimise these crates.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = "s"
+
+# For tests that are compiled on one computer and run on another (Windows tests from a Linux or Mac
+# machine): `--profile wintest`. Optimised enough for the e2e tests' timing, without the release profile's
+# thin LTO and single codegen unit (one rustc on one core for 20+ minutes per test crate).
+# [profile.release] stays as it is: it is for shipped binaries. Output: target/<triple>/wintest.
+[profile.wintest]
+inherits = "release"
+lto = false
+codegen-units = 16
+opt-level = 1
+debug = 0
+strip = true
+
+[profile.wintest.package."*"]
+opt-level = 1
+
+# Gate: no unwrap()/expect() on runtime paths (clippy.toml allows them in #[test] code).
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

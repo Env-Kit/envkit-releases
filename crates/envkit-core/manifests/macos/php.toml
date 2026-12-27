@@ -1,0 +1,14 @@
+# PHP-FPM for macOS (arm64) from EnvKit's mirror. PHP_INI_SCAN_DIR is emptied so a
+# Homebrew PHP's conf.d can't load into it ("Cannot load Zend OPcache - it was
+# already loaded", a confirmed macOS cause).
+id = "php"
+label = "PHP-FPM"
+kind = "runtime"
+install = "php"
+binaries = ["{active:php}/*/bin/php-fpm", "{active:php}/bin/php-fpm"]
+args = ["--nodaemonize", "--fpm-config", "{data}/conf/php/php-fpm.conf", "-c", "{data}/conf/php/php.ini"]
+ports = ["php_fpm"]
+ready = { kind = "tcp", port = "php_fpm" }
+stop = { signal = "QUIT", timeout_secs = 10 }
+env = { PHP_INI_SCAN_DIR = "" }
+version_args = ["-v"]

@@ -1,0 +1,11 @@
+serial = 5
+
+[[artifact]]
+id = "rustfs"
+version = "1.0.6"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "d718157c08ffcbc32e667176f941d6d36b37c7d73335b9f82d4d30a2d5ea5393"
+mirror = ""
+urls = ["https://github.com/rustfs/rustfs/releases/download/1.0.6/rustfs-windows-x86_64-v1.0.6.zip"]

@@ -48,8 +48,8 @@ more than one a day on average.
 
 A one-time sponsorship of $5 or more also gets the themes, the icons and the Discord role.
 
-Every feature of EnvKit is free for everyone. Sponsoring adds looks and thanks, and never unlocks a feature. It also
-doesn't buy a place in the app or a say in what we build.
+What is free in EnvKit today stays free for everyone. Sponsoring adds looks and thanks, not features. It also doesn't buy a
+place in the app or a say in what we build.
 
 ## After you sponsor
 

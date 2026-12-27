@@ -14,8 +14,7 @@
     Uninstall (pass args by recreating the script block):
       & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Env-Kit/envkit-releases/main/install.ps1))) -Uninstall
 
-  Publish: this file lives in the PUBLIC Env-Kit/envkit-releases repo so the raw
-  URL above resolves. The private source copy is envkit/install.ps1.
+  The URL above is in documents, packages and other people's scripts: keep this file where it is.
 #>
 [CmdletBinding()]
 param(

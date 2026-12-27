@@ -1,0 +1,26 @@
+# PostgreSQL for Windows from EnvKit's mirror of the EDB binaries zip. Its cluster is `data\` next
+# to `bin\`, as in the Electron app, made by initdb with the Electron app's options only while
+# PG_VERSION is missing. Windows has no signals: TERM runs `pg_ctl stop -m fast` against the data
+# folder (what the Electron app does), then the supervisor waits for the server to exit. It is
+# started without administrator rights (`restricted`), as pg_ctl starts it: postgres.exe refuses
+# an elevated session.
+id = "postgres"
+label = "PostgreSQL"
+kind = "database"
+install = "postgres"
+restricted = true
+binaries = ["{active:postgres}/bin/postgres.exe", "{active:postgres}/*/bin/postgres.exe"]
+args = ["-D", "{root}/data", "-p", "{port:postgres}", "-h", "127.0.0.1", "-c", "unix_socket_directories="]
+ports = ["postgres"]
+ready = { kind = "postgres", port = "postgres" }
+version_args = ["--version"]
+
+[stop]
+signal = "TERM"
+timeout_secs = 20
+commands.TERM = ["@pg_ctl", "stop", "-D", "{root}/data", "-m", "fast", "-W"]
+
+[init]
+creates = "{root}/data/PG_VERSION"
+binaries = ["{active:postgres}/bin/initdb.exe", "{active:postgres}/*/bin/initdb.exe"]
+args = ["-D", "{root}/data", "-U", "postgres", "-E", "UTF8", "--locale=C", "-A", "trust"]

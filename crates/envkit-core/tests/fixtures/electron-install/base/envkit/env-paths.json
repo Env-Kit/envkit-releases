@@ -1,0 +1,6 @@
+{
+  "paths": [
+    "@ROOT@/base/envkit/bin",
+    "@ROOT@/base/envkit/services/php/8.4.1"
+  ]
+}

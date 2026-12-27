@@ -1,0 +1,15 @@
+# Memcached for Windows from EnvKit's mirror (the jefyt 1.6.8 mingw build, as in the Electron app).
+# `{memory_mb}` and `{max_connections}` come from `[services.memcached]`, filled in at each start.
+# Stopped by ending its job (no signals); it keeps nothing on disk.
+id = "memcached"
+label = "Memcached"
+kind = "cache"
+install = "memcached"
+binaries = ["{active:memcached}/bin/memcached.exe", "{active:memcached}/*/bin/memcached.exe"]
+args = ["-p", "{port:memcached}", "-l", "127.0.0.1", "-m", "{memory_mb}", "-c", "{max_connections}", "-U", "0"]
+ports = ["memcached"]
+ready = { kind = "tcp", port = "memcached" }
+stop = { signal = "KILL", timeout_secs = 5 }
+version_args = ["-V"]
+log = "{data}/logs/memcached/memcached.log"
+dirs = ["{data}/logs/memcached"]

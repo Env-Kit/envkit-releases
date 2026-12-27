@@ -1,0 +1,10 @@
+Usage: envkit ca untrust [options]
+
+Remove EnvKit's local certificate from this computer's trust store (asks for an
+administrator)
+
+Browsers warn about your https:// sites from then on. The certificate itself
+stays in EnvKit's data folder: Settings → HTTPS in the app trusts it again.
+
+Options:
+  -h, --help  display help for command

@@ -1,0 +1,10 @@
+Usage: envkit activate [options] <service> <version>
+
+Make an installed version the active one (restarts the service on it if it was
+running). For services with per-version data (MySQL/MariaDB, PostgreSQL,
+MongoDB, MinIO, RustFS; on macOS and Linux also Valkey and Typesense) each
+version has its own data folder, so the other version's data is not visible
+after switching
+
+Options:
+  -h, --help  display help for command

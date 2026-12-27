@@ -1,0 +1,11 @@
+# Redis for macOS (arm64) from EnvKit's mirror.
+id = "redis"
+label = "Redis"
+kind = "cache"
+install = "redis"
+binaries = ["{active:redis}/*/bin/redis-server", "{active:redis}/bin/redis-server"]
+args = ["{data}/conf/redis/redis.conf"]
+ports = ["redis"]
+ready = { kind = "tcp", port = "redis" }
+stop = { signal = "TERM", timeout_secs = 20 }
+version_args = ["-v"]

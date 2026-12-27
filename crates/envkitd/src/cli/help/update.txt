@@ -1,0 +1,6 @@
+Usage: envkit update [options] <service> <version>
+
+Update an installed service to a new version
+
+Options:
+  -h, --help  display help for command

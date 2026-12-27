@@ -1,0 +1,14 @@
+Usage: envkit logs [options] [command]
+
+Log viewer
+
+Options:
+  -h, --help                         display help for command
+
+Commands:
+  list                               List log sources
+  tail [options] <id>                Print last lines of a log source
+  search [options] <query> <ids...>  Search the whole file of one or more log
+                                     sources (matching entries with byte
+                                     offsets)
+  help [command]                     display help for command

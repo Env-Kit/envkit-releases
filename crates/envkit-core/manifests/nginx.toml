@@ -1,0 +1,12 @@
+# nginx: the web server for .test sites. Config is rendered from a stock template
+# on every apply (never patched), see render.rs.
+id = "nginx"
+label = "nginx"
+kind = "web"
+# The capped copy (ports 80/443 without root) first, see system.rs.
+binaries = ["/usr/local/lib/envkit/bin/nginx", "/usr/sbin/nginx", "nginx"]
+args = ["-p", "{data}/run/nginx/", "-e", "{data}/logs/nginx-error.log", "-c", "{data}/conf/nginx/nginx.conf", "-g", "daemon off;"]
+ports = ["http", "https"]
+ready = { kind = "tcp", port = "http" }
+stop = { signal = "QUIT", timeout_secs = 10 }
+version_args = ["-v"]

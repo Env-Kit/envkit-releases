@@ -1,0 +1,6 @@
+Usage: envkit sleep [options] <site>
+
+Put a site to sleep: pause its background processes and show a wake page
+
+Options:
+  -h, --help  display help for command

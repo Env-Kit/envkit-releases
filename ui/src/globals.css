@@ -1,0 +1,1295 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./styles/supporter-themes.css";
+@import "@extensions/styles.css";
+@import "./styles/motion.css";
+
+/* A short window: the first-run wizard tightens so its buttons stay on screen. */
+@custom-variant wizard-short (@media (max-height: 850px));
+@custom-variant dark (&:is(.dark *));
+/* Window-height steps: the sidebar tightens so it fits without scrolling, and
+   the support card drops its body, then its progress row. */
+@custom-variant short (@media (max-height: 900px));
+@custom-variant shorter (@media (max-height: 680px));
+@custom-variant wizard-tight (@media (max-height: 670px));
+
+/*
+ * Noto Kufi Arabic — bundled locally (woff2 in ./assets/fonts) so the Arabic UI
+ * renders correctly with NO network access. Variable font: one file covers the
+ * 400–700 weight range. Split into Arabic + Latin subsets to keep it small.
+ * Applied to the body only when the UI is RTL/Arabic (see @layer base below).
+ */
+@font-face {
+  font-family: "Noto Kufi Arabic";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/fonts/noto-kufi-arabic.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891,
+    U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41,
+    U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E,
+    U+1EE00-1EEFF;
+}
+@font-face {
+  font-family: "Noto Kufi Arabic";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/fonts/noto-kufi-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * EnvKit supports light + dark. The dark palette mirrors src/shared/theme.ts.
+ * :root holds the LIGHT theme; .dark overrides with the dark theme. The app
+ * toggles by adding/removing `dark` on <html> (see lib/theme.tsx).
+ */
+:root {
+  /* Neutrals + surfaces tuned to match the EnvKit landing site palette
+     (web/src/css/app.css light theme): a slightly cooler/bluer ramp. Brand
+     (mint/teal) and accent already matched the site. */
+  --radius: 0.625rem;
+  --titlebar-h: 38px;
+
+  /*
+   * Semantic z-index scale (low → high). Stacking is meaning, not a guessed
+   * number: reference these via `z-[var(--z-*)]` and never reach for a raw
+   * magic value (z-50 / z-[999]). Theme-independent, so they live only here.
+   *   sticky    — pinned chrome that floats over content (global progress bar,
+   *               the sticky filter bars on Sites/Services)
+   *   dropdown  — menus, selects, popovers anchored to a control. Above sticky:
+   *               an open menu must draw over pinned bars (the title-bar
+   *               language menu was hidden behind the filter bar)
+   *   modal     — centered dialogs + their backdrop (Modal, update notice)
+   *   toast     — transient notifications, above dialogs so they're never hidden
+   *   overlay   — full-screen takeovers (first-run onboarding, blocking setup)
+   *   tooltip   — the very top; small, dismiss-on-move, must clear everything
+   */
+  --z-sticky: 100;
+  --z-dropdown: 150;
+  --z-modal: 200;
+  --z-toast: 300;
+  --z-overlay: 400;
+  --z-tooltip: 500;
+
+  --background: #eef4f8;
+  --foreground: #0f1729;
+
+  --card: #ffffff;
+  --card-foreground: #0f1729;
+  --popover: #ffffff;
+  --popover-foreground: #0f1729;
+
+  /* Brand teal, deep enough to be text on its own tint (a selected row, a badge): 5.8:1 on the
+     page, 5.0 on a /10 and 4.7 on a /15 tint there, 4.8 on a /10 tint of a raised surface. */
+  --primary: #0a6a63;
+  --primary-foreground: #ffffff;
+
+  --secondary: #f2f7f8;
+  --secondary-foreground: #0f1729;
+
+  --muted: #f2f7f8;
+  --muted-foreground: #5b6b7d;
+
+  --accent: #2563eb;
+  --accent-foreground: #ffffff;
+
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+
+  --border: rgba(15, 23, 42, 0.1);
+  --input: rgba(15, 23, 42, 0.18);
+  --ring: #0d9488;
+
+  /* EnvKit extras (not part of shadcn's default set) */
+  --surface: #ffffff;
+  --surface-raised: #e5eef2;
+  --text-secondary: #405166;
+  /* Kept darker than the site's #6f8195 (which is only ~4:1 on white) to clear
+     WCAG AA: #5b6b7d is ~5.1:1 on the bg, still dimmer than --text-secondary. */
+  --text-muted: #5b6b7d;
+  /* Deeper than the site's bright status colors so text in them stays WCAG AA
+     (4.5:1) on the bg, on white and on their own tint (status pills):
+     success 6.0 / 6.6, 5.2 on a /10 and 4.8 on a /15 tint. */
+  --success: #036a4c;
+  --warning: #a14a07;
+  --danger: #dc2626;
+  /* Pill / chip / badge edges: OPAQUE, the tone already laid over --background (the `/40` and
+     --border hairlines were translucent, and a translucent 1px stroke on a full round corner
+     anti-aliases unevenly: blurry, stepped curves on Retina, the 1.0.12 Secrets pills report).
+     Mixed from the theme variables rather than fixed hex so light/dark and the supporter themes
+     (which change --primary and --background) stay in step; the result has no alpha either way. */
+  --pill-edge-neutral: color-mix(in srgb, var(--text-muted) 16%, var(--background));
+  --pill-edge-primary: color-mix(in srgb, var(--primary) 40%, var(--background));
+  --pill-edge-success: color-mix(in srgb, var(--success) 40%, var(--background));
+  --pill-edge-warning: color-mix(in srgb, var(--warning) 40%, var(--background));
+  --pill-edge-danger: color-mix(in srgb, var(--danger) 40%, var(--background));
+  --pill-edge-accent: color-mix(in srgb, var(--accent) 40%, var(--background));
+  /* Chart palette (supporter themes bring their own, styles/supporter-themes.css). --chart-line is
+     a single-series line such as the SSH CPU sparkline: muted here, the theme's first colour there. */
+  --chart-1: #0e7f76;
+  --chart-2: #2563eb;
+  --chart-3: #7c3aed;
+  --chart-4: #a14a07;
+  --chart-5: #0e7490;
+  --chart-line: var(--text-muted);
+}
+
+.dark {
+  /* Neutrals + surfaces tuned to match the EnvKit landing site palette
+     (web/src/css/app.css dark theme): bg #06090d → surface #101821 → raised,
+     a touch bluer than before. The mint/green brand stays the only accent and
+     the tonal ladder (bg → surface → raised) still separates depth. */
+  --background: #06090d;
+  --foreground: #edf5fb;
+
+  --card: #101821;
+  --card-foreground: #edf5fb;
+  --popover: #0a0f15;
+  --popover-foreground: #edf5fb;
+
+  --primary: #2dd4aa;
+  --primary-foreground: #04130d;
+
+  --secondary: #1a2532;
+  --secondary-foreground: #edf5fb;
+
+  --muted: #101821;
+  --muted-foreground: #afbdca;
+
+  --accent: #60a5fa;
+  --accent-foreground: #04111f;
+
+  --destructive: #f87171;
+  --destructive-foreground: #1a0707;
+
+  --border: rgba(166, 183, 204, 0.14);
+  --input: rgba(184, 200, 220, 0.28);
+  --ring: #2dd4aa;
+
+  --surface: #101821;
+  --surface-raised: #1a2532;
+  --text-secondary: #afbdca;
+  /* Slightly lighter than the site's #728397 so it stays ~AA (~5:1) on the
+     panel surfaces, still dimmer than --text-secondary. */
+  --text-muted: #8595a6;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --chart-1: #2dd4aa;
+  --chart-2: #60a5fa;
+  --chart-3: #c4a5fb;
+  --chart-4: #fbbf24;
+  --chart-5: #67d4e0;
+  --chart-line: var(--text-muted);
+}
+
+@theme inline {
+  /* The one caption step below text-xs (counts, tags, table meta): replaces text-[11px],
+     0.7rem and 0.65rem, which did the same job at three sizes. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  /* The primary button's hairline brand ring, one token instead of a literal. */
+  --shadow-brand-ring: 0 0 0 1px color-mix(in srgb, var(--primary) 25%, transparent);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Every dialog's backdrop (Modal and the few full-screen overlays): one darkness. */
+  --color-scrim: rgb(0 0 0 / 0.6);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  /* The hairline of an opaque floating surface (menus, the snippet palette): the `border` tint
+     already laid over --surface-raised, so it reads the same whatever is behind the popover. */
+  --color-border-raised: color-mix(in oklab, var(--surface-raised) 86%, var(--foreground));
+  --color-pill-neutral: var(--pill-edge-neutral);
+  --color-pill-primary: var(--pill-edge-primary);
+  --color-pill-success: var(--pill-edge-success);
+  --color-pill-warning: var(--pill-edge-warning);
+  --color-pill-danger: var(--pill-edge-danger);
+  --color-pill-accent: var(--pill-edge-accent);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Indeterminate ProgressBar sweep (compositor-only translateX; under OS
+     reduced motion it fades in place instead, see "Loaders" below). */
+  --animate-progress-indeterminate: progress-indeterminate 1.2s ease-in-out infinite;
+  @keyframes progress-indeterminate {
+    from {
+      transform: translateX(-110%);
+    }
+    to {
+      transform: translateX(420%);
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Crisp rounded borders ("borders pixelated at the edges"). Every border
+     token is a low-alpha hairline (--border, --input, border-primary/40 …) and almost every
+     bordered box also has a fill (bg-surface/40, bg-background/60, bg-popover). By default a fill
+     paints under the border too (border-box), so at a rounded corner two anti-aliased curves sit
+     on top of each other: the fill's edge shows through and past the translucent stroke as a
+     dark, stair-stepped fringe (worst in WebKit on Retina, also on WebView2 at 125-150 %). Clip
+     every fill to the padding box: the hairline then draws over the page behind it only, the
+     same on every corner, theme and DPI. `!important` so a `background:` shorthand in the
+     feature stylesheets (such as ssh.css), which resets the clip, can't bring the fringe
+     back. `bg-clip-text` is the one element that needs another clip. */
+  *:not(.bg-clip-text),
+  ::before,
+  ::after {
+    background-clip: padding-box !important;
+  }
+  /* Every interactive control gets a pointer cursor (Tailwind/Chromium default
+     buttons to the arrow cursor). Disabled controls keep the not-allowed cursor. */
+  button,
+  [role="button"],
+  label[for],
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled,
+  [role="button"][aria-disabled="true"],
+  select:disabled {
+    cursor: not-allowed;
+  }
+  /* PasswordInput has its own show/hide eye. WebView2 (Edge) adds a native reveal eye to password
+     fields and WebKit an AutoFill key, so the field showed two icons (1.0.12-test.1, Restore secrets). */
+  /* One rule per pseudo-element: a browser drops a whole rule whose selector list has one it
+     doesn't know. */
+  .ek-password-input::-ms-reveal {
+    display: none;
+  }
+  .ek-password-input::-webkit-credentials-auto-fill-button {
+    visibility: hidden;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  /* Never allow the app to scroll sideways — content should wrap, not push the
+     whole window left/right (e.g. long log lines, wide paths). */
+  html,
+  body,
+  #root {
+    overflow-x: hidden;
+    overflow-x: clip;
+    max-width: 100vw;
+  }
+  /* This is a desktop app, not a webpage — drag-selecting chrome text (labels,
+     buttons, headings) looks broken, so disable selection by default and re-
+     enable it only where copying is the point (form fields, code editors, and
+     text output like logs/Debug dumps/Tinker/DB shells). Add the `.selectable`
+     class to opt any other element back in. */
+  #root {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input,
+  textarea,
+  select,
+  [contenteditable=""],
+  [contenteditable="true"],
+  pre,
+  code,
+  .cm-editor,
+  .cm-content,
+  .selectable,
+  .selectable * {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  /* Rounded frameless window (Linux): the OS window is transparent (see
+     main/window-material.ts), so body stays see-through at the corners and #root
+     paints the app background clipped to a rounded rectangle. `contain: paint` makes
+     fixed-position overlays (splash, onboarding) clip to the same rounded shape
+     (it makes #root their containing block and clips them, as a transform would).
+     Not `transform: translateZ(0)`: that gave #root a window-sized compositing layer
+     of its own (~19 MB on a maximized Retina window, more on a big display) and,
+     because everything inside paints above it, pushed the main scroller, sticky bars
+     and every service card onto layers of their own too (the "overlap" rule). That
+     was most of the window's graphics memory on macOS. Squared when maximized, and
+     on macOS and Windows, whose opaque windows get their corners from the OS. */
+  body {
+    @apply text-foreground;
+    margin: 0;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+      Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    /* clip, not hidden: a hidden box is still a scroll container, so focus() or scrollIntoView on
+       something past the window edge scrolled the whole app (title bar included) up under the
+       macOS traffic lights. clip can't be scrolled at all. hidden stays as the fallback. */
+    overflow: hidden;
+    overflow: clip;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+  #root {
+    background: var(--background);
+    border-radius: 10px;
+    overflow: hidden;
+    overflow: clip;
+    contain: paint;
+  }
+  html.win-maximized #root {
+    border-radius: 0;
+  }
+  html.platform-mac #root,
+  html.platform-win #root,
+  /* The tray popover where its card is square (no title bar there to set platform-win). */
+  html.square-popover #root {
+    border-radius: 0;
+  }
+  /* Arabic / RTL: prefer the bundled Noto Kufi Arabic (i18n sets html lang+dir). */
+  html[dir="rtl"] body,
+  html[lang="ar"] body {
+    font-family: "Noto Kufi Arabic", -apple-system, BlinkMacSystemFont,
+      "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  /* A path or command in a monospace field reads left to right; it stays at the field's start. */
+  html[dir="rtl"] :is(input, textarea).font-mono:not([dir], :placeholder-shown) {
+    direction: ltr;
+    text-align: right;
+  }
+  /* Frameless-window drag regions (custom titlebar lives in React) */
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+  .app-no-drag {
+    -webkit-app-region: no-drag;
+  }
+}
+
+/*
+ * macOS vibrant window ("glass"). Main sets the NSVisualEffectView material and
+ * the renderer mirrors it as `html.vibrancy` (lib/window-material.ts). The OS
+ * window server does the blur, so the chrome and pane do not use backdrop-filter
+ * — Lite Mode stays at ~0% idle CPU. The one exception is `.app-sticky` while
+ * it is pinned (`[data-stuck]`): a blur on its ::before, never at rest. Two
+ * alpha levels, deliberately unequal:
+ *   chrome (title bar + sidebar)  50%  — where the glass is FELT (Finder/Notes)
+ *   pane   (content column)       86%  — a scrim so tables, logs and muted text
+ *                                        stay readable on any wallpaper
+ * The pane alpha is set by the worst case — an un-tinted pure white (dark) /
+ * pure black (light) backdrop: dark pane 86% over white → muted text 4.5:1,
+ * secondary 6.7:1, foreground 11:1. The chrome deliberately trades that
+ * guarantee for the glass: the `sidebar` material blurs AND tints toward the
+ * appearance, so its effective backdrop is never a white sheet (foreground
+ * over 50% chrome on a pure white sheet would be 3.7:1 — but the material
+ * itself darkens/lightens the blur first). Don't lower the pane without
+ * re-running that check. Sections stay the tonal bg-surface/40 panels on top.
+ * The chrome is one sheet: the title bar drops its bottom hairline and the pane
+ * takes a top one instead, so the only border in the window frames the content.
+ * Unlayered on purpose: these must win over the Tailwind bg-* utilities.
+ */
+html.vibrancy {
+  --glass-chrome: rgba(238, 244, 248, 0.5);
+  --glass-pane: rgba(238, 244, 248, 0.86);
+}
+html.vibrancy.dark {
+  --glass-chrome: rgba(6, 9, 13, 0.5);
+  --glass-pane: rgba(6, 9, 13, 0.86);
+}
+html.vibrancy #root,
+html.vibrancy .app-shell {
+  background: transparent;
+}
+/* Windows 11 glass windows are not layered, so DWM rounds (and, maximized,
+   squares) the corners itself — the CSS rounding would double it. */
+html.vibrancy #root {
+  border-radius: 0;
+}
+html.vibrancy .app-chrome {
+  background: var(--glass-chrome);
+}
+html.vibrancy .app-titlebar {
+  border-bottom-color: transparent;
+}
+html.vibrancy .app-pane {
+  background: var(--glass-pane);
+  border-top: 1px solid var(--border);
+}
+
+/* Toolbar band on the scrolling pane. Transparent at rest so it disappears
+   into the pane — an opaque --background on the 86% glass pane reads as a
+   dark box. Opaque only while [data-stuck] (lib/use-stuck.ts), when the bar
+   is pinned and cards scroll under the buttons.
+   On a vibrant window the stuck fill is the pane scrim plus a blur, on a
+   ::before rather than this element: backdrop-filter would become the
+   containing block for the Sites toolbar's position:fixed click-catcher. */
+.app-sticky {
+  background-color: transparent;
+  transition: background-color 150ms ease;
+}
+.app-sticky[data-stuck] {
+  background-color: var(--background);
+}
+html.vibrancy .app-sticky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--glass-pane);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+html.vibrancy .app-sticky[data-stuck] {
+  background-color: transparent;
+}
+html.vibrancy .app-sticky[data-stuck]::before {
+  opacity: 1;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+/* A dashed frame (the empty state, drop zones). Not `border-style: dashed`: WebKit and Chromium
+   draw a dashed border side by side and cut the dashes at each rounded corner into stair-stepped
+   pixel blocks (the 1.0.12 Mac report). Here a solid hairline is drawn on ::before, which follows
+   the corner radius anti-aliased like every other border, and a vector mask cuts it into dashes
+   that run on around the curve. The colour stays the element's own `border-*` class (border-border,
+   border-primary, border-danger/30 …); the element itself draws no border. */
+.dash-frame {
+  position: relative;
+  border-width: 0;
+}
+.dash-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid;
+  border-color: inherit;
+  border-radius: inherit;
+  transition: border-color 150ms ease;
+  --dash-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect width='100%25' height='100%25' rx='10' fill='none' stroke='%23000' stroke-width='2' stroke-dasharray='5 4'/%3E%3C/svg%3E");
+  -webkit-mask-image: var(--dash-mask);
+  mask-image: var(--dash-mask);
+}
+
+/* Text fields (Input, Textarea, SearchInput, the Dropdown trigger, joined controls). The 1.0.12 Mac
+   report: a focused field showed muddy, stair-stepped pixels along its rounded corners. The cause
+   was two shapes meeting there: a 1px CSS border and, outside it, a box-shadow ring, each
+   anti-aliased on its own curve, with a seam where they touch (worst in WebKit on Retina). Here
+   the field has no CSS border: its 1px edge is an inset shadow and the focus glow an outer
+   shadow, both drawn from the same border box and radius, so their curves meet exactly. The
+   fill clips to the same box (padding box = border box when there is no border).
+   - `.field` on the element that draws the frame; `.field-within` too when that element is a
+     wrapper (icon + bare <input>): the wrapper shows focus while anything inside has it.
+   - Colours are variables, so a variant only sets those: `--field-edge` (rest), `--field-focus-edge`,
+     `--field-glow`, `--field-glow-size`. Tailwind `[--field-edge:…]` utilities override them.
+   - `border-danger`, `border-danger/60` on a field (the invalid state at call sites) colour the
+     edge as they coloured the border before.
+   - The rest state carries a zero-size second shadow so the focus change interpolates (a
+     transition between lists of different shapes jumps). Only box-shadow and border-color
+     transition. */
+@layer components {
+  .field {
+    --field-edge: var(--input);
+    --field-focus-edge: var(--ring);
+    --field-glow: color-mix(in oklab, var(--ring) 20%, transparent);
+    --field-glow-size: 3px;
+    border-width: 0;
+    border-color: transparent;
+    outline: 0;
+    box-shadow: inset 0 0 0 1px var(--field-edge), 0 0 0 0 transparent;
+    transition-property: box-shadow, border-color;
+    transition-duration: var(--m-base, 160ms);
+    transition-timing-function: var(--m-ease-out, ease-out);
+  }
+  .field:focus-visible,
+  .field-within:focus-within {
+    outline: 0;
+    box-shadow: inset 0 0 0 1px var(--field-focus-edge), 0 0 0 var(--field-glow-size) var(--field-glow);
+  }
+  /* Joined controls and the Dropdown trigger: the edge keeps its colour, a 2px ring at 60 %. */
+  .field-ring {
+    --field-focus-edge: var(--field-edge);
+    --field-glow: color-mix(in oklab, var(--ring) 60%, transparent);
+    --field-glow-size: 2px;
+  }
+  .field.border-danger {
+    --field-edge: var(--danger);
+  }
+  .field.border-danger\/60 {
+    --field-edge: color-mix(in oklab, var(--danger) 60%, transparent);
+  }
+  /* A round pill/chip that is a control (filters, toggles): keyboard focus is an outline with a
+     2px gap, a separate shape from the 1px edge, so nothing anti-aliases against the border. The
+     active state is its fill and edge colour only, never a second ring. */
+  .pill-focus:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* The <input> inside a `.field-within` wrapper: no frame of its own. */
+  .field-bare {
+    border: 0;
+    outline: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+/* Thin, themed scrollbars: a slim floating thumb on a clear track (the
+   transparent border insets it from the edge), brighter on hover, mint while
+   dragged. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  /* Tokenized from the neutral so the thumb adapts per theme. */
+  background-color: color-mix(in srgb, var(--text-secondary) 26%, transparent);
+  background-clip: padding-box;
+  border: 3.5px solid transparent;
+  border-radius: 999px;
+  min-height: 36px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-secondary) 50%, transparent);
+  border-width: 3px;
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--primary) 70%, transparent);
+  border-width: 3px;
+}
+
+/* Reduced motion (the OS setting here, Settings → Performance → Reduce visual effects further
+   down). Transitions are switched OFF, not shortened to a near-zero duration: every element's
+   default is `transition: all 0s`, so a forced duration turned each style change anywhere into a
+   real transition. WebKit (the macOS window) paints a transition's start value for one frame, so
+   a dialog flashed twice on open and on close (when motion wrote the final opacity at the end of
+   its fade, the panel and then the scrim snapped back for a frame), and the Community menu
+   (rendered hidden to be measured, then shown) came up with its icons and no labels, or not at
+   all. Measured in the real window, 2026-11-15. Nothing may rely on `transitionend` (Collapse
+   has a timer). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    /* An infinite loop at 0.001ms would flicker and repaint every frame. */
+    animation-iteration-count: 1 !important;
+    transition-property: none !important;
+  }
+  .app-sticky,
+  .app-sticky::before {
+    transition: none !important;
+  }
+}
+/* Skeleton: a slow opacity breath (compositor-only). `.skeleton-in` delays the
+   whole loading region by 120 ms, so a fast load never flashes placeholders. */
+/* The sweep itself is `.m-shimmer` (styles/motion.css); this is the old breath, kept for
+   placeholders outside <Skeleton>. */
+.skeleton:not(.m-shimmer) {
+  animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+@keyframes skeleton-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.pending-in {
+  animation: skeleton-in 120ms ease-out 120ms both;
+}
+.skeleton-in {
+  animation: skeleton-in 160ms ease-out 120ms both;
+}
+@keyframes skeleton-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Loaders. A spinner or progress bar that stands still reads as a frozen app, so it always moves.
+   OS reduced motion: no travel, a slow fade in place. Reduce visual effects (a performance
+   setting) keeps the real spin and sweep: small, compositor-only and only while something runs.
+   Placeholders stay still under both. */
+@keyframes loader-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse,
+  .skeleton {
+    animation: none !important;
+  }
+  html .animate-spin,
+  html .animate-progress-indeterminate {
+    animation: loader-breathe 1.4s ease-in-out infinite !important;
+  }
+}
+.reduce-effects .animate-pulse,
+.reduce-effects .skeleton {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reduce-effects .animate-spin {
+    animation: spin 700ms linear infinite !important;
+  }
+  .reduce-effects .animate-progress-indeterminate {
+    animation: progress-indeterminate 1.2s ease-in-out infinite !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reduce-effects .animate-spin,
+  .reduce-effects .animate-progress-indeterminate {
+    animation: loader-breathe 1.4s ease-in-out infinite !important;
+  }
+}
+
+/* Settings → Performance → Reduce visual effects: the same as the OS setting above. */
+.reduce-effects *,
+.reduce-effects *::before,
+.reduce-effects *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-property: none !important;
+}
+.reduce-effects .app-sticky,
+.reduce-effects .app-sticky::before {
+  transition: none !important;
+}
+/* Menus open and close with no animation at all, not a 0.001 ms one. (This alone did not bring
+   the Community menu's labels back in WebKit: that was the forced transition, see the reduced
+   motion note above.) */
+.reduce-effects .menu-in {
+  animation: none !important;
+}
+.reduce-effects .menu-out {
+  animation: none !important;
+  opacity: 0;
+}
+
+
+/* Laravel Tinker / Symfony VarDumper output (ANSI + heuristic dump colors) */
+.tinker-output {
+  color: var(--foreground);
+}
+
+.tinker-val-key {
+  color: #22d3ee;
+}
+.tinker-val-string {
+  color: #34d399;
+}
+.tinker-val-number {
+  color: #fbbf24;
+}
+.tinker-val-null {
+  color: #f87171;
+}
+.tinker-val-bool {
+  color: #c084fc;
+}
+.tinker-val-type {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.tinker-val-class {
+  color: #60a5fa;
+}
+.tinker-val-ref {
+  color: var(--text-muted);
+}
+.tinker-val-muted {
+  color: var(--text-muted);
+}
+
+.tinker-val-comment {
+  color: #6a9955;
+  font-style: italic;
+}
+
+.tinker-block {
+  display: block;
+}
+
+.tinker-block-toggle {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 0.25rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tinker-block-toggle:hover .tinker-chevron {
+  color: var(--primary);
+}
+
+.tinker-chevron {
+  flex-shrink: 0;
+  width: 0.75rem;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+  user-select: none;
+}
+
+.tinker-chevron-open {
+  transform: rotate(90deg);
+}
+
+.tinker-block-ellipsis {
+  flex-shrink: 0;
+  margin-inline-start: 0.35rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  padding: 0 0.3rem;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+.tinker-block-body {
+  margin-inline-start: 0.85rem;
+  border-inline-start: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding-inline-start: 0.5rem;
+}
+
+:root .tinker-val-comment {
+  color: #0451a5;
+}
+
+.tinker-ansi-fg-red,
+.tinker-ansi-fg-bright-red {
+  color: #f87171;
+}
+.tinker-ansi-fg-green,
+.tinker-ansi-fg-bright-green {
+  color: #34d399;
+}
+.tinker-ansi-fg-yellow,
+.tinker-ansi-fg-bright-yellow {
+  color: #fbbf24;
+}
+.tinker-ansi-fg-blue,
+.tinker-ansi-fg-bright-blue {
+  color: #60a5fa;
+}
+.tinker-ansi-fg-magenta,
+.tinker-ansi-fg-bright-magenta {
+  color: #c084fc;
+}
+.tinker-ansi-fg-cyan,
+.tinker-ansi-fg-bright-cyan {
+  color: #22d3ee;
+}
+.tinker-ansi-fg-white,
+.tinker-ansi-fg-bright-white {
+  color: var(--foreground);
+}
+.tinker-ansi-fg-black,
+.tinker-ansi-fg-bright-black {
+  color: var(--text-muted);
+}
+
+.dark .tinker-val-key,
+.dark .tinker-ansi-fg-cyan,
+.dark .tinker-ansi-fg-bright-cyan {
+  color: #67e8f9;
+}
+.dark .tinker-val-string,
+.dark .tinker-ansi-fg-green,
+.dark .tinker-ansi-fg-bright-green {
+  color: #6ee7b7;
+}
+
+/*
+ * Captured dump()/dd() rows (Dumps page + a site's Debug tab). The dump's own
+ * <style> header is stripped by sanitizeDumpHtml (lib/dump-html.ts) because a
+ * crafted dump could restyle the whole app with it, so var-dumper's default
+ * dark theme lives here instead: same colours the header used to inject,
+ * minus its position/z-index (99999) that lifted every dump above our UI.
+ */
+pre.sf-dump,
+pre.sf-dump .sf-dump-default {
+  background-color: #18171b;
+  color: #ff8400;
+  line-height: 1.2em;
+  font: 12px Menlo, Monaco, Consolas, monospace;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+pre.sf-dump {
+  display: block;
+  padding: 5px;
+}
+pre.sf-dump a {
+  text-decoration: none;
+  color: inherit;
+}
+pre.sf-dump img {
+  max-width: 50em;
+  max-height: 50em;
+  margin: 0.5em 0 0 0;
+}
+pre.sf-dump .sf-dump-ellipsization {
+  display: inline-flex;
+}
+pre.sf-dump .sf-dump-ellipsis {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+pre.sf-dump .sf-dump-ellipsis-tail {
+  flex-shrink: 0;
+}
+pre.sf-dump .sf-dump-num {
+  font-weight: bold;
+  color: #1299da;
+}
+pre.sf-dump .sf-dump-const {
+  font-weight: bold;
+}
+pre.sf-dump .sf-dump-str {
+  font-weight: bold;
+  color: #56db3a;
+}
+pre.sf-dump .sf-dump-note,
+pre.sf-dump .sf-dump-ellipsis-note,
+pre.sf-dump .sf-dump-index {
+  color: #1299da;
+}
+pre.sf-dump .sf-dump-ref {
+  color: #a0a0a0;
+}
+pre.sf-dump .sf-dump-public,
+pre.sf-dump .sf-dump-protected,
+pre.sf-dump .sf-dump-private {
+  color: #ffffff;
+}
+pre.sf-dump .sf-dump-meta {
+  color: #b729d9;
+}
+pre.sf-dump .sf-dump-key {
+  color: #56db3a;
+}
+pre.sf-dump .sf-dump-ellipsis {
+  color: #ff8400;
+}
+pre.sf-dump .sf-dump-ns {
+  user-select: none;
+}
+
+/* Dashboard routing board: one pulse runs along a wire when its path opens
+   (state change only, never a loop; flattened by reduced motion). The path
+   uses pathLength=100, so the dash travels start → end. */
+@keyframes wire-run {
+  from { stroke-dashoffset: 16; opacity: 1; }
+  to { stroke-dashoffset: -100; opacity: 0.3; }
+}
+.wire-run {
+  stroke-dasharray: 16 200;
+  animation: wire-run 900ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wire-run { animation: none; opacity: 0; }
+}
+.reduce-effects .wire-run { animation: none; opacity: 0; }
+
+/* A site shared on the internet: a ring keeps leaving the mark on its card, so
+   it isn't forgotten. Compositor-only, and only on cards of shared sites. */
+@keyframes share-beacon {
+  from { transform: scale(1); opacity: 0.8; }
+  80%, to { transform: scale(2); opacity: 0; }
+}
+.share-beacon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid currentColor;
+  animation: share-beacon 2.2s ease-out infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .share-beacon::before { animation: none; opacity: 0; }
+}
+.reduce-effects .share-beacon::before { animation: none; opacity: 0; }
+
+/* Page and pane transitions: content settles in from slightly below when the
+   route changes (one-shot, transform + opacity only; `backwards` so no
+   transform lingers to trap fixed-position popovers). */
+/* Tooltip entrance: quick fade + a 3px nudge away from the trigger + a hint
+   of scale, from the trigger's edge (Tooltip.tsx sets origin and --tip-dy). */
+/* Menus: grow out of the trigger's corner (OverflowMenu sets origin + --menu-dy). */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--menu-dy, -4px)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--menu-dy, -4px)) scale(0.98);
+  }
+}
+.menu-in {
+  animation: menu-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.menu-out {
+  animation: menu-out 110ms ease-in both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-in {
+    animation: fade-in-only 120ms ease-out both;
+  }
+  .menu-out {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--tip-dx, 0px), var(--tip-dy, -3px)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tooltip-in {
+  animation: tooltip-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooltip-in {
+    animation: fade-in-only 120ms ease-out both;
+  }
+}
+@keyframes fade-in-only {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Route and pane entrances: short, transform + opacity only. (They used to
+   run 300-380 ms with an animated `filter: blur()`, which repaints the whole
+   page every frame and made each navigation feel slow.) */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-in {
+  animation: page-in var(--m-page, 220ms) var(--m-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+}
+@keyframes pane-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.pane-in,
+[role='tabpanel'] {
+  animation: pane-in 160ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+/* A page reached by a quick sidebar switch mounts without its panes' entrances
+   (PageTransition, lib/page-layout.ts animateSectionEntrance). */
+.quiet-entrance .pane-in,
+.quiet-entrance [role='tabpanel'] {
+  animation: none;
+}
+
+/* Logs viewer v2: an entry that arrives while following fades in with a faint
+   mint wash that settles to its normal background. Opacity + background only
+   (no layout shift); the global reduced-motion rule makes it instant. */
+@keyframes log-entry-in {
+  from {
+    opacity: 0;
+    background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+.log-entry-in {
+  animation: log-entry-in 900ms ease-out both;
+}
+
+/* Update dialog: the download arrow drifts down while bytes arrive. */
+@keyframes update-nudge {
+  0%, 100% { transform: translateY(-1.5px); }
+  50% { transform: translateY(1.5px); }
+}
+
+/* Polls side panel (shell/PollsPanel.tsx). Plain app surfaces, the brand tint
+   only for the user's own vote. Motion: the aside's width once per collapse /
+   expand click, a one-shot tint on an item that is new since the last look,
+   and the collapsed rail's count scaling in once. No loops, no hover effects
+   beyond a colour change; all of it is off under reduced motion and Reduce
+   visual effects. */
+.polls-aside {
+  width: 288px;
+  background: var(--background);
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.polls-aside[data-collapsed] {
+  width: 44px;
+}
+.polls-layer {
+  transition: opacity 180ms ease;
+}
+.polls-layer-off {
+  opacity: 0;
+  pointer-events: none;
+}
+.polls-list {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in oklab, var(--text-muted) 35%, transparent) transparent;
+}
+.poll-dot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+.poll-rail-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+.poll-card {
+  position: relative;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  padding: 12px;
+  background: var(--surface);
+}
+/* Agree vs disagree by share, a 2px gap between. */
+.poll-split {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.poll-split > span {
+  flex-basis: 0;
+  min-width: 0;
+  border-radius: 999px;
+}
+.poll-split-up {
+  background: var(--primary);
+}
+.poll-split-down {
+  background: color-mix(in oklab, var(--text-muted) 45%, transparent);
+}
+.poll-split-empty {
+  flex-grow: 1;
+  background: color-mix(in oklab, var(--text-muted) 20%, transparent);
+}
+.poll-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+.poll-vote:hover:not(:disabled) {
+  color: var(--foreground);
+  background: var(--surface-raised);
+}
+.poll-vote:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 60%, transparent);
+}
+.poll-vote[aria-pressed='true'] {
+  color: var(--primary);
+  border-color: color-mix(in oklab, var(--primary) 45%, transparent);
+  background: color-mix(in oklab, var(--primary) 10%, transparent);
+}
+.poll-vote:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@keyframes poll-tint {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes poll-count-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.poll-flash::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 60%, transparent);
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+  animation: poll-tint 1200ms ease-out 300ms both;
+}
+.poll-count-in {
+  animation: poll-count-in 300ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .polls-aside,
+  .polls-layer,
+  .poll-vote {
+    transition: none;
+  }
+  .poll-count-in {
+    animation: none;
+  }
+  .poll-flash::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+.reduce-effects .polls-aside,
+.reduce-effects .polls-layer,
+.reduce-effects .poll-vote {
+  transition: none;
+}
+.reduce-effects .poll-count-in {
+  animation: none;
+}
+.reduce-effects .poll-flash::after {
+  animation: none;
+  opacity: 0;
+}
+
+/* The sidebar's support card / seal swap when the rail collapses or expands: the new one fades in
+   once the width has mostly settled, so it is never seen squeezed. */
+.rail-swap-in {
+  animation: rail-swap-in 220ms ease-out 140ms both;
+}
+@keyframes rail-swap-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* <details> disclosures open and close smoothly where the engine can animate to `auto`
+   (Chromium; elsewhere they open at once, as before). */
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  height: 0;
+  overflow: clip;
+  transition: height 260ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 260ms allow-discrete;
+}
+details[open]::details-content {
+  height: auto;
+}
+
+/* Sites custom order (components/SortableGrid.tsx): the lifted card carries the one
+   elevation step (a soft offset shadow) and a brand edge; text can't be selected mid-drag.
+   The keyboard-lifted card (Space on its grip) gets the same edge. */
+ul[data-sorting] {
+  user-select: none;
+}
+li[data-dragging] > div,
+ul[data-lifted] > li:has([data-drag-handle]:focus) > div {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  box-shadow: 0 14px 30px -10px rgb(0 0 0 / 0.38);
+}
+
+/* <Anim> (components/ui/Anim.tsx): the parts of EnvKit's Lottie animations that follow the theme.
+   lottie-web writes a layer's `cl` onto its <g>; these paint it from the tokens (CSS beats the
+   SVG presentation attributes lottie sets). The success check keeps the brand gradient. */
+.ek-anim svg {
+  display: block;
+}
+.ek-anim .ak-fill-danger path {
+  fill: var(--danger);
+  stroke: var(--danger);
+}
+.ek-anim .ak-fill-warning path {
+  fill: var(--warning);
+  stroke: var(--warning);
+}
+/* A mark on a tinted disc: the page colour reads on the light and the dark tint alike. Stroke-only
+   paths carry fill-opacity 0, so the fill here only shows on filled parts (the "!" dot). */
+.ek-anim .ak-stroke-bg path,
+.ek-anim .ak-mark-bg path {
+  stroke: var(--background);
+  fill: var(--background);
+}
+.ek-anim .ak-stroke-primary path {
+  stroke: var(--primary);
+}
+.ek-anim .ak-node path {
+  stroke: var(--primary);
+}
+.ek-anim .ak-stroke-ink path {
+  stroke: var(--text-muted);
+}

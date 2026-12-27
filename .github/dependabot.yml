@@ -1,0 +1,28 @@
+# Monthly and grouped, so that updates are read and not only merged.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directories:
+      - /
+      - /desktop
+    schedule:
+      interval: monthly
+    groups:
+      rust:
+        update-types: [minor, patch]
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      ui:
+        update-types: [minor, patch]

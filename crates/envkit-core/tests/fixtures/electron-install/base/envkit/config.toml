@@ -1,0 +1,205 @@
+version = 1
+
+[general]
+web_server = "nginx"
+park_path = ""
+tld = "test"
+auto_park = true
+path_in_env = true
+path_env_selected = []
+start_minimized = false
+close_to_tray = true
+autostart = true
+launch_on_login = true
+xdebug = false
+php_auto_restart = false
+php_project_error_log = false
+dumps = false
+enhanced_terminal = true
+default_site = ""
+default_serve_mode = "dev"
+sleep_suggest_days = 14
+
+[services.nginx]
+enabled = true
+binary = ""
+config = ""
+prefix = ""
+port = 80
+ssl_port = 443
+
+[services.nginx.options]
+client_max_body_size = "1024m"
+keepalive_timeout = 65
+gzip = true
+sendfile = true
+server_names_hash_bucket_size = 128
+fastcgi_connect_timeout = "60s"
+fastcgi_send_timeout = "300s"
+fastcgi_read_timeout = "300s"
+
+[services.apache]
+enabled = true
+binary = ""
+config = ""
+server_root = ""
+port = 80
+ssl_port = 443
+
+[services.caddy]
+enabled = true
+binary = ""
+port = 80
+ssl_port = 443
+
+[services.frankenphp]
+enabled = true
+binary = ""
+port = 80
+ssl_port = 443
+
+[services.php]
+enabled = true
+version = "8.5.6"
+fpm_binary = ""
+php_binary = ""
+
+[services.mysql]
+enabled = true
+binary = ""
+port = 3306
+data_dir = ""
+
+[services.mysql.options]
+max_connections = 151
+innodb_buffer_pool_size = "128M"
+max_allowed_packet = "64M"
+character_set_server = "utf8mb4"
+collation_server = "utf8mb4_unicode_ci"
+sql_mode = "STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
+slow_query_log = false
+long_query_time = 2
+general_log = false
+
+[services.postgres]
+enabled = true
+binary = ""
+port = 5432
+data_dir = ""
+
+[services.nodejs]
+enabled = true
+binary = ""
+
+[services.go]
+enabled = true
+binary = ""
+
+[services.bun]
+enabled = true
+binary = ""
+
+[services.deno]
+enabled = true
+binary = ""
+
+[services.rust]
+enabled = true
+binary = ""
+
+[services.redis]
+enabled = true
+binary = ""
+config = ""
+port = 6379
+
+[services.memcached]
+enabled = true
+binary = ""
+port = 11211
+memory_mb = 64
+max_connections = 1024
+
+[services.adminer]
+enabled = true
+path = ""
+hostname = "adminer.test"
+
+[services.phpmyadmin]
+enabled = true
+path = ""
+hostname = "phpmyadmin.test"
+
+[services.phpmyadmin.options]
+mysql_host = "127.0.0.1"
+mysql_port = 3306
+auth_type = "config"
+allow_no_password = true
+mysql_user = "root"
+mysql_password = ""
+max_size = "1024M"
+memory_limit = "256M"
+exec_time_limit = 300
+login_cookie_validity = 1440
+default_lang = "en"
+
+[services.mailpit]
+enabled = true
+binary = ""
+port = 1025
+ui_port = 8025
+
+[services.mongodb]
+enabled = true
+binary = ""
+port = 27017
+data_dir = ""
+
+[services.python]
+enabled = true
+binary = ""
+
+[services.meilisearch]
+enabled = true
+binary = ""
+port = 7700
+data_dir = ""
+
+[services.minio]
+enabled = true
+binary = ""
+port = 9500
+console_port = 9501
+data_dir = ""
+
+[services.mercure]
+enabled = true
+binary = ""
+port = 3700
+publisher_jwt_key = ""
+subscriber_jwt_key = ""
+hostname = "mercure.test"
+
+[services.valkey]
+enabled = true
+binary = ""
+port = 6380
+data_dir = ""
+
+[services.typesense]
+enabled = true
+binary = ""
+port = 8108
+peering_port = 8107
+data_dir = ""
+api_key = ""
+
+[services.rustfs]
+enabled = true
+binary = ""
+port = 9600
+console_port = 9601
+data_dir = ""
+access_key = ""
+secret_key = ""
+bucket = "local"

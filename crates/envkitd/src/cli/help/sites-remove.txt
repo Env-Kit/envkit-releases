@@ -1,0 +1,6 @@
+Usage: envkit sites-remove [options] <name>
+
+Remove a project from EnvKit (files on disk are kept)
+
+Options:
+  -h, --help  display help for command

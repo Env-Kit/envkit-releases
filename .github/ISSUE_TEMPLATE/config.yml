@@ -1,0 +1,13 @@
+# Leave blank issues on: the app opens issues/new with the text already filled in, and GitHub would
+# drop that text and show the list of forms instead.
+blank_issues_enabled: true
+contact_links:
+  - name: Question or help
+    url: https://discord.gg/2ArBwMX8pV
+    about: Ask on Discord. You usually get an answer sooner there.
+  - name: Security problem
+    url: https://github.com/Env-Kit/envkit-releases/blob/main/SECURITY.md
+    about: Please do not open a public issue. Use "Report a vulnerability" on the Security page, or write to info@envkit.net with "Security" in the subject.
+  - name: Documentation
+    url: https://envkit.net/docs
+    about: How each part of EnvKit works.

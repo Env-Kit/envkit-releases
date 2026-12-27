@@ -1,0 +1,2 @@
+# The code is not in rustfmt's format yet. This keeps `cargo fmt` and format-on-save from rewriting whole files.
+disable_all_formatting = true

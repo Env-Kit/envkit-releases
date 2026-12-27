@@ -1,0 +1,11 @@
+Usage: envkit ports enable-low [options]
+
+Let the web server use ports below 1024 without root (Linux; asks for an
+administrator once)
+
+It copies your distribution's nginx to /usr/local/lib/envkit/bin and gives the
+copy the right to use those ports. Run it again after an update of nginx.
+Windows and macOS don't need it.
+
+Options:
+  -h, --help  display help for command

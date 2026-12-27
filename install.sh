@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # EnvKit installer (macOS) - https://github.com/Env-Kit/envkit-releases
 #
-# EnvKit is a desktop app (Electron), so this drops EnvKit.app into /Applications
+# EnvKit is a desktop app, so this drops EnvKit.app into /Applications
 # rather than installing a CLI. It downloads the latest release, checks that the app is
 # signed by EnvKit's Apple Developer ID team and notarized by Apple, and only then
 # installs it, clears the download quarantine and opens it. A download that fails the
@@ -12,8 +12,7 @@
 #         or:           wget -qO- <same-url> | bash
 #   Uninstall:          curl -fsSL <same-url> | bash -s -- --uninstall
 #
-# Publish: this file lives in the PUBLIC Env-Kit/envkit-releases repo so the raw
-# URL above resolves. The private source copy is envkit/install.sh.
+# The URL above is in documents, packages and other people's scripts: keep this file where it is.
 
 set -euo pipefail
 
@@ -22,7 +21,7 @@ set -euo pipefail
 # could point the whole install at someone else's repo; Env-Kit/envkit-releases#266).
 REPO="Env-Kit/envkit-releases"
 # Apple Developer ID teams that sign EnvKit: Ziad Talaat (96AT2Y44U3, current releases)
-# and Emad Mousa (47ZPU8PCQ6, older builds). Same teams as build/designated-requirement.txt.
+# and an earlier team (47ZPU8PCQ6, older builds).
 ALLOWED_TEAMS="96AT2Y44U3 47ZPU8PCQ6"
 # A Developer ID Application certificate issued by Apple to one of those teams.
 SIGNER_REQ='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and (certificate leaf[subject.OU] = "96AT2Y44U3" or certificate leaf[subject.OU] = "47ZPU8PCQ6")'
@@ -50,7 +49,7 @@ ask()     { echo -en "  ${BOLD}?${RESET}  $* [y/N] "; read -r _ans </dev/tty 2>/
 
 # -- Platform detection (macOS / Apple Silicon only) --------------------------
 require_macos_arm64() {
-  [ "$(uname -s)" = "Darwin" ] || die "EnvKit's installer is for macOS. On Windows, download the .exe from https://github.com/${REPO}/releases/latest"
+  [ "$(uname -s)" = "Darwin" ] || die "EnvKit's installer is for macOS. For Windows and Linux, download EnvKit from https://github.com/${REPO}/releases/latest"
   case "$(uname -m)" in
     arm64) : ;;
     x86_64)

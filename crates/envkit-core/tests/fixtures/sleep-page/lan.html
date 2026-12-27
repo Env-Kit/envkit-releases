@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>a&lt;b&gt;&amp;shop.test is asleep</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+background:#06080b;color:#eaf0f6;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+main{width:100%;max-width:480px;background:#10171f;border:1px solid #94a3b829;border-radius:14px;padding:28px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#7e8c9a;margin-inline-end:10px;vertical-align:middle}
+h1{margin:0 0 6px;font-size:20px;font-weight:600;word-break:break-all}
+p{margin:6px 0;color:#9aa8b8}
+.starts{color:#eaf0f6}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+button{font:inherit;font-weight:600;border-radius:10px;padding:10px 16px;cursor:pointer;border:1px solid transparent}
+button.primary{background:linear-gradient(135deg,#2dd4aa,#0d9488);color:#04110d}
+button.secondary{background:#19222c;color:#eaf0f6;border-color:#94a3b829}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible{outline:2px solid #2dd4aa;outline-offset:2px}
+.msg{min-height:1.5em;margin-top:14px;color:#9aa8b8}
+.msg.err{color:#f87171}
+.hint{margin-top:18px;color:#7e8c9a}
+</style>
+</head>
+<body>
+<main>
+<h1><span class="dot" aria-hidden="true"></span>a&lt;b&gt;&amp;shop.test is asleep</h1>
+<p>Asleep since <span id="since">2026-11-07T00:00:00.000Z</span></p>
+<p class="starts">Waking will start: Queue workers, Dev server</p>
+<p class="hint">Open this site on the computer running EnvKit to wake it.</p>
+</main>
+<script>(function () {
+  var D = {"host":"a\u003cb\u003e\u0026shop.test","since":"2026-11-07T00:00:00.000Z","lastVisit":null,"wake":false};
+
+  function el(id) { return document.getElementById(id); }
+  function rel(iso) {
+    var t = Date.parse(iso);
+    if (isNaN(t)) return '';
+    var s = (t - Date.now()) / 1000, a = Math.abs(s);
+    var u = a >= 86400 ? ['day', 86400] : a >= 3600 ? ['hour', 3600] : a >= 60 ? ['minute', 60] : null;
+    if (!u) return 'just now';
+    var n = Math.round(s / u[1]);
+    try { return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(n, u[0]); }
+    catch (e) { var k = Math.abs(n); return k + ' ' + u[0] + (k === 1 ? '' : 's') + ' ago'; }
+  }
+  var since = el('since'), opened = el('opened');
+  if (since && rel(D.since)) since.textContent = rel(D.since);
+  if (opened && D.lastVisit && rel(D.lastVisit)) opened.textContent = rel(D.lastVisit);
+})();</script>
+</body>
+</html>

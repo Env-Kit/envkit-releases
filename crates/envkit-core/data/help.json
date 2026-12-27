@@ -1,0 +1,868 @@
+[
+ {
+  "id": "editor",
+  "keywords": [
+   "editor",
+   "open in editor",
+   "vscode",
+   "vs code",
+   "cursor",
+   "zed",
+   "phpstorm",
+   "vscodium",
+   "sublime",
+   "ide"
+  ],
+  "title": "Open a project in your editor",
+  "summary": "EnvKit can open any project in your preferred editor — VS Code, Cursor, Zed, Windsurf, Antigravity, PhpStorm/WebStorm/IntelliJ, Sublime Text, VSCodium, or Notepad++. Only installed editors are offered.",
+  "where": "Settings → Startup (the \"Preferred editor\" picker), and the \"Open in editor\" button on each site.",
+  "how": [
+   "Open Settings → Startup.",
+   "Under \"Preferred editor\", pick your default (e.g. Zed).",
+   "Optionally set a per-project-type editor (e.g. PhpStorm for Laravel, VS Code for JS).",
+   "Then use a site's \"Open in editor\" button — it launches your chosen editor at the project root."
+  ]
+ },
+ {
+  "id": "path",
+  "keywords": [
+   "path",
+   "environment",
+   "terminal",
+   "cli",
+   "php on path",
+   "node on path",
+   "bun",
+   "deno",
+   "rust",
+   "cargo",
+   "composer path",
+   "system path"
+  ],
+  "title": "Add tools to your PATH",
+  "summary": "EnvKit can put its bundled tool bins (php, node/npm, Go, Bun, Deno, Rust/cargo, composer, git, mysql, redis-cli, python, …) on your PATH so they work in every terminal.",
+  "where": "Tools → Environment (PATH).",
+  "how": [
+   "Open Tools → Environment.",
+   "Toggle which tools to add (all are selected by default).",
+   "Choose the scope: per-user PATH or system-wide (Machine).",
+   "EnvKit writes the PATH and broadcasts the change so new terminals pick it up."
+  ]
+ },
+ {
+  "id": "sites",
+  "keywords": [
+   "site",
+   "project",
+   "add project",
+   "import",
+   "new project",
+   "create site",
+   ".test",
+   "domain",
+   "host"
+  ],
+  "title": "Create or import a project (site)",
+  "summary": "Sites are served at a trusted https://<name>.test address automatically. Add a new project (Laravel, WordPress, HydePHP, Node, Empty) or link an existing folder (any framework, or a plain folder).",
+  "where": "Sites page → \"New project\" / \"Add existing project\".",
+  "how": [
+   "Open the Sites page.",
+   "Use \"New project\" (Laravel / WordPress / HydePHP / Node / Empty) or \"Add existing project\" to link a folder.",
+   "EnvKit auto-detects the framework, provisions the .test host + trusted HTTPS, and serves it.",
+   "Change a site's domain, PHP version, or framework from its detail page."
+  ]
+ },
+ {
+  "id": "prepare",
+  "keywords": [
+   "prepare",
+   "needs prepare",
+   "not running",
+   "not found",
+   "laravel for rust",
+   "laravel for go",
+   "laravel dev",
+   "linked project"
+  ],
+  "title": "A linked project that needs Prepare",
+  "summary": "A Laravel for Rust, Laravel for Go or HydePHP project you link has nothing running yet. Until Prepare has run, its .test address shows a page saying so, never the project's files. EnvKit does not run Prepare by itself, because it runs the project's own code.",
+  "where": "Sites → open the site → Overview → Prepare.",
+  "how": [
+   "Open the site; after linking or cloning, EnvKit opens it for you.",
+   "Press Prepare and check the listed steps (toolchain, packages, .env, database, first build).",
+   "Confirm. The first build of a Rust app can take several minutes; then the address serves the app."
+  ]
+ },
+ {
+  "id": "hydephp",
+  "keywords": [
+   "hydephp",
+   "hyde",
+   "static site",
+   "static site generator",
+   "markdown",
+   "docs site",
+   "blog",
+   "_site",
+   "live preview"
+  ],
+  "title": "HydePHP static sites",
+  "summary": "Create a HydePHP project (static site, blog or docs from Markdown and Blade) or link one. Its .test address shows a live preview (php hyde serve), and Build site writes the static files to _site/. No database.",
+  "where": "Sites → New project → HydePHP; then the site → Overview.",
+  "how": [
+   "Sites → New project → HydePHP, type a folder name, Create. PHP 8.2+, Composer and the web server are installed if missing.",
+   "Edit files in _pages, _posts or _docs and refresh the .test address.",
+   "Overview → Build site writes _site/, ready to upload to any static host.",
+   "Overview → Serve the built site shows _site/ at the .test address; Back to live preview returns.",
+   "A linked Hyde project: Overview → Prepare installs its Composer packages when missing and starts the preview.",
+   "Hyde's dashboard and live editor work on this computer only, not over the network or a share link."
+  ]
+ },
+ {
+  "id": "proxy-routes",
+  "keywords": [
+   "proxy route",
+   "proxy routes",
+   "route",
+   "path prefix",
+   "reverse proxy",
+   "microservice",
+   "api gateway",
+   "strip prefix",
+   "forward path",
+   "port"
+  ],
+  "title": "Proxy routes (send a URL path to another local port)",
+  "summary": "One .test hostname can front several backends: a path prefix such as /users is forwarded to 127.0.0.1:<port> before the site's own handler sees the request (nginx, Apache and Caddy). Strip prefix forwards /users/42 as /42. Routes send X-Forwarded-Proto/Host so the backend builds correct URLs.",
+  "where": "A site → Rewrites tab → Proxy routes (proxy sites: Workers & processes → Proxy routes).",
+  "how": [
+   "Open the site and go to the Rewrites tab (on a proxy site, the Workers & processes tab).",
+   "Under \"Proxy routes\", add a row: a path starting with \"/\" (not \"/\" alone) and the local port, optionally \"Strip prefix\".",
+   "Apply — EnvKit rewrites the vhost and reloads the web server. Longer paths win over shorter ones.",
+   "From an AI assistant: get_site_proxy_routes reads them; set_site_proxy_routes replaces the whole list (an empty list removes them).",
+   "Routes travel with Settings → Export / Import config; a site with Custom config keeps its own vhost and ignores them."
+  ]
+ },
+ {
+  "id": "lan-port",
+  "keywords": [
+   "lan",
+   "lan port",
+   "network",
+   "phone",
+   "mobile",
+   "teammate",
+   "other device",
+   "ip address",
+   "local network",
+   "wifi",
+   "port",
+   "share on lan"
+  ],
+  "title": "LAN port (open a site from a phone or another computer by IP)",
+  "summary": "A site can also be served over plain HTTP on a port of its own, on every IPv4 address of this computer and for any Host, so devices on the same network open http://<this PC's LAN IP>:<port> with no hosts-file edits and no certificate. Off by default; the .test HTTPS address stays as it is. nginx and Apache only.",
+  "where": "A site → Configuration tab → LAN port.",
+  "how": [
+   "Make sure Settings → Ports → LAN access is on (with it off the web server only listens on this computer).",
+   "Open the site, go to the Configuration tab, type a free port (for example 8081) under \"LAN port\" and Save.",
+   "Copy the http://<LAN IP>:<port> address shown there and open it on the other device. The OS firewall may ask to allow the web server the first time.",
+   "Apps that build absolute links from their own URL setting (Laravel APP_URL, WordPress siteurl) still point at .test; EnvKit does not change the project's .env.",
+   "From an AI assistant: set_site_lan_port with a port, or \"off\" to stop."
+  ]
+ },
+ {
+  "id": "services",
+  "keywords": [
+   "service",
+   "install",
+   "version",
+   "custom version",
+   "php version",
+   "mysql",
+   "mariadb",
+   "postgres",
+   "postgresql",
+   "redis",
+   "memcached",
+   "valkey",
+   "typesense",
+   "search",
+   "scout",
+   "mongodb",
+   "nginx",
+   "apache",
+   "caddy",
+   "frankenphp",
+   "node",
+   "go",
+   "golang",
+   "bun",
+   "deno",
+   "rust",
+   "cargo",
+   "rustc",
+   "python",
+   "adminer",
+   "mercure",
+   "rustfs",
+   "s3",
+   "object storage",
+   "opensearch",
+   "elasticsearch",
+   "rabbitmq",
+   "amqp",
+   "message broker",
+   "java",
+   "jdk",
+   "temurin",
+   "tomcat",
+   "servlet",
+   "war"
+  ],
+  "title": "Install services & pick versions",
+  "summary": "Install nginx/Apache, PHP, MySQL/MariaDB, PostgreSQL, Redis, Memcached, MongoDB, Mailpit, Mercure, Node, Go, Bun, Deno, Rust, Java, and Python — multiple versions side by side. Go, Bun, Deno, Rust, and Java are PATH-only. Java is the Eclipse Temurin JDK (LTS lines 21 and 25); EnvKit's site terminals set JAVA_HOME to it. Tomcat (10.1 or 11) is one shared servlet container on EnvKit's Java: HTTP on 127.0.0.1:8080 (Settings → Ports), heap and Java version on its Settings tab; a .war file or app folder copied into its webapps folder (Services → Tomcat → Open webapps folder, in the EnvKit data folder under tomcat) is deployed while it runs. It needs Java installed first. No manager or example apps, no AJP, no shutdown port. Rust is the official standalone toolchain (rustc, cargo, clippy, rustfmt; not rustup); on Windows it is the x86_64-pc-windows-gnu toolchain, which links without Visual Studio Build Tools (MSVC users install rustup themselves); on macOS it needs the Xcode Command Line Tools (`xcode-select --install`). A Rust web server is served over .test with a reverse proxy site to its port. Valkey (Redis-compatible, default port 6380, runs next to Redis) and Typesense (search, API port 8108, peering port 8107, API key on its Settings tab) are for macOS and Linux: neither publishes a Windows build. Both listen on 127.0.0.1 only. RustFS is S3-compatible object storage next to MinIO (API 9600, console 9601; access/secret key and a Laravel .env block on its Settings tab). OpenSearch (search with an Elasticsearch-compatible REST API, HTTP 9200, transport 9300 on loopback; single node, no password; heap and a \"reachable from other devices\" switch on its Settings tab) and RabbitMQ (AMQP 5672, management UI 15672, guest/guest from this machine only; EnvKit installs its Erlang/OTP with it) are Windows-only: their data stays in the EnvKit data folder across versions. Soketi is not offered (its uWebSockets.js build only runs on Node 14-18); use Laravel Reverb instead (Sites → a site → Reverb).",
+  "where": "Services page → a service → choose a version.",
+  "how": [
+   "Open the Services page and pick a service.",
+   "Choose a listed version and Install. Only the listed versions can be installed; a newer release appears once EnvKit adds it.",
+   "Start/stop/restart from the service card; each version installs in its own directory.",
+   "MySQL/MariaDB, PostgreSQL, MongoDB, MinIO, Valkey, Typesense and RustFS: a version installed next to an active one stays idle — the active version keeps running with its data. Use \"Switch to <version>\" on the Versions tab (CLI `envkit activate <service> <version>`, MCP set_active_version) to change it; each version has its own data folder, so the other version's data is not visible after a switch. MySQL/MariaDB versions can also run alongside on their own port.",
+   "Switch a site's PHP version from the site detail page."
+  ]
+ },
+ {
+  "id": "webserver",
+  "keywords": [
+   "web server",
+   "nginx",
+   "apache",
+   "caddy",
+   "frankenphp",
+   "octane",
+   "switch server",
+   "httpd",
+   "caddyfile"
+  ],
+  "title": "Switch web server (nginx / Apache / Caddy / FrankenPHP)",
+  "summary": "EnvKit can serve via nginx, Apache (Windows), Caddy or FrankenPHP. nginx/Apache/Caddy run PHP over FastCGI to EnvKit's php-fpm (per-site PHP versions apply); FrankenPHP embeds its own PHP 8.5 and serves it in-process (no php-fpm, per-site PHP versions and Xdebug do not apply). The frankenphp binary is on the Environment Path for `artisan octane:start --server=frankenphp`.",
+  "where": "Settings → Web server (or the onboarding step).",
+  "how": [
+   "Open Settings → Web server.",
+   "Pick nginx, Apache (Windows), Caddy or FrankenPHP.",
+   "EnvKit regenerates vhosts and reloads."
+  ]
+ },
+ {
+  "id": "databases",
+  "keywords": [
+   "database",
+   "db",
+   "adminer",
+   "phpmyadmin",
+   "pgadmin",
+   "mongo-express",
+   "admin ui",
+   "create database",
+   "sql",
+   "snapshot",
+   "backup",
+   "restore",
+   "dropped database",
+   "envkit snapshot"
+  ],
+  "title": "Databases, snapshots & web admin UIs",
+  "summary": "Create, list and drop databases, copy one with a snapshot and restore it, and open web admin UIs: phpMyAdmin (MySQL/MariaDB), pgAdmin (PostgreSQL), mongo-express (MongoDB). Before EnvKit drops a MySQL/MariaDB or PostgreSQL database in the window, it takes a snapshot first unless you untick that; you can restore it under Dropped databases. A snapshot is a copy on this computer, without the server's users and their rights.",
+  "where": "Databases page; pgAdmin/mongo-express toggles under their services.",
+  "how": [
+   "Open the Databases page to manage MySQL/MariaDB and PostgreSQL databases.",
+   "Use Snapshots on a database to take a copy or restore one. Databases that were dropped are listed under Dropped databases.",
+   "For a copy of every database on a schedule, add a Cron job with the command `envkit snapshot mysql --keep 14` (or postgres). An empty Cron page offers it as a template. Don't link it to a site.",
+   "Enable pgAdmin (Postgres) or mongo-express (Mongo) from their service, then open the .test admin URL.",
+   "phpMyAdmin needs PHP plus the active web server running."
+  ]
+ },
+ {
+  "id": "postgres-upgrade",
+  "keywords": [
+   "upgrade postgres",
+   "upgrade postgresql",
+   "update postgres",
+   "update postgresql",
+   "postgres 19",
+   "postgresql 19",
+   "pg_upgrade",
+   "postgres minor update",
+   "postgres major upgrade",
+   "move postgres data",
+   "newer postgres"
+  ],
+  "title": "Update or upgrade PostgreSQL and keep your databases",
+  "summary": "Each PostgreSQL version keeps its own data folder, so installing a newer version alone starts it on empty data. Use the PostgreSQL page's buttons instead (Windows and macOS). \"Update to 18.x\" (same major, e.g. 18.4 → 18.7) stops the server cleanly, copies its data folder to the new version (minor versions share one data format), makes it active, starts it and checks SELECT version(). \"Upgrade to PostgreSQL 19\" (newer major) is only run when you click it and confirm: EnvKit installs the new version, creates a new cluster with the same encoding, locale and superuser, runs pg_upgrade --check and then pg_upgrade in copy mode (never --link). If pg_upgrade can't carry your data (the check reports \"Your installation contains ...\") or the new version has no pg_upgrade, the databases are dumped with pg_dumpall and restored with psql instead. Either way the old data folder is never changed and is kept; delete it (by uninstalling the old version) when you're happy. On any failure the old version is active and running again as before, and the error shows the end of pg_upgrade's log (all logs stay in <data>/logs/pg-upgrade-<time>). Settings changed in postgresql.conf are not carried by a major upgrade (pg_hba.conf is). Linux uses the distribution's PostgreSQL: upgrade it with the package manager.",
+  "where": "Services → PostgreSQL (the \"Update to 18.x\" and \"Upgrade to PostgreSQL 19\" buttons; MCP/ops services.pgUpdateMinor, services.pgUpgradeMajor, services.pgUpgradeCheck).",
+  "how": [
+   "Open Services → PostgreSQL. When a newer version is available, the page shows \"Update to 18.x\" and/or \"Upgrade to PostgreSQL 19\".",
+   "Click one. The dialog says how much disk space the copy needs and where the old data stays.",
+   "Confirm. EnvKit installs the new version if needed, moves the data, and starts the new version (or leaves it stopped if PostgreSQL was off).",
+   "Check your apps, then remove the old version (Uninstall on its row) to free the disk space."
+  ]
+ },
+ {
+  "id": "debug",
+  "keywords": [
+   "debug",
+   "dump",
+   "dd",
+   "queries",
+   "n+1",
+   "mail",
+   "jobs",
+   "http capture",
+   "symfony",
+   "laravel debug"
+  ],
+  "title": "Debug window (Laravel/PHP/Symfony)",
+  "summary": "A live Debug window streams dump()/dd(), SQL + N+1/slow queries, mail, jobs, cache, and HTTP from your app — no package to install.",
+  "where": "A PHP site → Debug tab.",
+  "how": [
+   "Open a PHP site → Debug tab.",
+   "Enable capture.",
+   "Hit your app; events stream in, grouped per request."
+  ]
+ },
+ {
+  "id": "xdebug",
+  "keywords": [
+   "xdebug",
+   "step debug",
+   "breakpoint",
+   "breakpoints",
+   "phpstorm",
+   "debugger",
+   "xdebug trigger",
+   "xdebug_session",
+   "flock"
+  ],
+  "title": "Xdebug (on demand, and automatic with PhpStorm breakpoints)",
+  "summary": "Xdebug loads only into a second PHP that serves requests carrying an Xdebug trigger (browser extension, XDEBUG_SESSION cookie or ?XDEBUG_TRIGGER=1), so normal requests stay fast. The trigger counts only from a browser on this computer that opens the site directly: not from a phone or another computer on your network, a visitor of a share, or a local proxy such as BrowserSync. With \"Debug automatically when PhpStorm has breakpoints\" on, every request to a site whose project has enabled PHP line breakpoints in PhpStorm (.idea/workspace.xml) is debugged without any trigger; remove the breakpoints and the site runs normally again. nginx and Caddy only, sites on the default PHP version; Xdebug connects to 127.0.0.1:9003, unless xdebug.client_host in that PHP version's php.ini names another computer.",
+  "where": "Tools → Composer (the Xdebug on-demand switch and, under it, \"Debug automatically when PhpStorm has breakpoints\"); each PHP site → Run → PhpStorm breakpoints shows whether its requests are debugged right now.",
+  "how": [
+   "Open Tools → Composer and turn on Xdebug on-demand (on Windows it downloads Xdebug for the default PHP if needed).",
+   "Turn on \"Debug automatically when PhpStorm has breakpoints\" under it (or from a site → Run → PhpStorm breakpoints).",
+   "In PhpStorm, start listening for PHP debug connections (port 9003) and set a breakpoint.",
+   "Reload the page: the request stops at the breakpoint. Site → Run shows \"Debugging\" while breakpoints exist."
+  ]
+ },
+ {
+  "id": "monitor",
+  "keywords": [
+   "monitor",
+   "memory",
+   "ram",
+   "cpu",
+   "task manager",
+   "activity monitor",
+   "processes",
+   "resource usage",
+   "high memory",
+   "free memory",
+   "end process"
+  ],
+  "title": "Monitor page (memory and CPU of everything EnvKit runs)",
+  "summary": "Lists every process EnvKit started, grouped by service (web server, each PHP version, databases, Redis, Mailpit, pgAdmin, …), by site (split into its dev server, queue workers, Horizon, scheduler, Reverb, Octane and own processes), and EnvKit itself, with memory, CPU and a total. Parts and services can be restarted or stopped there, and Free memory lists what can be released. Explains a large \"EnvKit\" entry in Task Manager or Activity Monitor, which counts the whole stack.",
+  "where": "Sidebar → Monitor.",
+  "how": [
+   "Open Monitor: the heaviest group is first (sort by CPU or name with the column titles); click a row to see its parts and processes with their PID.",
+   "A part of a site has its own Restart and Stop; the row menu (…) opens the site or its logs, puts it to sleep, or restarts and stops a service.",
+   "× next to a process ends only that process and what it started. It is offered only where nothing better exists: never for databases or EnvKit itself.",
+   "Memory is the working set on Windows (shared memory is counted in each process, so it can read higher than Task Manager) and the physical footprint on macOS (as in Activity Monitor).",
+   "Monitor → Free memory: tick idle sites to put to sleep, dev servers nobody opened lately, or PHP to restart; it then measures again and says how much was freed."
+  ]
+ },
+ {
+  "id": "dumps",
+  "keywords": [
+   "dumps",
+   "dump",
+   "dd",
+   "dumps panel",
+   "var-dumper",
+   "var_dumper",
+   "herd dumps"
+  ],
+  "title": "Dumps page (dump()/dd() from every PHP site)",
+  "summary": "Sends dump()/dd() output from any PHP site (Laravel, or plain PHP with symfony/var-dumper) to one Dumps page instead of the response, with no code added to the project. Off by default; on per site or for every site. MCP: dumps_tail, set_site_dumps.",
+  "where": "Sidebar → Dumps (also a PHP site → Debug tab → \"Send dump()/dd() to the Dumps page\").",
+  "how": [
+   "Open Dumps and turn on \"Capture dumps from every site\", or pick a site and turn it on for that site only.",
+   "The first switch restarts PHP once so it loads the capture hook; later toggles do not.",
+   "Call dump($x) or dd($x) in your app; the page stays clean and each dump appears on the Dumps page with its file:line.",
+   "Not captured: artisan/queue workers (CLI), Octane and FrankenPHP, and a PHP version whose php.ini already sets its own auto_prepend_file."
+  ]
+ },
+ {
+  "id": "mail",
+  "keywords": [
+   "mail",
+   "email",
+   "mailpit",
+   "smtp",
+   "inbox",
+   "verification",
+   "password reset",
+   "list_mail",
+   "read_mail"
+  ],
+  "title": "Caught mail (Mailpit)",
+  "summary": "Mailpit catches every mail your sites send (SMTP on 127.0.0.1:1025 by default) so nothing reaches real inboxes. Read it in the app, or let an assistant read it over MCP: list_mail (optional Mailpit search query, e.g. to:user@example.com) and read_mail (body, links such as verification or password-reset URLs, attachment names).",
+  "where": "Sidebar → Mailpit (needs the Mailpit service installed and running; ports in Settings).",
+  "how": [
+   "Install and start Mailpit on the Services page (MCP: start_service with name \"mailpit\").",
+   "Point the app's SMTP at 127.0.0.1 and the Mailpit SMTP port (EnvKit's CodeIgniter/Bedrock prepare steps do this for you).",
+   "Open Mailpit in the sidebar to read caught messages; an assistant can use list_mail and read_mail.",
+   "Mailpit holds every site's mail in one inbox: filter by recipient or sender with a search query."
+  ]
+ },
+ {
+  "id": "ftp",
+  "keywords": [
+   "ftp",
+   "ftps",
+   "sftp",
+   "filezilla",
+   "winscp",
+   "cyberduck",
+   "upload",
+   "file transfer",
+   "ftp server",
+   "ftp user"
+  ],
+  "title": "Move files into sites over FTP",
+  "summary": "EnvKit has a built-in FTP server (no download): off by default, it serves the projects folder (or a folder you pick) to FTP clients such as FileZilla or WinSCP, with its own users. FTPS (explicit TLS) is offered with EnvKit's certificate. It is FTP/FTPS, not SFTP.",
+  "where": "Services → FTP (Start / Stop in the header, Settings for users, port, passive ports, folder, \"Allow connections from other devices\" and \"Start with Start all\").",
+  "how": [
+   "Open Services → FTP.",
+   "Under Users, add a user with a password (at least 6 characters). Optionally give a folder inside the FTP folder (like my-site) to keep that user there.",
+   "Click Start. The page lists the address to use, e.g. ftp://127.0.0.1:2121.",
+   "In your FTP client, connect to that address with the user. Use passive mode (the default in most clients); passive ports are 50000-50100 unless changed.",
+   "It listens on 127.0.0.1 only, even with LAN access on. For other devices on your network, turn on \"Allow connections from other devices\" in Services → FTP → Settings; it works only while LAN access is on too (Settings → Ports), and turning LAN access off closes FTP to the network again.",
+   "Turn on \"Start with Start all\" to have it start with Start all and when EnvKit opens. Stop all always stops it.",
+   "Logins and transfers are logged in ftp.log (Logs page); passwords are stored hashed and never logged.",
+   "AI agents can start and stop it with start_service / stop_service name \"ftp\"."
+  ]
+ },
+ {
+  "id": "doctor",
+  "keywords": [
+   "doctor",
+   "diagnose",
+   "health check",
+   "broken",
+   "not working",
+   "troubleshoot",
+   "check setup",
+   "envkit doctor",
+   "why is my site",
+   "debug a site",
+   "what is wrong"
+  ],
+  "title": "Check the environment (envkit doctor)",
+  "summary": "A read-only health check of the stack, or of one site: services that should run but don't (with the cause), web port conflicts, local CA trust, PATH sync, data-folder writability; for a site also .env, APP_KEY, vendor/ and node_modules/, its PHP version and required extensions, whether the database its .env names exists, and its home page. Each problem comes with a suggested fix; nothing is changed. Works with or without the app running (app-only checks then say \"skipped\"). MCP: doctor_site. Code errors are handled by Doctor on the AI page.",
+  "where": "Terminal: `envkit doctor` (whole stack) or `envkit doctor <site>` / `envkit doctor .` inside a project folder; AI assistants call doctor_site.",
+  "how": [
+   "Run `envkit doctor` for the whole stack, or `envkit doctor <site>` (`.` = the site whose folder you are in).",
+   "Each line is ok / warn / FAIL / skip; warnings and failures print a `fix:` line with a CLI command or the app screen to use.",
+   "Add `--json` for machine-readable output ({ checks: [{ id, status, message, fix }] }). The exit code is 1 when any check failed, else 0.",
+   "With EnvKit running and AI access on, the CLI asks the app, so app-owned checks (a site's own PHP pool) run too."
+  ]
+ },
+ {
+  "id": "tinker",
+  "keywords": [
+   "tinker",
+   "repl",
+   "artisan tinker"
+  ],
+  "title": "In-app Tinker REPL (Laravel)",
+  "summary": "Run Laravel Tinker inside EnvKit with an editor + output pane.",
+  "where": "A Laravel site → Tinker tab.",
+  "how": [
+   "Open a Laravel site → Tinker tab.",
+   "Type PHP and run it against your app."
+  ]
+ },
+ {
+  "id": "serving",
+  "keywords": [
+   "production",
+   "prod",
+   "build",
+   "dev server",
+   "serve mode",
+   "cache",
+   "clear cache"
+  ],
+  "title": "Dev ⇄ Production serving",
+  "summary": "Switch a site (or all sites) between Development and Production. Prod auto-builds the project and serves static output or runs a proxied prod server, with caching + a clear-cache button.",
+  "where": "A site → Config tab (Serving); global switch in Settings.",
+  "how": [
+   "Open a site → Config tab.",
+   "Toggle Dev ⇄ Production (EnvKit builds + serves the prod output, with caching).",
+   "Use \"Clear cache & rebuild\" to refresh. A global Dev/Prod switch is in Settings."
+  ]
+ },
+ {
+  "id": "live-reload",
+  "keywords": [
+   "live reload",
+   "auto refresh",
+   "auto-refresh",
+   "browsersync",
+   "hot reload",
+   "watch files",
+   "refresh browser"
+  ],
+  "title": "Auto-refresh the browser on save (PHP sites)",
+  "summary": "For WordPress, Laravel and plain PHP sites, EnvKit can watch the project files and reload the open browser tab when you save — through nginx, Apache, Caddy or FrankenPHP. Off by default.",
+  "where": "A PHP site → Overview → \"Auto-refresh browser\" (MCP: set_site_live_reload).",
+  "how": [
+   "Open a PHP site → Overview and turn on \"Auto-refresh browser\".",
+   "The first site you enable (and the last you disable) restarts PHP once, so a few requests may briefly fail.",
+   "Reload the site tab once; from then on every saved .php, .blade.php, .css, .js, image or template file reloads it (vendor/, node_modules/, storage/ and uploads are ignored).",
+   "It is off for visitors while the site is shared.",
+   "While a Laravel Vite dev server runs (`npm run dev`), Vite keeps handling reloads itself and EnvKit stays out of the way. Not available for Node/proxy sites, sites with Custom config, or sites served by Laravel Octane (use Octane's own --watch).",
+   "Optional \"Also reload on database changes\" (MCP: set_site_live_reload with database: true): after a save in the site's dashboard (WordPress admin, Laravel/Filament) the site's OTHER open tabs reload; the tab you saved in is left alone. Background requests (WordPress heartbeat, cron, autosave, Livewire polling, login) are ignored. Changes made outside the site (phpMyAdmin, artisan, tinker) do not trigger it."
+  ]
+ },
+ {
+  "id": "frankenphp-worker",
+  "keywords": [
+   "worker mode",
+   "frankenphp worker",
+   "frankenphp",
+   "octane windows",
+   "keep app in memory",
+   "faster php"
+  ],
+  "title": "FrankenPHP worker mode (PHP sites)",
+  "summary": "With FrankenPHP as the web server, a PHP site can run in worker mode: the app boots once and answers requests from memory. Laravel runs Octane's worker inside EnvKit's FrankenPHP, which also works on Windows where `octane:start` does not.",
+  "where": "A PHP site → Run → \"Worker mode (FrankenPHP)\" (MCP: set_frankenphp_worker).",
+  "how": [
+   "Pick FrankenPHP in the web server selector, then turn on worker mode for the site.",
+   "Laravel: install Octane in the project first (composer require laravel/octane); EnvKit runs vendor/laravel/octane/bin/frankenphp-worker.php.",
+   "Other apps: the worker script (default public/index.php) must be written for it — Symfony 7.4+ as is, or a frankenphp_handle_request loop. A plain PHP script does not work as a worker.",
+   "Saving a PHP file in the app code (app/, src/, config/, routes/, resources/, templates/, .env) restarts the worker within a few seconds.",
+   "If the worker fails to boot, EnvKit serves that site in classic mode so the other sites stay up, and the section shows the PHP error. Fix the script and save again."
+  ]
+ },
+ {
+  "id": "php-cgi-workers",
+  "keywords": [
+   "php workers",
+   "php-cgi workers",
+   "PHP_FCGI_CHILDREN",
+   "concurrent requests",
+   "parallel requests",
+   "requests queue",
+   "slow with many sites",
+   "php pool",
+   "fastcgi children"
+  ],
+  "title": "PHP workers per version (Windows)",
+  "summary": "On Windows each PHP version runs one php-cgi pool, and every site on that version shares it. The pool has 4 workers by default, so 4 requests run at once and the rest wait. The count can be set per PHP version (1–32). macOS uses php-fpm, where this setting does not apply.",
+  "where": "Services → PHP → Settings → \"PHP workers\" (pick the version at the top) (MCP: php_cgi_workers / set_php_cgi_workers).",
+  "how": [
+   "Pick the PHP version, type the number of workers and click Save. The section lists the sites that share this version's pool.",
+   "Saving restarts only that version's php-cgi pool if it is running; other PHP versions and the web server keep running. Clear the field and save to go back to the default (4).",
+   "Each worker is its own php-cgi.exe process and uses memory (roughly 15–40 MB, more for a heavy app), plus CPU while it works. Raise it when several sites or tabs on the same version wait on each other; lower it on a machine short on memory."
+  ]
+ },
+ {
+  "id": "site-aliases",
+  "keywords": [
+   "alias",
+   "aliases",
+   "multiple domains",
+   "extra domain",
+   "second domain",
+   "server alias",
+   "wildcard",
+   "subdomain"
+  ],
+  "title": "More than one domain for a site (aliases)",
+  "summary": "A site answers on its primary domain plus any number of aliases. Each alias goes into the web server config (nginx, Apache, Caddy, FrankenPHP), the hosts file and the site certificate, so it works over HTTPS too.",
+  "where": "A site → Configuration tab → \"Aliases (comma-separated)\" under Primary domain (MCP: set_site_domain with aliases; envkit.json `aliases`).",
+  "how": [
+   "Type the extra domains separated by commas (e.g. www.shop.test, admin.shop.test) and click Save domain.",
+   "A wildcard like *.shop.test matches every subdomain; it resolves on its own on the .localhost TLD, other TLDs need the wildcard resolver in Settings → Local DNS.",
+   "Removing an alias and saving takes it out of the web server config, the certificate and the hosts file."
+  ]
+ },
+ {
+  "id": "laravel-dev",
+  "keywords": [
+   "composer dev",
+   "artisan dev",
+   "laravel dev",
+   "npm run dev",
+   "vite",
+   "queue:listen",
+   "pail",
+   "concurrently"
+  ],
+  "title": "Laravel dev (composer dev / php artisan dev inside EnvKit)",
+  "summary": "Runs what Laravel's `composer dev` (Laravel 13: `php artisan dev`) runs, inside EnvKit instead of a terminal: a queue listener (`queue:listen --tries=1 --timeout=0`) and Vite (the package.json `dev` script). `php artisan serve` is skipped because EnvKit already serves the site, and `pail` because the Logs tab shows laravel.log.",
+  "where": "A Laravel site → Workers & processes tab → \"Laravel dev\" at the top (MCP: laravel_dev).",
+  "how": [
+   "Turn the switch on. EnvKit adds a queue worker in listen mode (unless one is already on) and a \"Vite\" process; both start with the site and restart if they crash.",
+   "They are ordinary rows under Queue workers and Processes: change the command, queue or restart policy there for this site. Their output is in each row's log.",
+   "Turning it off stops and disables those rows without deleting them; your own queue workers are left alone."
+  ]
+ },
+ {
+  "id": "ssl",
+  "keywords": [
+   "ssl",
+   "https",
+   "certificate",
+   "lets encrypt",
+   "let's encrypt",
+   "real domain",
+   "cert"
+  ],
+  "title": "HTTPS & Let’s Encrypt",
+  "summary": "Every .test site gets trusted local HTTPS automatically. Real domains can get a Let’s Encrypt certificate (HTTP-01 or DNS-01, auto-renew).",
+  "where": "A site → Config tab (Production domain & HTTPS).",
+  "how": [
+   ".test sites are HTTPS automatically (local CA).",
+   "For a real domain, open the site → Config and choose Let’s Encrypt; pick HTTP-01 (needs public :80) or DNS-01."
+  ]
+ },
+ {
+  "id": "sharing",
+  "keywords": [
+   "share",
+   "sharing",
+   "public",
+   "tunnel",
+   "expose",
+   "demo",
+   "client",
+   "envkit.net",
+   "share password",
+   "basic auth",
+   "cloudflare",
+   "quick tunnel",
+   "trycloudflare",
+   "own domain",
+   "email list",
+   "allowed emails",
+   "qr code",
+   "telescope",
+   "what visitors can open",
+   "vite"
+  ],
+  "title": "Share a site publicly",
+  "summary": "Give a local site a public HTTPS address through a Cloudflare tunnel. Three ways: EnvKit Share (https://<name>.envkit.net, no account, the name stays reserved for this computer), Cloudflare Quick Tunnel (a random address, no account) and Your own domain (your Cloudflare account). Visitors get \"not found\" for the developer tools EnvKit knows (Telescope, Horizon, Pulse, Log Viewer, Web Tinker, Clockwork, Dusk, Debugbar, Ignition, Laravel Boost, the Symfony profiler, WordPress's debug.log) and a plain page instead of a Laravel, Symfony or WordPress error with its details, until you allow them for that site. Your own .test address keeps everything. It is still your development copy: other pages, such as /admin, are open to anyone with the link unless you ask for a password or an email address.",
+  "where": "A site → Share online; reserved names are listed (and released) in Tools → Sharing. MCP: share_site, share_status, stop_share.",
+  "how": [
+   "Open the site, press Share online and choose how to share.",
+   "To keep strangers out: EnvKit Share and Your own domain can require a user name and password. Cloudflare Quick Tunnel has no password, but \"Only these people can open it\" takes up to 50 email addresses (*@example.com for a whole company); Cloudflare mails each visitor a code.",
+   "Look at \"What visitors can open\": tick a tool to show it to visitors, and read \"What visitors may still see\", which names what EnvKit can't hide in this project.",
+   "A Laravel site with Vite is shared with its built files, because visitors can't reach a dev server on your computer. If they are missing, EnvKit offers to build them; build again after you change CSS or JavaScript. \"Share the running Vite dev server\" is there for hot reload.",
+   "Pick when the share stops (Stops after), press Start sharing, and send the link or scan its QR code with a phone.",
+   "Several sites can be shared at the same time. After an EnvKit update a running share comes back with the time it had left; only a quick tunnel gets a new address.",
+   "Press Stop sharing when you are done."
+  ]
+ },
+ {
+  "id": "cron",
+  "keywords": [
+   "cron",
+   "scheduled task",
+   "schedule",
+   "job",
+   "template",
+   "backup",
+   "snapshot"
+  ],
+  "title": "Scheduled tasks (Cron)",
+  "summary": "Run shell commands on a schedule (5-field cron) with per-job logs. A job can belong to a site: it then runs in that site's folder with the site's PHP and Node, and is skipped while the site is disabled or asleep.",
+  "where": "Cron page (every job), or a site's page → Scheduled tasks (that site's jobs).",
+  "how": [
+   "Open the Cron page, or open a site and find Scheduled tasks.",
+   "Add a job: command, schedule, and optionally the site it belongs to or a working directory.",
+   "EnvKit runs due jobs and keeps logs; a job whose site is disabled or asleep is skipped (shown as paused).",
+   "For Laravel's `schedule:run`, use the site's Scheduler toggle instead of a cron job."
+  ]
+ },
+ {
+  "id": "ai",
+  "keywords": [
+   "ai",
+   "mcp",
+   "claude",
+   "cursor",
+   "windsurf",
+   "codex",
+   "assistant",
+   "automation",
+   "ai access",
+   "AI_ACCESS_OFF",
+   "allow ai",
+   "turn off ai",
+   "confirm"
+  ],
+  "title": "AI control (MCP)",
+  "summary": "EnvKit has an MCP server, so AI apps (Claude, Cursor, Windsurf, VS Code, Zed, Gemini CLI, Codex, …) can work with sites, databases, Git, services and everyday settings. It is off until you allow it. Off stops every assistant that connects to EnvKit, but not one that can run commands in your terminal. An assistant is asked for confirm: true, after your yes, before a command EnvKit recognizes as deleting data (migrate:fresh, db:wipe, DROP DATABASE and the like). It can't change AI access itself, LAN access, the proxy, certificates, folders or ports, and it can't open a share wider than you saved it: no removing the password, no adding people to the email list.",
+  "where": "EnvKit → AI → Connect.",
+  "how": [
+   "Open EnvKit → AI and stay on the Connect tab.",
+   "Turn on \"Allow AI apps to control EnvKit\".",
+   "Press \"Connect my AI apps\": EnvKit adds itself to the AI apps it finds. For another app, copy the config shown under Manual setup.",
+   "Restart the AI app, then ask it something about your sites.",
+   "The assistant can bring the EnvKit window to the front with the open_app tool (optionally on a specific page)."
+  ]
+ },
+ {
+  "id": "ai-features",
+  "keywords": [
+   "ai commit message",
+   "commit message",
+   "explain with ai",
+   "explain error",
+   "ai agent",
+   "which agent",
+   "github models",
+   "copilot"
+  ],
+  "title": "AI features (commit messages, Explain with AI)",
+  "summary": "AI commit messages (site → Git → AI) and \"Explain with AI\" (a service that failed to start; a site's Logs) run on the AI agent picked in AI → Connect: Claude Code, Codex or OpenCode. No GitHub sign-in or API key is needed. EnvKit runs the agent without tools or MCP servers, so it only reads the text EnvKit sends.",
+  "where": "AI page → Connect (\"Your AI agent\"); the buttons are in site → Git, Services → a failed service, and site → Logs.",
+  "how": [
+   "Install Claude Code, Codex or OpenCode and sign in to it once in a terminal.",
+   "Open AI → Connect and pick it (otherwise the first installed one is used).",
+   "Use the AI button in site → Git, or \"Explain with AI\" next to a start error or in site → Logs."
+  ]
+ },
+ {
+  "id": "tools",
+  "keywords": [
+   "git",
+   "github cli",
+   "gh",
+   "composer",
+   "nvm",
+   "cmder",
+   "tool"
+  ],
+  "title": "Bundled developer tools",
+  "summary": "Install Git (with Git Bash), GitHub CLI, Composer, nvm, Cmder, and more.",
+  "where": "Tools page.",
+  "how": [
+   "Open the Tools page.",
+   "Install/update a tool.",
+   "Add it to PATH via Tools → Environment if you want it in every terminal."
+  ]
+ },
+ {
+  "id": "git",
+  "keywords": [
+   "git",
+   "commit",
+   "branch",
+   "push",
+   "pull",
+   "fetch",
+   "git panel",
+   "prune",
+   "gone",
+   "clean up branches",
+   "delete branch",
+   "stale branches"
+  ],
+  "title": "Per-project Git",
+  "summary": "Each site has a Git tab: staged/unstaged changes, stage/unstage/discard, commit, branches, fetch/pull/push, and history.",
+  "where": "A site → Git tab.",
+  "how": [
+   "Open a site → Git tab.",
+   "Stage changes, write a message, commit, then push.",
+   "Switch or create branches from the toolbar; the branch picker also lists remote branches not checked out yet (pick one to track it locally) and can fetch.",
+   "When branches were deleted on the remote, the branch picker says how many and offers \"Clean up\": tick the local branches to delete (safe delete; the current branch and ones open in another worktree are never offered). A branch with unmerged commits is kept and shows how many; \"Delete anyway\" removes it after a confirmation. Remote branches are never touched. Assistants use git_action deleteGoneBranches / forceDeleteGoneBranch with payload.confirm."
+  ]
+ },
+ {
+  "id": "settings",
+  "keywords": [
+   "settings",
+   "data dir",
+   "data directory",
+   "startup",
+   "autostart",
+   "tray",
+   "language",
+   "theme",
+   "dark mode",
+   "rtl"
+  ],
+  "title": "Settings (startup, data dir, theme, language)",
+  "summary": "Launch at login, start-minimized/close-to-tray, the data directory location, light/dark theme, and language (English, Arabic, German, Spanish, Persian, Indonesian, Russian).",
+  "where": "Settings page (Startup, General, Appearance, Data directory).",
+  "how": [
+   "Open Settings.",
+   "Adjust startup, theme, language, or relocate the data directory.",
+   "Replay this welcome tour from Settings too."
+  ]
+ },
+ {
+  "id": "updates",
+  "keywords": [
+   "update",
+   "version",
+   "upgrade",
+   "auto-update"
+  ],
+  "title": "Updates",
+  "summary": "EnvKit auto-updates from GitHub Releases; you can also check manually.",
+  "where": "Settings → About / the update notice.",
+  "how": [
+   "EnvKit checks for updates automatically.",
+   "When one is available, click Install to update in place."
+  ]
+ },
+ {
+  "id": "project-config",
+  "keywords": [
+   "envkit.json",
+   "envkit.local.json",
+   "project config",
+   "requirements",
+   "team setup",
+   "share setup",
+   "apply config",
+   "php extensions",
+   "php.ini",
+   "tasks",
+   "envkit task",
+   "setup task",
+   "hooks",
+   "post-setup",
+   "remove worker",
+   "services",
+   "herd.yml"
+  ],
+  "title": "Per-project envkit.json",
+  "summary": "A committed envkit.json at the project root declares what the site needs (PHP version, required PHP extensions and php.ini values, domain/aliases, the services it uses with version and port, databases, Laravel scheduler/queue workers, processes, named setup tasks; Node is only checked). EnvKit shows what differs and applies it on one explicit click — never automatically. A custom process from the file is a command it would start, so it is never part of that click: it has its own Apply and start button that shows the exact command first. It adds and updates; a worker, process or alias that EnvKit created from the file and the file later drops is offered for removal (only when you click Remove), and nothing added by hand is ever removed. Tasks run only when you click Run.",
+  "where": "Site page → Overview → Project config.",
+  "how": [
+   "Open the site and find the \"Project config\" card on the Overview tab.",
+   "No envkit.json yet? Click \"Export envkit.json\" to write the current setup, review it, then commit the file. Process env variables are written by name only; each teammate fills in the values.",
+   "When the file is present, review the list — each row shows the current value, what the file wants, and whether it can be applied here.",
+   "Click \"Apply changes\" to apply them, or use the MCP tool apply_project_config with dry_run first. A web server change affects every site, so it has its own button and is never part of \"Apply changes\".",
+   "PHP extensions and php.ini values: use the object form with \"schema\": 2, e.g. \"php\": { \"version\": \"8.3\", \"extensions\": [\"intl\", \"pdo_pgsql\"], \"ini\": { \"memory_limit\": \"512M\", \"date.timezone\": \"UTC\" } }. They change that PHP version for every site using it, so when other sites share it the rows name them and \"Apply shared PHP changes\" applies them separately. Settings EnvKit manages itself (auto_prepend_file, extension_dir, opcache.file_cache, xdebug.*, …) are shown as blocked. With FrankenPHP as the web server they apply to the CLI, Composer, Artisan and workers; web requests use FrankenPHP's own PHP.",
+   "Services (needs \"schema\": 4): \"services\": { \"mariadb\": { \"version\": \"12.3\", \"port\": 3307 }, \"redis\": { \"version\": \"7.4\", \"port\": 6379 } }. Export lists only the EnvKit services the project's .env or config points at, never passwords. A service this computer does not have gets its own Install button and is never part of \"Apply changes\"; start it from Services afterwards. Every site shares the services, so EnvKit never switches a version or changes a port from this file: a row marked \"Different here\" says where to change it. EnvKit 1.0.15 and older can't read a file with \"schema\": 4.",
+   "Per-developer overrides go in envkit.local.json next to envkit.json (same format, schema optional; add it to .gitignore). Its values win: single values replace, aliases and extensions are added, workers/processes are matched by label, ini settings are merged. Rows it decided are marked \"local\". Export writes the site's current setup, so review an export before committing it.",
+   "Removing things: EnvKit remembers which workers, processes and aliases an Apply created from the file. When the file (with envkit.local.json merged) stops listing one, the plan shows a \"Dropped from file\" row with a Remove button; it is never part of \"Apply changes\". Resources made by hand, or by an EnvKit from before this tracking, are never offered for removal — if the file lists them, a \"Not tracked\" note offers to track them. A database removed from the file is never dropped.",
+   "Tasks (needs \"schema\": 3): \"tasks\": { \"setup\": { \"description\": \"Install and migrate\", \"commands\": [\"composer install\", \"php artisan migrate\"], \"cwd\": \".\", \"timeout\": 600 }, \"assets\": \"npm run build\" } — a task is a command string, a list, or that object. \"hooks\": { \"post-setup\": [\"setup\"] } only suggests tasks after Apply. EnvKit never runs a task on its own: click Run in the Tasks list (it shows the exact commands first), run `envkit task setup` in the project folder (asks before running; `envkit task` lists them), or use the MCP tool run_project_task. Commands run in order in the project folder with the site's PHP and Node, with no keyboard input; the first failure stops the task, each command has a timeout (default 600 s), and Stop / Ctrl+C kills it."
+  ]
+ }
+]

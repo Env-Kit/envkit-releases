@@ -1,0 +1,36 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixtures with throw-away certificates and replaced secrets (see tests/fixtures/electron/README.md)"
+paths = ['''crates/envkit-core/tests/fixtures/electron''']
+
+[[allowlists]]
+description = "Public keys, alphabets and made-up values, by exact line"
+regexTarget = "line"
+regexes = [
+  '''No SSH key at SHA256:''',
+  '''SHARE_[A-Z_]+ = 'ABCDEF''',
+  '''echo "ENVKIT_L:token=''',
+  '''Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==''',  # the example of RFC 6455
+  '''String::from\("-----BEGIN OPENSSH PRIVATE KEY-----\\n"\)''',
+  '''starts_with\("-----BEGIN OPENSSH PRIVATE KEY-----"\)''',
+  '''strip_prefix\("-----BEGIN OPENSSH PRIVATE KEY-----"\)\?\.strip_suffix\("-----END OPENSSH PRIVATE KEY-----"\)''',
+  '''let Some\(text\) = pem\.strip_prefix\("-----BEGIN OPENSSH PRIVATE KEY-----"\) else''',
+  '''format!\("-----BEGIN OPENSSH PRIVATE KEY-----\\n\{\}\\n-----END OPENSSH PRIVATE KEY-----\\n", B64\.encode\(locked\)\)''',
+  '''"id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----''',
+  '''Bearer leak-11-abcdef' --token leak-12''',  # what the masking test hides
+]
+
+# The public halves of the update signing keys. `gitleaks git` compares the decoded line.
+[[allowlists]]
+condition = "AND"
+paths = ['''crates/envkit-core/src/app/updates\.rs''']
+regexTarget = "line"
+regexes = ['''^\s+"dW50cn''', '''minisign public key: ''']
+
+[[allowlists]]
+condition = "AND"
+paths = ['''desktop/tauri\.conf\.json''']
+regexTarget = "line"
+regexes = ['''"pubkey":''']

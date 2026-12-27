@@ -1,0 +1,25 @@
+name: Feature request
+description: Something EnvKit should be able to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task and where it gets hard today. That helps more than a finished solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could EnvKit help?
+      description: Optional. If another tool does this well, name it.
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux

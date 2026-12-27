@@ -1,0 +1,13 @@
+# MongoDB for macOS (arm64) from EnvKit's mirror (the Electron app's default, 7.0.14). Its data is
+# `data/` next to `bin/`, as in the Electron app (sync-config: `<install>/data`).
+id = "mongodb"
+label = "MongoDB"
+kind = "database"
+install = "mongodb"
+binaries = ["{active:mongodb}/bin/mongod", "{active:mongodb}/*/bin/mongod"]
+args = ["--dbpath", "{root}/data", "--port", "{port:mongodb}", "--bind_ip", "127.0.0.1"]
+ports = ["mongodb"]
+ready = { kind = "tcp", port = "mongodb" }
+stop = { signal = "TERM", timeout_secs = 20 }
+version_args = ["--version"]
+dirs = ["{root}/data"]

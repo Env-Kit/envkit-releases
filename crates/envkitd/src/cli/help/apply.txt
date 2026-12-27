@@ -1,0 +1,6 @@
+Usage: envkit apply [options]
+
+Render configs, certs, and sync hosts file
+
+Options:
+  -h, --help  display help for command

@@ -1,0 +1,6 @@
+Usage: envkit services [options]
+
+List bundled services, versions, and install status
+
+Options:
+  -h, --help  display help for command

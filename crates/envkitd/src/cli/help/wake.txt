@@ -1,0 +1,7 @@
+Usage: envkit wake [options] <site>
+
+Wake a sleeping site (restart its background processes)
+
+Options:
+  --for <minutes>  go back to sleep after this many minutes without visits (60)
+  -h, --help       display help for command

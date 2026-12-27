@@ -1,0 +1,15 @@
+# nginx for macOS (arm64) from EnvKit's mirror, the archive the Electron app installs.
+# Config is rendered from a stock template on every apply (render.rs). A normal user
+# can't bind below 1024 on macOS loopback, so the web ports here are the configured
+# ones as they are.
+id = "nginx"
+label = "nginx"
+kind = "web"
+install = "nginx"
+binaries = ["{active:nginx}/*/sbin/nginx", "{active:nginx}/sbin/nginx"]
+args = ["-p", "{data}/run/nginx/", "-e", "{data}/logs/nginx-error.log", "-c", "{data}/conf/nginx/nginx.conf", "-g", "daemon off;"]
+ports = ["http", "https"]
+ready = { kind = "tcp", port = "http" }
+dirs = ["{data}/run/nginx/logs", "{data}/run/nginx/temp"]
+stop = { signal = "QUIT", timeout_secs = 10 }
+version_args = ["-v"]

@@ -1,0 +1,1668 @@
+# Downloadable services. `mirror` is our copy on GitHub; `urls` are the project's own addresses.
+# `sha256` is checked before anything is extracted: a mismatch installs nothing.
+
+[[artifact]]
+id = "mailpit"
+version = "1.33.0"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "d0ec50080cbf3e7c1fa2cda2ee68125d7894175811084b1f8f47c6cfc6f487c8"
+mirror = ""
+urls = ["https://github.com/axllent/mailpit/releases/download/v1.33.0/mailpit-linux-amd64.tar.gz"]
+
+[[artifact]]
+id = "mailpit"
+version = "1.33.0"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "1d27c819e1a5dd2761ed9fd07022443e35a47793b2e92de5b49cf3656a649ef9"
+mirror = ""
+urls = ["https://github.com/axllent/mailpit/releases/download/v1.33.0/mailpit-linux-arm64.tar.gz"]
+
+# Windows (x86_64): EnvKit's own mirror (the archives the Electron app installs), with
+# the GitHub digests of those assets. No upstream fallback is listed yet.
+[[artifact]]
+id = "nginx"
+version = "1.28.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "db8c7a529f84c819702bd1c50926b27d961a48b4f72fc7c46b30314fc2bbfd7c"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nginx-1.28.0.zip"
+urls = ["https://nginx.org/download/nginx-1.28.0.zip"]
+
+# nginx's stable line, the default: the mirrored zip is nginx.org's own, its
+# PGP signature checked (Sergey Kandaurov, D6786CE303D9A9022998DC6CC8464D549AF75C0A).
+[[artifact]]
+id = "nginx"
+version = "1.30.7"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "204bb1685b777d7124e9afba2a1dc51edb0eccdfb366262186eb55803a382e02"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nginx-1.30.7.zip"
+urls = ["https://nginx.org/download/nginx-1.30.7.zip"]
+
+# One PHP per minor line, 7.4 → 8.6, as the classic app offers them (#214): older ones a site
+# can be pinned to (Site → PHP version), lowest first, so the newest (the default) stays last.
+[[artifact]]
+id = "php"
+version = "7.4.33"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "14ae3250d4447c8ccfc4c45a70d90adfbcd61e728d85f0be56a7ddf8f9c8aace"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-7.4.33.zip"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.0.30"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "dfb70498ffa2c617f2f655a155564697e3c9cca41709938fd1a5997d1d5b0785"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.0.30.zip"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.1.34"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "9cfe246cb144076c16f5913a3ef88a474c3dd7e60f0f0c8bb95faf68674016cc"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.1.34.zip"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.2.36"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "0b541b7e9db3c55b9324f3f1f30f084a340657d1b57ca4f7a3acaca6b2e8a799"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.2.36.zip"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.3.37"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "38808a798485e1c0938dfcce7e942131415fc6c7834f83a5a85a4c4edb5539d6"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.3.37.zip"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.4.28"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.4.28.zip"
+urls = []
+
+# PHP 8.6.0 (19 Nov 2026, NTS VS18: needs the Visual C++ 14.50+ runtime) is offered but listed
+# before 8.5.12 so 8.5 stays the default (the last entry) until PECL builds for 8.6 catch up.
+# The macOS build is listed the same way, before macOS 8.5.12.
+[[artifact]]
+id = "php"
+version = "8.6.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "d4783fffe1f4ab072600daff1622a7a2df936957a787a338c59e3dbd4d846d98"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.6.0.zip"
+urls = ["https://downloads.php.net/~windows/releases/php-8.6.0-nts-Win32-vs18-x64.zip"]
+
+[[artifact]]
+id = "php"
+version = "8.5.13"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "4ae6c72bc0ca4f6b8f3e9b107874bae0135699f3aabe6c26a1f6103d040eea97"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.5.13.zip"
+urls = []
+
+[[artifact]]
+id = "redis"
+version = "7.4.2"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "65c8d2ff57572afa3cf4634820d4cdb8921e82760b272ad1dd12f38308414a96"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/redis-7.4.2.zip"
+urls = []
+
+# 1.30.3 too, as the Electron app offers it on Windows: an install it made (installed_version
+# 1.30.3) picked that version here and was refused as "not offered". Listed
+# first, so 1.21.8 stays the default (`find` takes the last entry).
+[[artifact]]
+id = "mailpit"
+version = "1.30.3"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "7e9bdf9a299ae6df2c3e73d8c666af8a084dd3ddf5f218522c9cfbdb54e0a015"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mailpit-1.30.3.zip"
+urls = ["https://github.com/axllent/mailpit/releases/download/v1.30.3/mailpit-windows-amd64.zip"]
+
+[[artifact]]
+id = "mailpit"
+version = "1.21.8"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "934dbd469da0f61ec7d1619e2d3c5a8c6179b7beab4a6d1900c3916ee2d547fb"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mailpit-1.21.8.zip"
+urls = ["https://github.com/axllent/mailpit/releases/download/v1.21.8/mailpit-windows-amd64.zip"]
+
+# Oracle MySQL for Windows, side by side with MariaDB as versions of the same `mysql` service
+# (the Electron app's MYSQL_ORACLE_VERSIONS): EnvKit's mirror first, Oracle's archive as the fallback.
+# Listed BEFORE MariaDB and lowest first (5.7 < 8.0 < 8.4 < 9.7 < 10.11): `find` takes the last
+# entry as the default, which must stay MariaDB 11.8 (11.8.10), so the other MariaDB lines classic
+# offers (11.4, 12.3, 13.0) come before it. One entry per line, the patch classic's resolver offers;
+# every mirror copy's sha256 = MariaDB's published one. MySQL 5.7.44 is EOL upstream; classic lists it for apps still running on it (#105).
+[[artifact]]
+id = "mysql"
+version = "5.7.44"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "aed661fe8120254a1dc30f5a4d5de346681922f4847cf025e2d4084eca78e70e"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-5.7.44.zip"
+urls = ["https://dev.mysql.com/get/Downloads/MySQL-5.7/mysql-5.7.44-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "8.0.40"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "7c3f1c09ba1b4a82df32a8d889533fceaf2692383e386a04ee708a12de66f129"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-8.0.40.zip"
+urls = ["https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.40-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "8.4.3"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "e401d0420486d91bd14eda7b6b449498007863ca340991e529adff4787352e7e"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-8.4.3.zip"
+urls = ["https://dev.mysql.com/get/Downloads/MySQL-8.4/mysql-8.4.3-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "9.7.2"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "5592ea38e53edd67f5baa68303e7fcf2f0a40fc08978fdb4a7b0c38d12baea17"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-9.7.2.zip"
+urls = ["https://dev.mysql.com/get/Downloads/MySQL-9.7/mysql-9.7.2-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "10.11.20"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "aad30008fd9ce30c12366edc6414920d8596e69d7db94de50c63642a6e2982c3"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-10.11.20.zip"
+urls = ["https://archive.mariadb.org/mariadb-10.11.20/winx64-packages/mariadb-10.11.20-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "11.4.14"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "9d9b410eb7b65f6616f29d933d76ee90cf7af4ba179a2d437e0f09f5bf6650df"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-11.4.14.zip"
+urls = ["https://archive.mariadb.org/mariadb-11.4.14/winx64-packages/mariadb-11.4.14-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "12.3.4"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "178020ae8ff7d0caf77b5a3ad7e33e574e13001352d31b02503f97224e4b1f77"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-12.3.4.zip"
+urls = ["https://archive.mariadb.org/mariadb-12.3.4/winx64-packages/mariadb-12.3.4-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "13.0.2"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "ba9cefd6674b3f2f7bc67334c05305dc7c919643d76836e10767e70db0b5fb74"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-13.0.2.zip"
+urls = ["https://archive.mariadb.org/mariadb-13.0.2/winx64-packages/mariadb-13.0.2-winx64.zip"]
+
+[[artifact]]
+id = "mysql"
+version = "11.8.10"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "05d04b46763ea3dc9111bfc82dc061e0a158c682a73d31ba34b13f2653c88d17"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-11.8.10.zip"
+urls = ["https://archive.mariadb.org/mariadb-11.8.10/winx64-packages/mariadb-11.8.10-winx64.zip"]
+
+# macOS (arm64): EnvKit's own mirror (the archives the Electron app installs on a Mac),
+# with the GitHub digests of those assets.
+[[artifact]]
+id = "nginx"
+version = "1.28.0"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "e8f2478a985f381d5ec5d2c2ed36ca5c5d790ef232fd3f8a803a84e0a6b4b9a6"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nginx-1.28.0-darwin-arm64.tar.gz"
+urls = []
+
+# nginx's stable line, the default: built by EnvKit from
+# nginx.org's PGP-checked source, with http_sub_module (share links) and its dylibs vendored.
+[[artifact]]
+id = "nginx"
+version = "1.30.7"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "4c0287e5da00353efc64511180a6deca732cd995dfa2a3e76e2c6b4ad2739346"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nginx-1.30.7-darwin-arm64.tar.gz"
+urls = []
+
+# One PHP per minor line, 7.4 → 8.6, as the classic app offers them (#214): older ones a site
+# can be pinned to (Site → PHP version), lowest first, so the newest (the default) stays last.
+[[artifact]]
+id = "php"
+version = "7.4.33"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "401a3ed55e6c597514d50835668e141d2fd4b48bfe01454bd7d6d10fd6aec0aa"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-7.4.33-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.1.34"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "ed9cb81ecab27b9de6e94c4ab033a9c9c56afc99e4c575bfaeb70af4817c9076"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.1.34-darwin-arm64-gd2.tar.gz"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.2.36"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "e5ad920f5b490b389add75749c71a3fa3076c4bb4b4e770d9d91de78760f02b5"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.2.36-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.3.37"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "6128abd0717e894cb0c2a7163badfcd264ba8e4b42817b8da269450cafed6144"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.3.37-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.4.28"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "6e3ddf9bae20f915e3212aeef1f207a85373ac6b43984496a1876ee03b2b9b83"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.4.28-darwin-arm64.tar.gz"
+urls = []
+
+# PHP 8.6.0 on macOS: the 8.5.12 build's compiled-in set and add-ons (no swoole: no PHP 8.6 support
+# upstream), PECL sources patched for 8.6.
+# Listed before 8.5.12 so 8.5 stays the default.
+[[artifact]]
+id = "php"
+version = "8.6.0"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "e4b58592ca857088fe3772425052b6ec9671874e303fb61b1e22ed55e8f7c28f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.6.0-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "php"
+version = "8.5.13"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "0a40ea2178b7ab0ea7e82439081ad13ba5c5dc11c3a2dcb824cf5632983b3e2b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php-8.5.13-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "redis"
+version = "7.4.1"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "c4a6877be665b1f67e62db98f3b62fea3e93744477c7fdb728bfc15c1af33348"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/redis-7.4.1-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "mailpit"
+version = "1.21.8"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "9ebb052f1df754b895d4490d6823756a82c841b1b27fd843971cb2d4f3f3c132"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mailpit-1.21.8-darwin-arm64.tar.gz"
+urls = []
+
+# MySQL / MariaDB for macOS (arm64): EnvKit's own builds from source for macOS 12
+# (the build refuses an ncurses-versioned symbol), mirror
+# only. The earlier Homebrew-bottle builds (MySQL 8.0.46 / 8.4.11, MariaDB 10.11.19 / 11.8.9) were
+# made for a newer macOS: their `mariadb`/`mysql` client binds `_vidattr$NCURSES60`, which older
+# macOS's libncurses.5.4 lacks, so Databases failed with a dyld error. There is no source build of
+# MySQL 8.0 yet, so 8.0 is not offered on macOS. Oracle MySQL before MariaDB, lowest first (see the
+# Windows note): the last entry, MariaDB 11.8, is the default. Same entries as the remote catalog,
+# so a first launch offline installs a working build.
+[[artifact]]
+id = "mysql"
+version = "8.4.13"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "0838a7f2ade06ad3df62667d05b49ca1855f3cc917a9c14e5dfa6dade78c00fe"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-8.4.13-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "mysql"
+version = "10.11.20"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "7e866808326499dae42c40f4628e7dee3638f9bfecd82ecaacc9bb8914868fe5"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-10.11.20-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "mysql"
+version = "12.3.4"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "9bf201a04b6ec1fc32d0e56fa8e95f85c9793c1873797dc0944e02bdd347955b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-12.3.4-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "mysql"
+version = "11.8.10"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "706b10235c87217203af0ca2f31f7a4c3c4cfd2962b172a8fe9a62aabcb027e5"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mysql-11.8.10-darwin-arm64.tar.gz"
+urls = []
+
+# PostgreSQL for Windows: EnvKit's mirror of the EDB binaries zip (one `pgsql/` folder), newest
+# major as the Electron app's version list offers it.
+[[artifact]]
+id = "postgres"
+version = "18.4"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "7effe34c0bf89027b3f171447d351cbc460f4566c8d0f643daec67f140787858"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/postgres-18.4.zip"
+urls = ["https://get.enterprisedb.com/postgresql/postgresql-18.4-1-windows-x64-binaries.zip"]
+
+# PostgreSQL for macOS: the EDB binaries zip the Electron app's macOS catalog installs (one
+# `pgsql/` folder), byte-identical on the mirror, EDB as the fallback. Newer majors need a newer
+# macOS than 12 and come from the remote catalog as `macos13`/`macos14` entries (gate_min_macos).
+[[artifact]]
+id = "postgres"
+version = "17.2"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+sha256 = "45c34842ff53941e760b43ee24c3147e163936eb955855ef05218745a3085f8d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/postgres-17.2-darwin-arm64.zip"
+urls = ["https://get.enterprisedb.com/postgresql/postgresql-17.2-1-osx-binaries.zip"]
+
+# Node.js (Electron's `nodejs` service, a runtime: installed, never started). macOS and
+# Windows from EnvKit's mirror; Linux from nodejs.org (not mirrored yet), checked against its
+# SHASUMS256.
+# The Node.js lines the classic app offers: 20, 22 and 24 LTS here, 26.2.0, then 26.4.0 (the
+# default: the last entry). The mirrored files are byte-identical to nodejs.org's (SHASUMS256),
+# so nodejs.org is the fallback. macOS: the mirror has 22.11.0 and 26.2.0; 26.4.0 comes from nodejs.org.
+# Since 2026-12-04 Node.js is official-first (official_index.rs): the newest patch of each line
+# is also listed straight from nodejs.org's index.json (checked against its SHASUMS256.txt), and
+# downloads try nodejs.org before the mirror. The default stays this file's last entry.
+[[artifact]]
+id = "nodejs"
+version = "20.19.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "be72284c7bc62de07d5a9fd0ae196879842c085f11f7f2b60bf8864c0c9d6a4f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-20.19.0.zip"
+urls = ["https://nodejs.org/dist/v20.19.0/node-v20.19.0-win-x64.zip"]
+
+[[artifact]]
+id = "nodejs"
+version = "22.20.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "bb819d6eb8f5bfda294bbc83a7e4ec6539da67c4233d54b0d655b9248b15e29d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-22.20.0.zip"
+urls = ["https://nodejs.org/dist/v22.20.0/node-v22.20.0-win-x64.zip"]
+
+[[artifact]]
+id = "nodejs"
+version = "24.10.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "adc1a2d5ca79c92e94f3a58c3ec0efa76bdb488769ba4d4b50990e4c84896060"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-24.10.0.zip"
+urls = ["https://nodejs.org/dist/v24.10.0/node-v24.10.0-win-x64.zip"]
+
+[[artifact]]
+id = "nodejs"
+version = "22.11.0"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "2e89afe6f4e3aa6c7e21c560d8a0453d84807e97850bbb819b998531a22bdfde"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-22.11.0-darwin-arm64.tar.gz"
+urls = ["https://nodejs.org/dist/v22.11.0/node-v22.11.0-darwin-arm64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "20.19.0"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "8a4dbcdd8bccef3132d21e8543940557e55dcf44f00f0a99ba8a062f4552e722"
+mirror = ""
+urls = ["https://nodejs.org/dist/v20.19.0/node-v20.19.0-linux-x64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "20.19.0"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "618e4294602b78e97118a39050116b70d088b16197cd3819bba1fc18b473dfc4"
+mirror = ""
+urls = ["https://nodejs.org/dist/v20.19.0/node-v20.19.0-linux-arm64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "22.20.0"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "eeaccb0378b79406f2208e8b37a62479c70595e20be6b659125eb77dd1ab2a29"
+mirror = ""
+urls = ["https://nodejs.org/dist/v22.20.0/node-v22.20.0-linux-x64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "22.20.0"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "4181609e03dcb9880e7e5bf956061ecc0503c77a480c6631d868cb1f65a2c7dd"
+mirror = ""
+urls = ["https://nodejs.org/dist/v22.20.0/node-v22.20.0-linux-arm64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "24.10.0"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "2b03c5417ce0b1076780df00e01da373bead3b4b80d1c78c1ad10ee7b918d90c"
+mirror = ""
+urls = ["https://nodejs.org/dist/v24.10.0/node-v24.10.0-linux-x64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "24.10.0"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "42776dfc722991b1ac9f302f3d7b5cf989cf7aca519b479c50e59f0663803b73"
+mirror = ""
+urls = ["https://nodejs.org/dist/v24.10.0/node-v24.10.0-linux-arm64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "26.2.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "371071a4f7e2c8a5dd280730049c685911feecc59f50ebc488d675dc1087c69c"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-26.2.0.zip"
+urls = []
+
+[[artifact]]
+id = "nodejs"
+version = "26.2.0"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "2d8575b6a749c0bc66cc6ecd22a952f7d9bbf3b0ea76fcb0ed3ce858018afff7"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-26.2.0-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "nodejs"
+version = "26.2.0"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "8e5b4b969bb2414aca2ff84d2b99608511aedca32bf8a8427e6187dbdd703bbe"
+mirror = ""
+urls = ["https://nodejs.org/dist/v26.2.0/node-v26.2.0-linux-x64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "26.2.0"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "bf52461d25017479cdc549642c4e7a2303ac5c5395d7c3d026d5d8b3fa283c05"
+mirror = ""
+urls = ["https://nodejs.org/dist/v26.2.0/node-v26.2.0-linux-arm64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "26.4.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "5f87d038c6ec442aa46b9126f8ca170acbd2f3b9b9152ca798cf54596a31e214"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/nodejs-26.4.0.zip"
+urls = ["https://nodejs.org/dist/v26.4.0/node-v26.4.0-win-x64.zip"]
+
+[[artifact]]
+id = "nodejs"
+version = "26.4.0"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "4f4fbcacf6b1ff1a95deedba7bd7b2d79efecaa53a8ecb0530546dc9063fefbc"
+mirror = ""
+urls = ["https://nodejs.org/dist/v26.4.0/node-v26.4.0-darwin-arm64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "26.4.0"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "f221dab30d0e9d544332f06fbee2c62186c97d864d5cac8482dba34f1e38b8dc"
+mirror = ""
+urls = ["https://nodejs.org/dist/v26.4.0/node-v26.4.0-linux-x64.tar.gz"]
+
+[[artifact]]
+id = "nodejs"
+version = "26.4.0"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "773d9ec67266838270ddc105c2548ae8aaff28bc8fe6f34c55d1094043c4165e"
+mirror = ""
+urls = ["https://nodejs.org/dist/v26.4.0/node-v26.4.0-linux-arm64.tar.gz"]
+
+# phpMyAdmin: one zip for every OS (PHP code), EnvKit's mirror first, files.phpmyadmin.net as
+# the fallback.
+
+[[artifact]]
+id = "phpmyadmin"
+version = "5.2.3"
+os = "linux"
+arch = "x86_64"
+format = "zip"
+sha256 = "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/phpmyadmin-5.2.3.zip"
+urls = ["https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip"]
+
+[[artifact]]
+id = "phpmyadmin"
+version = "5.2.3"
+os = "linux"
+arch = "aarch64"
+format = "zip"
+sha256 = "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/phpmyadmin-5.2.3.zip"
+urls = ["https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip"]
+
+[[artifact]]
+id = "phpmyadmin"
+version = "5.2.3"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/phpmyadmin-5.2.3.zip"
+urls = ["https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip"]
+
+[[artifact]]
+id = "phpmyadmin"
+version = "5.2.3"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+sha256 = "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/phpmyadmin-5.2.3.zip"
+urls = ["https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip"]
+
+# Caddy 2.11.4, the second web server (Settings → Web server). A single static binary at the
+# archive root; the mirror copies are byte-identical to upstream.
+[[artifact]]
+id = "caddy"
+version = "2.11.4"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "527fbf917c39189a1e3b31d34fa955601680b2d5c8055d2a87b8b9588dec7bb9"
+mirror = ""
+urls = ["https://github.com/caddyserver/caddy/releases/download/v2.11.4/caddy_2.11.4_linux_amd64.tar.gz"]
+
+[[artifact]]
+id = "caddy"
+version = "2.11.4"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "52d42ae12b3462097e9868da6dfed3c9648ae12edd3b3638102312af84cb6904"
+mirror = ""
+urls = ["https://github.com/caddyserver/caddy/releases/download/v2.11.4/caddy_2.11.4_linux_arm64.tar.gz"]
+
+[[artifact]]
+id = "caddy"
+version = "2.11.4"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "1708333f79e274c7697285afe6d592ab39314e0b131e9ec6bea08ad27df62ebf"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/caddy-2.11.4.zip"
+urls = ["https://github.com/caddyserver/caddy/releases/download/v2.11.4/caddy_2.11.4_windows_amd64.zip"]
+
+[[artifact]]
+id = "caddy"
+version = "2.11.4"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "9efb0af2d6cf09cfb5053c0e51721b9b3d4956d346234f39368d943d25a3c9a7"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/caddy-2.11.4-darwin-arm64.tar.gz"
+urls = ["https://github.com/caddyserver/caddy/releases/download/v2.11.4/caddy_2.11.4_mac_arm64.tar.gz"]
+
+# Apache httpd 2.4.68 (Apache Lounge, Win64 VS18), the Windows-only web server. The zip holds
+# Apache24/ next to ReadMe.txt, so it installs as <version>/Apache24/. Apache Lounge rotates its
+# date-stamped builds out (this URL now answers a small HTML page), so the mirror is the source;
+# mod_fcgid is fetched separately (apache.rs).
+[[artifact]]
+id = "apache"
+version = "2.4.68"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "eac38a9f8d21b6ba0817cd1576a3d291cc771afd3c6a210d120bdea6f4aa4aeb"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/apache-2.4.68.zip"
+urls = ["https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.68-260617-Win64-VS18.zip"]
+
+# Apache httpd for macOS (arm64): EnvKit's own source build,
+# signed with EnvKit's Developer ID), libraries bundled; the mirror is the only source. The archive has
+# httpd-2.4.68-darwin-arm64/ at its root (manifests/macos/apache.toml looks one level down).
+[[artifact]]
+id = "apache"
+version = "2.4.68"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "82557b6c8ddb7b9760f6b6cd006fd4f00636861d657ee175ac460d62cca5425a"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/httpd-2.4.68-darwin-arm64.tar.gz"
+urls = []
+
+# FrankenPHP (Caddy with PHP embedded), the web server on Windows and macOS as in the Electron app
+# (FRANKENPHP_STATIC_VERSIONS); Linux has no entry. Windows: the upstream zip with frankenphp.exe,
+# the PHP DLLs and ext/ at its root. macOS: the bare static binary, saved as `frankenphp`. The
+# mirror copies are NOT byte-identical to upstream (other sizes), so no upstream fallback is
+# listed: its bytes would always fail this checksum.
+[[artifact]]
+id = "frankenphp"
+version = "1.12.7"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "23857fbef092471332a0eef0c6d7d3e7a9d6fc8e91e3a9f684b8d7d2c216e001"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/frankenphp-1.12.7.zip"
+urls = []
+
+[[artifact]]
+id = "frankenphp"
+version = "1.13.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "5695a7d2d5eade4788a84f98f26ca937931f3605b1e1806ee76c40a1e60b8626"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/frankenphp-1.13.0.zip"
+urls = []
+
+[[artifact]]
+id = "frankenphp"
+version = "1.12.7"
+os = "macos"
+arch = "aarch64"
+format = "raw"
+sha256 = "7b1d2fe6caa66988dedcb7c884be207f22579a4bc348ec50800975140ceac6d2"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/frankenphp-1.12.7-darwin-arm64"
+urls = []
+
+[[artifact]]
+id = "frankenphp"
+version = "1.13.0"
+os = "macos"
+arch = "aarch64"
+format = "raw"
+sha256 = "68b3ad1c85ddd248fa7fac0196077ce4c9957e4f880e1f54ac2367edd063dc1a"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/frankenphp-1.13.0-darwin-arm64"
+urls = []
+
+# MongoDB, the Electron app's default (7.0.14), from EnvKit's mirror. The Windows zip is the
+# official build (~620 MB); the macOS tarball is the arm64 build.
+[[artifact]]
+id = "mongodb"
+version = "7.0.14"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "8805f8b33801cd07b90118c25e507b0de21c6ad426b375fbe49e896ffc575d0e"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mongodb-7.0.14-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "mongodb"
+version = "7.0.14"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "59aa714af531e2b68ce01fa1be9999435fb9bc2b2002439f3271470113bdf7fe"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mongodb-7.0.14.zip"
+urls = []
+
+# Memcached, the Electron app's defaults: 1.6.45 for macOS (built for EnvKit, dylibs vendored) and
+# the 1.6.8 mingw build for Windows, both from EnvKit's mirror.
+[[artifact]]
+id = "memcached"
+version = "1.6.45"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "256268660b7d5ff1dffaeecda00105b2dd76d4d643d01a6d31511d6923f298aa"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/memcached-1.6.45-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "memcached"
+version = "1.6.8"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "48ec62cef718f0d73698414b783c0e4a69821013553ca00afe0eed324eb5994b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/memcached-1.6.8.zip"
+urls = ["https://github.com/jefyt/memcached-windows/releases/download/1.6.8_mingw_libressl/memcached-1.6.8-win64-mingw.zip"]
+
+# MinIO ("latest", the build EnvKit's mirror holds, as in the Electron app): one executable.
+[[artifact]]
+id = "minio"
+version = "latest"
+os = "macos"
+arch = "aarch64"
+format = "raw"
+sha256 = "7c3b3039b76e55a1b80935848ed83998d5e8d317374f87851f46a019ff5c0aa4"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/minio-latest-darwin-arm64"
+urls = []
+
+[[artifact]]
+id = "minio"
+version = "latest"
+os = "windows"
+arch = "x86_64"
+format = "raw"
+sha256 = "af709e6ba68488404e85acdd22a3030d0f5e56a108d4b27d744f18ceb50861b4"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/minio-latest-win-x64.exe"
+urls = []
+
+# SILO (pgsty/silo, the maintained MinIO fork), RELEASE.2026-10-18, from EnvKit's mirror.
+[[artifact]]
+id = "silo"
+version = "20261018000000.0.0"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "fdbc57117200c47d87d769301a32be54589844066028ec57efcc48c2886296f9"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/silo-20261018000000.0.0-darwin-arm64.tar.gz"
+urls = []
+
+[[artifact]]
+id = "silo"
+version = "20261018000000.0.0"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "f587c71255d8f760a3a7443933753a32f0f244ca22f384ab3962ead41d549526"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/silo-20261018000000.0.0.zip"
+urls = []
+
+# Mercure 1.1.2 (dunglas/mercure, a Caddy build with the hub): `mercure(.exe)` at the archive
+# root. macOS and Windows from EnvKit's mirror (Electron's MERCURE_STATIC_VERSIONS), Linux from
+# upstream. EnvKit runs it with its own Caddyfile (mercure.rs).
+[[artifact]]
+id = "mercure"
+version = "1.1.2"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "eaf29dc027da93df93f19ff3c780daa6f61992a120199f9d0a0c34e8fe44b961"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mercure-1.1.2-darwin-arm64.tar.gz"
+urls = ["https://github.com/dunglas/mercure/releases/download/v1.1.2/mercure_Darwin_arm64.tar.gz"]
+
+[[artifact]]
+id = "mercure"
+version = "1.1.2"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "0d8976aa87a5665243b30f4062fa3d7d776af3a1333a083096f595cb33d810c8"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/mercure-1.1.2.zip"
+urls = ["https://github.com/dunglas/mercure/releases/download/v1.1.2/mercure_Windows_x86_64.zip"]
+
+[[artifact]]
+id = "mercure"
+version = "1.1.2"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "64d67a1189c96c0131229e309679695086eca0d4cff0d14f9fef94f109438e30"
+mirror = ""
+urls = ["https://github.com/dunglas/mercure/releases/download/v1.1.2/mercure_Linux_x86_64.tar.gz"]
+
+[[artifact]]
+id = "mercure"
+version = "1.1.2"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "60a016f6e838c888f76081944e0607500e8d9f1eb280db6812838714e67a3abb"
+mirror = ""
+urls = ["https://github.com/dunglas/mercure/releases/download/v1.1.2/mercure_Linux_arm64.tar.gz"]
+
+# RustFS 1.0.3 (rustfs/rustfs, Apache-2.0): only `rustfs(.exe)` at the archive root. macOS and
+# Windows from EnvKit's mirror (Electron's RUSTFS_STATIC_VERSIONS), Linux the static musl build
+# from upstream.
+[[artifact]]
+id = "rustfs"
+version = "1.0.3"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+sha256 = "9ec6f2ad89df88db9b8889f59e37bb27f6b67c61ee8a97968dd90aaa2ac4dd30"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/rustfs-1.0.3-darwin-arm64.zip"
+urls = ["https://github.com/rustfs/rustfs/releases/download/1.0.3/rustfs-macos-aarch64-v1.0.3.zip"]
+
+[[artifact]]
+id = "rustfs"
+version = "1.0.3"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "c72e573b8dbadd1b294d76b46a33ff296afde01a52c3c321da579e74edf5ed32"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/rustfs-1.0.3.zip"
+urls = ["https://github.com/rustfs/rustfs/releases/download/1.0.3/rustfs-windows-x86_64-v1.0.3.zip"]
+
+[[artifact]]
+id = "rustfs"
+version = "1.0.3"
+arch = "x86_64"
+format = "zip"
+sha256 = "29a083f156fe1a246f0336afe16ff77fffe587628e97339448d8f4fba38dba54"
+mirror = ""
+urls = ["https://github.com/rustfs/rustfs/releases/download/1.0.3/rustfs-linux-x86_64-musl-v1.0.3.zip"]
+
+[[artifact]]
+id = "rustfs"
+version = "1.0.3"
+arch = "aarch64"
+format = "zip"
+sha256 = "28e973c6e630dfa1c7a6d7af86b360e598a34c476d34a0dcbcfbeb70b1f06747"
+mirror = ""
+urls = ["https://github.com/rustfs/rustfs/releases/download/1.0.3/rustfs-linux-aarch64-musl-v1.0.3.zip"]
+
+# Valkey 9.1.2 (valkey-io/valkey, BSD-3-Clause), the open-source Redis fork: next to Redis, on its
+# own port 6380 (valkey.rs). macOS from EnvKit's mirror, built from the release source (upstream has
+# no macOS binary, so no fallback) for macOS 12; the older valkey-9.1.2-darwin-arm64.tar.gz there, which
+# the classic app pins, needs macOS 27. Linux is upstream's own build for Ubuntu 22.04
+# ("jammy", glibc 2.34, OpenSSL 3), checked against its .sha256. No Windows build exists.
+[[artifact]]
+id = "valkey"
+version = "9.1.2"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "03a75b59fa1886bbd3077174dcbae02997eafaf4ed2ff5ed80288fbeb089950e"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/valkey-9.1.2-darwin-arm64-macos12.tar.gz"
+urls = []
+
+[[artifact]]
+id = "valkey"
+version = "9.1.2"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "33687af7a5457459a16c207a9c1971fc70f67e6ec1f011a876094b790741bd63"
+mirror = ""
+urls = ["https://download.valkey.io/releases/valkey-9.1.2-jammy-x86_64.tar.gz"]
+
+[[artifact]]
+id = "valkey"
+version = "9.1.2"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "a3dcac64815b2ed907b3942343ba51f34877de2d58e809435226f6b03686a5a1"
+mirror = ""
+urls = ["https://download.valkey.io/releases/valkey-9.1.2-jammy-arm64.tar.gz"]
+
+# Typesense 30.2 (typesense/typesense, GPL-3.0): one `typesense-server` at the archive root
+# (typesense.rs). macOS from EnvKit's mirror (upstream's own archive, same sha256; minos 13.1, so
+# macOS 13 and later), Linux from upstream (~140 MB). No native Windows build exists (upstream: Docker or WSL).
+[[artifact]]
+id = "typesense"
+version = "30.2"
+os = "macos13"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "7d8d6d0c33930ad20ea23dd184250547b16615944be891b2078e8a075152fa7e"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/typesense-30.2-darwin-arm64.tar.gz"
+urls = ["https://dl.typesense.org/releases/30.2/typesense-server-30.2-darwin-arm64.tar.gz"]
+
+[[artifact]]
+id = "typesense"
+version = "30.2"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "cd791605e7c6cc7be457794f534cd4b9f9d361781adb10e40020efc22840ebc3"
+mirror = ""
+urls = ["https://dl.typesense.org/releases/30.2/typesense-server-30.2-linux-amd64.tar.gz"]
+
+[[artifact]]
+id = "typesense"
+version = "30.2"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "a9b9d6e2927c863900306290e8532c17f66bdff34ef2ad043b24ed4ccec8a6bc"
+mirror = ""
+urls = ["https://dl.typesense.org/releases/30.2/typesense-server-30.2-linux-arm64.tar.gz"]
+
+# OpenSearch 3.10.1 (opensearch-project, Apache-2.0), Windows only (#106): the `opensearch-min`
+# zip (the core engine with its bundled JDK, no plugins, ~250 MB; the full bundle is 1 GB), from
+# EnvKit's mirror, upstream's distribution build of the 3.10.1 release as the fallback. No macOS
+# build is published. EnvKit runs bin/opensearch.bat with its own config folder (opensearch.rs).
+[[artifact]]
+id = "opensearch"
+version = "3.10.1"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "ed3090cbeb2b7ca40fed9f5cb0449f965f7eab2c314cae9daea755d1e385968f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/opensearch-3.10.1.zip"
+urls = ["https://ci.opensearch.org/ci/dbc/distribution-build-opensearch/3.10.1/12372/windows/x64/zip/builds/opensearch/dist/opensearch-min-3.10.1-windows-x64.zip"]
+
+# RabbitMQ 4.4.1 (rabbitmq/rabbitmq-server, MPL-2.0), Windows only (#106): the
+# rabbitmq-server-windows zip, run in the foreground on EnvKit's Erlang below (rabbitmq.rs).
+[[artifact]]
+id = "rabbitmq"
+version = "4.4.1"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "510769c9e0c82e8a86eeb3979d4fcebc3668f332e5dc0cca955b301a2e84fab4"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/rabbitmq-4.4.1.zip"
+urls = ["https://github.com/rabbitmq/rabbitmq-server/releases/download/v4.4.1/rabbitmq-server-windows-4.4.1.zip"]
+
+# Erlang/OTP 28.5.0.9 (erlang/otp, Apache-2.0): RabbitMQ 4.4's runtime, installed with it (not a
+# service of its own). Upstream's portable Windows zip (bin\erl.exe at the top, no installer).
+[[artifact]]
+id = "erlang"
+version = "28.5.0.9"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "c0c2fbb07187b32a2c6f22a15135abafc20f638886838e0902895d502ddc728f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/erlang-28.5.0.9.zip"
+urls = ["https://github.com/erlang/otp/releases/download/OTP-28.5.0.9/otp_win64_28.5.0.9.zip"]
+
+# Apache Tomcat (Apache-2.0): one shared servlet container on EnvKit's Java (tomcat.rs). The
+# platform-independent distribution: upstream's .zip on Windows, its .tar.gz elsewhere (checked
+# against Apache's .sha512). Mirror slots name the assets awaiting upload; upstream answers until then.
+
+[[artifact]]
+id = "tomcat"
+version = "10.1.63"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "53e95acfa0c9b25c1a47ca1f378ed2cb861e877c1e796547c6e75658be4ba488"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/tomcat-10.1.63.zip"
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.63/bin/apache-tomcat-10.1.63.zip"]
+
+[[artifact]]
+id = "tomcat"
+version = "10.1.63"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "3672298a13a4ae32ea0608cf90a570e1ee1b7301395af088178dc5c91383d72a"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/tomcat-10.1.63-darwin-arm64.tar.gz"
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.63/bin/apache-tomcat-10.1.63.tar.gz"]
+
+[[artifact]]
+id = "tomcat"
+version = "10.1.63"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "3672298a13a4ae32ea0608cf90a570e1ee1b7301395af088178dc5c91383d72a"
+mirror = ""
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.63/bin/apache-tomcat-10.1.63.tar.gz"]
+
+[[artifact]]
+id = "tomcat"
+version = "10.1.63"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "3672298a13a4ae32ea0608cf90a570e1ee1b7301395af088178dc5c91383d72a"
+mirror = ""
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.63/bin/apache-tomcat-10.1.63.tar.gz"]
+
+[[artifact]]
+id = "tomcat"
+version = "11.0.30"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "c7dace8a2bb1b035646adaec4726550fa53196274e21057b4bf8a95e9267cc54"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/tomcat-11.0.30.zip"
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.30/bin/apache-tomcat-11.0.30.zip"]
+
+[[artifact]]
+id = "tomcat"
+version = "11.0.30"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "254ffe90fbf244eab5190ba33536c08045aed4165c518dd25fd85eb71af6d486"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/tomcat-11.0.30-darwin-arm64.tar.gz"
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.30/bin/apache-tomcat-11.0.30.tar.gz"]
+
+[[artifact]]
+id = "tomcat"
+version = "11.0.30"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "254ffe90fbf244eab5190ba33536c08045aed4165c518dd25fd85eb71af6d486"
+mirror = ""
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.30/bin/apache-tomcat-11.0.30.tar.gz"]
+
+[[artifact]]
+id = "tomcat"
+version = "11.0.30"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "254ffe90fbf244eab5190ba33536c08045aed4165c518dd25fd85eb71af6d486"
+mirror = ""
+urls = ["https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.30/bin/apache-tomcat-11.0.30.tar.gz"]
+
+# Language runtimes (Electron's go/bun/deno/rust/python services): installed and made active,
+# never started; the version folder's binary is recorded in services.<id>.binary as Electron does.
+# Go, Bun and Deno: the mirror holds upstream's own archives (same sha256), upstream is the fallback.
+
+[[artifact]]
+id = "go"
+version = "1.26.8"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "b92c3b2adae85a11ba71fe7216daf0d84e82af4c8ab6c5625807f28622043a59"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/go-1.26.8.zip"
+urls = ["https://go.dev/dl/go1.26.8.windows-amd64.zip"]
+
+[[artifact]]
+id = "go"
+version = "1.26.8"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "a012b25b571bd0138a03dcd25375ceba866fe5ca822f426d2c66a4de56fd3f4b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/go-1.26.8-darwin-arm64.tar.gz"
+urls = ["https://go.dev/dl/go1.26.8.darwin-arm64.tar.gz"]
+
+[[artifact]]
+id = "go"
+version = "1.26.8"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b"
+mirror = ""
+urls = ["https://go.dev/dl/go1.26.8.linux-amd64.tar.gz"]
+
+[[artifact]]
+id = "go"
+version = "1.26.8"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "211ffced9dcb9633a55eac6364816ec0ddd951389a740e88fa8b3337971bdda0"
+mirror = ""
+urls = ["https://go.dev/dl/go1.26.8.linux-arm64.tar.gz"]
+
+[[artifact]]
+id = "go"
+version = "1.27.1"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/go-1.27.1.zip"
+urls = ["https://go.dev/dl/go1.27.1.windows-amd64.zip"]
+
+[[artifact]]
+id = "go"
+version = "1.27.1"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "ee215d57e0ec269c60cc9ceca68e6bda321ba9ee5afe24f4b0988703c2d87d12"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/go-1.27.1-darwin-arm64.tar.gz"
+urls = ["https://go.dev/dl/go1.27.1.darwin-arm64.tar.gz"]
+
+[[artifact]]
+id = "go"
+version = "1.27.1"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445"
+mirror = ""
+urls = ["https://go.dev/dl/go1.27.1.linux-amd64.tar.gz"]
+
+[[artifact]]
+id = "go"
+version = "1.27.1"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec"
+mirror = ""
+urls = ["https://go.dev/dl/go1.27.1.linux-arm64.tar.gz"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.2"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "ce4c17497b2f29712a99d3d53f028de28cd42e3bacb8589599e7f000e49b6405"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/bun-1.4.2.zip"
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-windows-x64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.2"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+sha256 = "90987a3a16d7db556d886ac3d551e7b6d3edf0a1cf43acaed622e8676be1d12f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/bun-1.4.2-darwin-arm64.zip"
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-darwin-aarch64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.2"
+arch = "x86_64"
+format = "zip"
+sha256 = "36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913"
+mirror = ""
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.2"
+arch = "aarch64"
+format = "zip"
+sha256 = "54328bbc2d9c8e0c9f892c544d66c57a83b84139e34909e5ee81758f1ac8fda7"
+mirror = ""
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-aarch64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.5"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/bun-1.4.5.zip"
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.5"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+sha256 = "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/bun-1.4.5-darwin-arm64.zip"
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.5"
+os = "linux"
+arch = "x86_64"
+format = "zip"
+sha256 = "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
+mirror = ""
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"]
+
+[[artifact]]
+id = "bun"
+version = "1.4.5"
+os = "linux"
+arch = "aarch64"
+format = "zip"
+sha256 = "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84"
+mirror = ""
+urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip"]
+
+[[artifact]]
+id = "deno"
+version = "2.9.6"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "15e5300b0ba3c3695a7621d90160a746ec9e710228cee639afa9d580f6e3cd11"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/deno-2.9.6.zip"
+urls = ["https://github.com/denoland/deno/releases/download/v2.9.6/deno-x86_64-pc-windows-msvc.zip"]
+
+[[artifact]]
+id = "deno"
+version = "2.9.6"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+sha256 = "213a2f304f04d3c9cb5220669afad138f60a5aab1fe80962abdeb8f35807a472"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/deno-2.9.6-darwin-arm64.zip"
+urls = ["https://github.com/denoland/deno/releases/download/v2.9.6/deno-aarch64-apple-darwin.zip"]
+
+[[artifact]]
+id = "deno"
+version = "2.9.6"
+arch = "x86_64"
+format = "zip"
+sha256 = "394f07f4da2bebe6ce6f1e7ce0fa16429b29b08c35e3fac3fe25972676dff4b2"
+mirror = ""
+urls = ["https://github.com/denoland/deno/releases/download/v2.9.6/deno-x86_64-unknown-linux-gnu.zip"]
+
+[[artifact]]
+id = "deno"
+version = "2.9.6"
+arch = "aarch64"
+format = "zip"
+sha256 = "9a46afc6c392c7cd2ff71a31558935545b46408d0e87f7a86908c712721c046e"
+mirror = ""
+urls = ["https://github.com/denoland/deno/releases/download/v2.9.6/deno-aarch64-unknown-linux-gnu.zip"]
+
+# Rust: the mirror archives are already one prefix (bin/rustc, lib/rustlib), unlike upstream's
+# standalone tarball, so there is no upstream fallback for them (another sha256). Linux takes
+# upstream's standalone tarball; its components are merged into one prefix after extraction.
+
+[[artifact]]
+id = "rust"
+version = "1.99.1"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "5e7c05afe2e8feb49a9ba022fcc423031664de3c81102ae2269a8da43c78f399"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/rust-1.99.1.zip"
+urls = []
+
+[[artifact]]
+id = "rust"
+version = "1.99.1"
+os = "macos"
+arch = "aarch64"
+format = "tar.xz"
+sha256 = "9933581886f4f25ff1d542db0cc63b24d63099ce6d1b7a05b4c37a675220b961"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/rust-1.99.1-darwin-arm64.tar.xz"
+urls = []
+
+[[artifact]]
+id = "rust"
+version = "1.99.1"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "aded4e6c1d580415e7b594a3080d8e23e9cbe06f159f97e300aa6875211f71bf"
+mirror = ""
+urls = ["https://static.rust-lang.org/dist/rust-1.99.1-x86_64-unknown-linux-gnu.tar.gz"]
+
+[[artifact]]
+id = "rust"
+version = "1.99.1"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "703b190f0d723ae68985797f3bb5f62f01b1723f138464c6f30f32b766eb0abf"
+mirror = ""
+urls = ["https://static.rust-lang.org/dist/rust-1.99.1-aarch64-unknown-linux-gnu.tar.gz"]
+
+# Java: Eclipse Temurin JDK (Adoptium, GPLv2 with the Classpath Exception), the two LTS lines.
+# `mirror` names our copy of upstream's own archives (same sha256, checked against Adoptium's
+# .sha256.txt); when the copy is missing, upstream answers.
+# The macOS tarball keeps the JDK under Contents/Home (runtimes::configure_java flattens it).
+
+[[artifact]]
+id = "java"
+version = "21.0.13.1"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/java-21.0.13.1.zip"
+urls = ["https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip"]
+
+[[artifact]]
+id = "java"
+version = "21.0.13.1"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/java-21.0.13.1-darwin-arm64.tar.gz"
+urls = ["https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"]
+
+[[artifact]]
+id = "java"
+version = "21.0.13.1"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+mirror = ""
+urls = ["https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz"]
+
+[[artifact]]
+id = "java"
+version = "21.0.13.1"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1"
+mirror = ""
+urls = ["https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz"]
+
+[[artifact]]
+id = "java"
+version = "25.0.5.1"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/java-25.0.5.1.zip"
+urls = ["https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip"]
+
+[[artifact]]
+id = "java"
+version = "25.0.5.1"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/java-25.0.5.1-darwin-arm64.tar.gz"
+urls = ["https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz"]
+
+[[artifact]]
+id = "java"
+version = "25.0.5.1"
+arch = "x86_64"
+format = "tar.gz"
+sha256 = "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+mirror = ""
+urls = ["https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"]
+
+[[artifact]]
+id = "java"
+version = "25.0.5.1"
+arch = "aarch64"
+format = "tar.gz"
+sha256 = "c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984"
+mirror = ""
+urls = ["https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"]
+
+# Python: Windows only, the embeddable zip from the mirror (macOS and Linux use the system's
+# python3, as in Electron). Made usable after extraction: import site, the script-folder hook, pip.
+
+[[artifact]]
+id = "python"
+version = "3.11.9"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/python-3.11.9.zip"
+urls = []
+
+[[artifact]]
+id = "python"
+version = "3.12.10"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/python-3.12.10.zip"
+urls = []
+
+[[artifact]]
+id = "python"
+version = "3.13.8"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "3de305b550bdc582f7c31a0f286f5b08c453ae5628ef2800a1bb1f86a42b746c"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/python-3.13.8.zip"
+urls = []
+
+[[artifact]]
+id = "python"
+version = "3.14.6"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+sha256 = "df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/python-3.14.6.zip"
+urls = []
+
+# Typed versions (Service -> Settings -> Custom version, `envkit install rustfs 1.0.5`):
+# a version no catalog lists is fetched from these GitHub release files, its sha256 taken
+# from GitHub's own digest (remote_catalog.rs). Only for services whose upstream names its
+# files the same way for every release. The remote catalog can add or fix templates.
+[[template]]
+id = "rustfs"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/rustfs/rustfs/releases/download/{v}/rustfs-windows-x86_64-v{v}.zip"
+
+[[template]]
+id = "rustfs"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+url = "https://github.com/rustfs/rustfs/releases/download/{v}/rustfs-macos-aarch64-v{v}.zip"
+
+[[template]]
+id = "rustfs"
+os = "linux"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/rustfs/rustfs/releases/download/{v}/rustfs-linux-x86_64-musl-v{v}.zip"
+
+[[template]]
+id = "rustfs"
+os = "linux"
+arch = "aarch64"
+format = "zip"
+url = "https://github.com/rustfs/rustfs/releases/download/{v}/rustfs-linux-aarch64-musl-v{v}.zip"
+
+[[template]]
+id = "mailpit"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/axllent/mailpit/releases/download/v{v}/mailpit-windows-amd64.zip"
+
+[[template]]
+id = "mailpit"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+url = "https://github.com/axllent/mailpit/releases/download/v{v}/mailpit-darwin-arm64.tar.gz"
+
+[[template]]
+id = "mailpit"
+os = "linux"
+arch = "x86_64"
+format = "tar.gz"
+url = "https://github.com/axllent/mailpit/releases/download/v{v}/mailpit-linux-amd64.tar.gz"
+
+[[template]]
+id = "mailpit"
+os = "linux"
+arch = "aarch64"
+format = "tar.gz"
+url = "https://github.com/axllent/mailpit/releases/download/v{v}/mailpit-linux-arm64.tar.gz"
+
+[[template]]
+id = "mercure"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/dunglas/mercure/releases/download/v{v}/mercure_Windows_x86_64.zip"
+
+[[template]]
+id = "mercure"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+url = "https://github.com/dunglas/mercure/releases/download/v{v}/mercure_Darwin_arm64.tar.gz"
+
+[[template]]
+id = "mercure"
+os = "linux"
+arch = "x86_64"
+format = "tar.gz"
+url = "https://github.com/dunglas/mercure/releases/download/v{v}/mercure_Linux_x86_64.tar.gz"
+
+[[template]]
+id = "mercure"
+os = "linux"
+arch = "aarch64"
+format = "tar.gz"
+url = "https://github.com/dunglas/mercure/releases/download/v{v}/mercure_Linux_arm64.tar.gz"
+
+[[template]]
+id = "caddy"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/caddyserver/caddy/releases/download/v{v}/caddy_{v}_windows_amd64.zip"
+
+[[template]]
+id = "caddy"
+os = "macos"
+arch = "aarch64"
+format = "tar.gz"
+url = "https://github.com/caddyserver/caddy/releases/download/v{v}/caddy_{v}_mac_arm64.tar.gz"
+
+[[template]]
+id = "caddy"
+os = "linux"
+arch = "x86_64"
+format = "tar.gz"
+url = "https://github.com/caddyserver/caddy/releases/download/v{v}/caddy_{v}_linux_amd64.tar.gz"
+
+[[template]]
+id = "caddy"
+os = "linux"
+arch = "aarch64"
+format = "tar.gz"
+url = "https://github.com/caddyserver/caddy/releases/download/v{v}/caddy_{v}_linux_arm64.tar.gz"
+
+[[template]]
+id = "bun"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{v}/bun-windows-x64.zip"
+
+[[template]]
+id = "bun"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{v}/bun-darwin-aarch64.zip"
+
+[[template]]
+id = "bun"
+os = "linux"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{v}/bun-linux-x64.zip"
+
+[[template]]
+id = "bun"
+os = "linux"
+arch = "aarch64"
+format = "zip"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{v}/bun-linux-aarch64.zip"
+
+[[template]]
+id = "deno"
+os = "windows"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/denoland/deno/releases/download/v{v}/deno-x86_64-pc-windows-msvc.zip"
+
+[[template]]
+id = "deno"
+os = "macos"
+arch = "aarch64"
+format = "zip"
+url = "https://github.com/denoland/deno/releases/download/v{v}/deno-aarch64-apple-darwin.zip"
+
+[[template]]
+id = "deno"
+os = "linux"
+arch = "x86_64"
+format = "zip"
+url = "https://github.com/denoland/deno/releases/download/v{v}/deno-x86_64-unknown-linux-gnu.zip"
+
+[[template]]
+id = "deno"
+os = "linux"
+arch = "aarch64"
+format = "zip"
+url = "https://github.com/denoland/deno/releases/download/v{v}/deno-aarch64-unknown-linux-gnu.zip"

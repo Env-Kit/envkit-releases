@@ -1,0 +1,6 @@
+Usage: envkit sites [options]
+
+List registered projects
+
+Options:
+  -h, --help  display help for command

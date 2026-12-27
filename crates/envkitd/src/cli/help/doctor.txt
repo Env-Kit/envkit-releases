@@ -1,0 +1,9 @@
+Usage: envkit doctor [options] [site]
+
+Check the environment (services, ports, HTTPS trust, PATH, data dir); with a
+site name or "." also its .env, APP_KEY, dependencies, PHP, extensions and
+database. Read-only; exits 1 when a check fails
+
+Options:
+  --json      print the report as JSON
+  -h, --help  display help for command

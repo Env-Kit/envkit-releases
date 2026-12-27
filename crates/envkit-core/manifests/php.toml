@@ -1,0 +1,12 @@
+# PHP-FPM. PHP_INI_SCAN_DIR is emptied so a distro conf.d can't load extensions
+# a second time ("Cannot load Zend OPcache - it was already loaded").
+id = "php"
+label = "PHP-FPM"
+kind = "runtime"
+binaries = ["/usr/sbin/php-fpm*", "php-fpm"]
+args = ["--nodaemonize", "--fpm-config", "{data}/conf/php/php-fpm.conf", "-c", "{data}/conf/php/php.ini"]
+ports = ["php_fpm"]
+ready = { kind = "tcp", port = "php_fpm" }
+stop = { signal = "QUIT", timeout_secs = 10 }
+env = { PHP_INI_SCAN_DIR = "" }
+version_args = ["-v"]

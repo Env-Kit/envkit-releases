@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+# Compared byte for byte by tests: keep the committed bytes.
+crates/envkit-core/tests/fixtures/** -text

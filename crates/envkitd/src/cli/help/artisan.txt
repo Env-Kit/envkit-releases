@@ -1,0 +1,6 @@
+Usage: envkit artisan [options]
+
+Run php artisan in the site root containing cwd
+
+Options:
+  -h, --help  display help for command

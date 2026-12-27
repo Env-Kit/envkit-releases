@@ -1,0 +1,12 @@
+{
+  "jobs": [
+    {
+      "id": "9b94bd35-4932-492e-8732-7f2cd4a8fa55",
+      "name": "Backup",
+      "schedule": "0 3 * * *",
+      "command": "php artisan backup:run",
+      "enabled": true,
+      "site": "shop"
+    }
+  ]
+}

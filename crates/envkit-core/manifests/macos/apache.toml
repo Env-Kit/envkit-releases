@@ -1,0 +1,17 @@
+# Apache httpd for macOS (arm64): EnvKit's own source build from the services mirror
+# (modules as modules/*.so, libraries bundled next to
+# bin/httpd, the build's own paths in httpd.conf turned into ${SRVROOT}). httpd.conf is the
+# install's own, patched before every start (apache.rs), and Includes the vhosts rendered on
+# every apply. PHP is the version's php-fpm unit, reached through mod_proxy_fcgi, so the php
+# units run as they do under nginx. -DFOREGROUND keeps httpd under the supervisor (it would
+# daemonize otherwise); a changed config restarts it, as on Windows.
+id = "apache"
+label = "Apache"
+kind = "web"
+install = "apache"
+binaries = ["{active:apache}/*/bin/httpd", "{active:apache}/bin/httpd"]
+args = ["-d", "{root}", "-f", "{root}/conf/httpd.conf", "-DFOREGROUND"]
+ports = ["apache_http", "apache_https"]
+ready = { kind = "tcp", port = "apache_http" }
+stop = { signal = "TERM", timeout_secs = 10 }
+version_args = ["-v"]

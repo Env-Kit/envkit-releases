@@ -1,0 +1,18 @@
+# PostgreSQL for macOS from the EDB binaries archive (the Electron app's macOS catalog entry). Its
+# cluster is `data/` next to `bin/`, as in the Electron app, made by initdb with the Electron
+# app's options only while PG_VERSION is missing. Stop is the fast shutdown (INT).
+id = "postgres"
+label = "PostgreSQL"
+kind = "database"
+install = "postgres"
+binaries = ["{active:postgres}/bin/postgres", "{active:postgres}/*/bin/postgres"]
+args = ["-D", "{root}/data", "-p", "{port:postgres}", "-h", "127.0.0.1", "-k", "{data}/run"]
+ports = ["postgres"]
+ready = { kind = "postgres", port = "postgres" }
+stop = { signal = "INT", timeout_secs = 20 }
+version_args = ["--version"]
+
+[init]
+creates = "{root}/data/PG_VERSION"
+binaries = ["{active:postgres}/bin/initdb", "{active:postgres}/*/bin/initdb"]
+args = ["-D", "{root}/data", "-U", "postgres", "-E", "UTF8", "--locale=C", "-A", "trust"]

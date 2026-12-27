@@ -1,0 +1,29 @@
+[package]
+name = "envkit-helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Privileged helper for envkitd: hosts block, CA trust (Linux: pkexec, low-port binaries too; Windows: run elevated)."
+
+[features]
+# Test builds only: ENVKIT_HOSTS_FILE replaces the Windows hosts file. Never in a shipped helper.
+test-seams = []
+
+[dependencies]
+# Reads the certificate that ca-install is about to trust (the version envkit-core uses).
+x509-parser = "0.16"
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+envkit-platform.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

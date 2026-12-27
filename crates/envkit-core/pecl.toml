@@ -1,0 +1,577 @@
+# PHP extensions EnvKit installs beside a PHP version (Electron's src/engine/pecl-installer.ts,
+# ioncube.ts and sourceguardian.ts). Compiled in; a test parses it.
+#
+# PECL: Windows DLL builds only, resolved at install time from the php.net release listings
+# (`bases`, walked newest version first, matched on PHP major.minor, thread safety, toolset and
+# x64). They are not mirrored and php.net publishes no checksums, so, as in the Electron app,
+# a PECL zip is checked only for being a zip and for loading into PHP.
+#
+# Loaders (ionCube, SourceGuardian): fixed archives, re-hosted byte-identical on the
+# envkit-releases `services` prerelease (mirror first) with the vendor's own URL as the fallback.
+# Every candidate must match `sha256`; the vendor URLs are unversioned, so the fallback only
+# works while the vendor still serves the same build.
+
+[pecl]
+bases = ["https://downloads.php.net/~windows/pecl/releases", "https://windows.php.net/downloads/pecl/releases"]
+
+# Native runtimes a DLL needs beyond PHP, shown under the row and appended to a load failure.
+[notes]
+oracle = "Needs the Oracle Instant Client (Basic or Basic Light, 64-bit) installed and its folder on PATH — the DLL links against oci.dll. Download: oracle.com/database/technologies/instant-client.html"
+sqlsrv = "Loads on its own; connecting needs the Microsoft ODBC Driver 17 or 18 for SQL Server installed."
+
+[[package]]
+pecl = "redis"
+label = "Redis — key/value cache & store"
+ini = "redis"
+
+[[package]]
+pecl = "xdebug"
+label = "Xdebug — step debugger & profiler"
+ini = "xdebug"
+zend = true
+
+[[package]]
+pecl = "apcu"
+label = "APCu — in-memory user cache"
+ini = "apcu"
+
+[[package]]
+pecl = "memcached"
+label = "Memcached — memcached client"
+ini = "memcached"
+
+[[package]]
+pecl = "memcache"
+label = "Memcache — legacy memcached client"
+ini = "memcache"
+
+[[package]]
+pecl = "imagick"
+label = "Imagick — ImageMagick image processing"
+ini = "imagick"
+
+[[package]]
+pecl = "imap"
+label = "IMAP — mailbox access (imap_open; unbundled since PHP 8.4)"
+ini = "imap"
+
+[[package]]
+pecl = "oci8"
+label = "OCI8 — Oracle Database driver (unbundled since PHP 8.4)"
+ini = "oci8_19"
+requires = "oracle"
+
+[[package]]
+pecl = "pdo_oci"
+label = "PDO_OCI — Oracle PDO driver (unbundled since PHP 8.4)"
+ini = "pdo_oci"
+requires = "oracle"
+
+[[package]]
+pecl = "sqlsrv"
+label = "SQLSRV — Microsoft SQL Server driver"
+ini = "sqlsrv"
+requires = "sqlsrv"
+
+[[package]]
+pecl = "pdo_sqlsrv"
+label = "PDO_SQLSRV — Microsoft SQL Server PDO driver"
+ini = "pdo_sqlsrv"
+requires = "sqlsrv"
+
+[[package]]
+pecl = "mongodb"
+label = "MongoDB — MongoDB driver"
+ini = "mongodb"
+
+[[package]]
+pecl = "igbinary"
+label = "Igbinary — compact serializer"
+ini = "igbinary"
+
+[[package]]
+pecl = "msgpack"
+label = "MessagePack — binary serializer"
+ini = "msgpack"
+
+[[package]]
+pecl = "amqp"
+label = "AMQP — RabbitMQ / AMQP client"
+ini = "amqp"
+
+[[package]]
+pecl = "rdkafka"
+label = "rdkafka — Apache Kafka client"
+ini = "rdkafka"
+
+[[package]]
+pecl = "grpc"
+label = "gRPC — gRPC transport"
+ini = "grpc"
+
+[[package]]
+pecl = "protobuf"
+label = "Protobuf — Protocol Buffers"
+ini = "protobuf"
+
+[[package]]
+pecl = "yaml"
+label = "YAML — YAML parser/emitter"
+ini = "yaml"
+
+[[package]]
+pecl = "zstd"
+label = "Zstd — Zstandard compression"
+ini = "zstd"
+
+[[package]]
+pecl = "lz4"
+label = "LZ4 — fast compression"
+ini = "lz4"
+
+[[package]]
+pecl = "ssh2"
+label = "SSH2 — libssh2 bindings"
+ini = "ssh2"
+
+[[package]]
+pecl = "uuid"
+label = "UUID — libuuid bindings"
+ini = "uuid"
+
+[[package]]
+pecl = "ds"
+label = "Data Structures — efficient collections"
+ini = "ds"
+
+[[package]]
+pecl = "event"
+label = "Event — libevent bindings"
+ini = "event"
+
+[[package]]
+pecl = "ev"
+label = "Ev — libev event loop"
+ini = "ev"
+
+[[package]]
+pecl = "pcov"
+label = "PCOV — fast code coverage"
+ini = "pcov"
+
+[[package]]
+pecl = "uopz"
+label = "uopz — runtime hooks (testing)"
+ini = "uopz"
+
+[[package]]
+pecl = "mailparse"
+label = "Mailparse — parse MIME mail"
+ini = "mailparse"
+
+[[package]]
+pecl = "oauth"
+label = "OAuth — OAuth 1.0 consumer"
+ini = "oauth"
+
+[[package]]
+pecl = "yac"
+label = "Yac — lockless shared-memory cache"
+ini = "yac"
+
+[[package]]
+pecl = "swoole"
+label = "Swoole — async/coroutine runtime"
+ini = "swoole"
+
+[[package]]
+pecl = "xlswriter"
+label = "xlswriter — write Excel files"
+ini = "xlswriter"
+
+[[package]]
+pecl = "sodium"
+label = "Sodium — libsodium crypto"
+ini = "sodium"
+
+[[package]]
+pecl = "gmagick"
+label = "Gmagick — GraphicsMagick"
+ini = "gmagick"
+
+[[package]]
+pecl = "parallel"
+label = "parallel — parallel concurrency"
+ini = "parallel"
+
+[[package]]
+pecl = "opentelemetry"
+label = "OpenTelemetry — tracing/metrics"
+ini = "opentelemetry"
+
+
+# ionCube Loader: Windows only, one zip per Visual C++ toolset and thread safety, each holding
+# the PHP minors built with that toolset (ioncube_loader_win_<minor>.dll).
+
+[[loader]]
+kind = "ioncube"
+name = "ioncube_loaders_win_nonts_vc15_x86-64.zip"
+os = "windows"
+arch = "x86_64"
+thread_safe = false
+toolset = "vc15"
+sha256 = "db9091fd83e02d4c30c4060a27b8fe0dbb195732512ead65e241c99d6169117d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/ioncube_loaders_win_nonts_vc15_x86-64.zip"
+urls = ["https://downloads.ioncube.com/loader_downloads/ioncube_loaders_win_nonts_vc15_x86-64.zip"]
+
+[[loader]]
+kind = "ioncube"
+name = "ioncube_loaders_win_nonts_vc16_x86-64.zip"
+os = "windows"
+arch = "x86_64"
+thread_safe = false
+toolset = "vc16"
+sha256 = "23e3e417cd3e373e8c778da3e94a9baf4f594c219ad950ac45405dc24d95d732"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/ioncube_loaders_win_nonts_vc16_x86-64.zip"
+urls = ["https://downloads.ioncube.com/loader_downloads/ioncube_loaders_win_nonts_vc16_x86-64.zip"]
+
+[[loader]]
+kind = "ioncube"
+name = "ioncube_loaders_win_nonts_vc17_x86-64.zip"
+os = "windows"
+arch = "x86_64"
+thread_safe = false
+toolset = "vc17"
+sha256 = "83fd9fa1704b12627697bf10f0ba310d920a039f617e178d6a79d306ca1dcbd7"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/ioncube_loaders_win_nonts_vc17_x86-64.zip"
+urls = ["https://downloads.ioncube.com/loader_downloads/ioncube_loaders_win_nonts_vc17_x86-64.zip"]
+
+[[loader]]
+kind = "ioncube"
+name = "ioncube_loaders_win_vc15_x86-64.zip"
+os = "windows"
+arch = "x86_64"
+thread_safe = true
+toolset = "vc15"
+sha256 = "035158249771acfddbeb95687e53857287df8e0223dd679c12eb89fb99af4f8d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/ioncube_loaders_win_vc15_x86-64.zip"
+urls = ["https://downloads.ioncube.com/loader_downloads/ioncube_loaders_win_vc15_x86-64.zip"]
+
+[[loader]]
+kind = "ioncube"
+name = "ioncube_loaders_win_vc16_x86-64.zip"
+os = "windows"
+arch = "x86_64"
+thread_safe = true
+toolset = "vc16"
+sha256 = "0c3279fbc9fb35d791ff92b8f79d9b0542f9723a4ace1d745162c012af49a53f"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/ioncube_loaders_win_vc16_x86-64.zip"
+urls = ["https://downloads.ioncube.com/loader_downloads/ioncube_loaders_win_vc16_x86-64.zip"]
+
+[[loader]]
+kind = "ioncube"
+name = "ioncube_loaders_win_vc17_x86-64.zip"
+os = "windows"
+arch = "x86_64"
+thread_safe = true
+toolset = "vc17"
+sha256 = "783b4d7a0946aadfa284f8d085531a2ab7ac6f0f3964db51a1771849f24af566"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/ioncube_loaders_win_vc17_x86-64.zip"
+urls = ["https://downloads.ioncube.com/loader_downloads/ioncube_loaders_win_vc17_x86-64.zip"]
+
+# SourceGuardian Loader 17.0.0: one zip per OS with ixed.<minor>[ts].<win|dar> for PHP 7.4-8.5.
+
+[[loader]]
+kind = "sourceguardian"
+name = "sourceguardian-loaders-17.0.0-windows-x86_64.zip"
+os = "windows"
+arch = "x86_64"
+version = "17.0.0"
+sha256 = "4eb3ac220eb000f22e1985aefe717f863dbdd3ca7f88a3c5418c5070f9986c49"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/sourceguardian-loaders-17.0.0-windows-x86_64.zip"
+urls = ["https://www.sourceguardian.com/loaders/download/loaders.windows-x86_64.zip"]
+
+[[loader]]
+kind = "sourceguardian"
+name = "sourceguardian-loaders-17.0.0-macosx-arm64.zip"
+os = "macos"
+arch = "aarch64"
+version = "17.0.0"
+sha256 = "ba9c51dd31d2871bf416dc698784171bb8e43245e62563a0e3a9618609f922e6"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/sourceguardian-loaders-17.0.0-macosx-arm64.zip"
+urls = ["https://www.sourceguardian.com/loaders/download/loaders.macosx-arm64.zip"]
+
+# EnvKit's own Windows builds for PHP 8.6 (NTS x64, vs18): php.net had published only mongodb
+# for 8.6 at its release (2026-11-19). Each is the version php.net ships for 8.5 (or the first
+# release that supports 8.6), built against the 8.6 devel pack with the PHP 8.6 API fixes listed
+# in the zip's BUILD-INFO.txt, and checked against the 8.5 build with the extension's own tests.
+# Mirrored on the services prerelease; tried before the php.net listings, sha256-checked.
+[[build]]
+pecl = "redis"
+php = "8.6"
+toolset = "vs18"
+version = "6.3.0"
+name = "php_redis-6.3.0-8.6-nts-vs18-x64.zip"
+sha256 = "7219ea0b5a442e50d709ffce165c24362c43f9c3fbfdd2c669409bd3bb1c3a1a"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_redis-6.3.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "xdebug"
+php = "8.6"
+toolset = "vs18"
+version = "3.6.0alpha2-dev"
+name = "php_xdebug-3.6.0alpha2-dev-8.6-nts-vs18-x64.zip"
+sha256 = "cdaf4e8e7932be44c7561b8d79f5df19b84ca86e30b60e941a31a25ea25b8dd1"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_xdebug-3.6.0alpha2-dev-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "apcu"
+php = "8.6"
+toolset = "vs18"
+version = "5.1.28"
+name = "php_apcu-5.1.28-8.6-nts-vs18-x64.zip"
+sha256 = "df159ecfba9e1a6b52400c332e85db4249ca462b54c29af1ae06ad68f30f5299"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_apcu-5.1.28-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "memcached"
+php = "8.6"
+toolset = "vs18"
+version = "3.4.0"
+name = "php_memcached-3.4.0-8.6-nts-vs18-x64.zip"
+sha256 = "27d05088933ebe0fe001bba049b7bcc568e8c364bc901e0133e4ba0f5a579523"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_memcached-3.4.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "memcache"
+php = "8.6"
+toolset = "vs18"
+version = "8.2"
+name = "php_memcache-8.2-8.6-nts-vs18-x64.zip"
+sha256 = "73762cfca0866024043430beff4a65f8b6f54e0d5ee838a9590961ff15277b10"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_memcache-8.2-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "imagick"
+php = "8.6"
+toolset = "vs18"
+version = "3.8.1"
+name = "php_imagick-3.8.1-8.6-nts-vs18-x64.zip"
+sha256 = "39ffb9cfc70d8f80c222d81470e3586ab1c9a26ef12449e6376d720c8dbae764"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_imagick-3.8.1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "imap"
+php = "8.6"
+toolset = "vs18"
+version = "1.0.3"
+name = "php_imap-1.0.3-8.6-nts-vs18-x64.zip"
+sha256 = "cdab331a7b92e6a221106e2cc294c979dfbc5bb8bdac2d6483bed83d4cf9622a"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_imap-1.0.3-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "oci8"
+php = "8.6"
+toolset = "vs18"
+version = "3.4.1"
+name = "php_oci8-3.4.1-8.6-nts-vs18-x64.zip"
+sha256 = "977fa5cf890c295521082ddcf79781d39a66dabccdb8ed816954915b11640cfc"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_oci8-3.4.1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "pdo_oci"
+php = "8.6"
+toolset = "vs18"
+version = "1.2.0"
+name = "php_pdo_oci-1.2.0-8.6-nts-vs18-x64.zip"
+sha256 = "132b2fe79fc7fc4c8b210fe9079be144bcb38aff8bb0ebeae808b1c07e5fd98c"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_pdo_oci-1.2.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "sqlsrv"
+php = "8.6"
+toolset = "vs18"
+version = "5.14.0"
+name = "php_sqlsrv-5.14.0-8.6-nts-vs18-x64.zip"
+sha256 = "29f73e45f701f1f96034781177cde070103f5e5da57a9178984a4219aad92735"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_sqlsrv-5.14.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "pdo_sqlsrv"
+php = "8.6"
+toolset = "vs18"
+version = "5.14.0"
+name = "php_pdo_sqlsrv-5.14.0-8.6-nts-vs18-x64.zip"
+sha256 = "68f74bbff5b86d9156f2f9adebcc0f012f0013c54efcaeab0760b9561511070c"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_pdo_sqlsrv-5.14.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "igbinary"
+php = "8.6"
+toolset = "vs18"
+version = "3.2.17RC1"
+name = "php_igbinary-3.2.17rc1-8.6-nts-vs18-x64.zip"
+sha256 = "7ad9bcd41335e71154ca633dbae2d0ca190d66ed5a97f56bbe3ae7b4745a8049"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_igbinary-3.2.17rc1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "msgpack"
+php = "8.6"
+toolset = "vs18"
+version = "3.0.1"
+name = "php_msgpack-3.0.1-8.6-nts-vs18-x64.zip"
+sha256 = "0dd80c6f306cf23d1c3098ff5daed4d06bb0f02dde7a610015c68772645b14d2"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_msgpack-3.0.1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "amqp"
+php = "8.6"
+toolset = "vs18"
+version = "2.2.0"
+name = "php_amqp-2.2.0-8.6-nts-vs18-x64.zip"
+sha256 = "f117538cbfd083cde45dbae6fcd9d3e0b55ecc9c66193402d85f1191ccc1506b"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_amqp-2.2.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "rdkafka"
+php = "8.6"
+toolset = "vs18"
+version = "7.0.0alpha1"
+name = "php_rdkafka-7.0.0alpha1-8.6-nts-vs18-x64.zip"
+sha256 = "3107d90e7ec70e0bc4f04d4c043e162a5fef19b77e840b2fc22f08869dea9b04"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_rdkafka-7.0.0alpha1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "grpc"
+php = "8.6"
+toolset = "vs18"
+version = "1.85.0"
+name = "php_grpc-1.85.0-8.6-nts-vs18-x64.zip"
+sha256 = "f0470501db65e64762e81f1b2344a81ab574c657daff84e910ffd1633c4aed49"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_grpc-1.85.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "protobuf"
+php = "8.6"
+toolset = "vs18"
+version = "5.36.2"
+name = "php_protobuf-5.36.2-8.6-nts-vs18-x64.zip"
+sha256 = "42f25fd34a430bf4ccf608415c8ad3fc811d740bf1e0bb1293863731a752e020"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_protobuf-5.36.2-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "yaml"
+php = "8.6"
+toolset = "vs18"
+version = "2.3.0"
+name = "php_yaml-2.3.0-8.6-nts-vs18-x64.zip"
+sha256 = "1d5deda17755c94c66363389ced47308322a569dfe0094d64115e6bf3301abbe"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_yaml-2.3.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "zstd"
+php = "8.6"
+toolset = "vs18"
+version = "0.18.0"
+name = "php_zstd-0.18.0-8.6-nts-vs18-x64.zip"
+sha256 = "261e51458687b5804d18374e6dd392e01713a87ddd4a032df5cb3b37285177c0"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_zstd-0.18.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "ssh2"
+php = "8.6"
+toolset = "vs18"
+version = "1.6.1"
+name = "php_ssh2-1.6.1-8.6-nts-vs18-x64.zip"
+sha256 = "2544ae6e8c77d3d3c428b1cf4b56ee679b69cbacc215bc7a2cdd6989a13452f4"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_ssh2-1.6.1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "ds"
+php = "8.6"
+toolset = "vs18"
+version = "2.0.0"
+name = "php_ds-2.0.0-8.6-nts-vs18-x64.zip"
+sha256 = "3fabbbf88fa96505d25b467098cc355b497217c520281c0facd017f0809bda87"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_ds-2.0.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "event"
+php = "8.6"
+toolset = "vs18"
+version = "3.2.0"
+name = "php_event-3.2.0-8.6-nts-vs18-x64.zip"
+sha256 = "9f8fec5e30edf4dcba88bbc90dd3eb1df441de7c184fabee44a5a3a2156e12a4"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_event-3.2.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "ev"
+php = "8.6"
+toolset = "vs18"
+version = "1.3.1"
+name = "php_ev-1.3.1-8.6-nts-vs18-x64.zip"
+sha256 = "ba3fe8e0e5066ab954b849a573b7e4c23bc037784011bf7e852f87f42ecc07f0"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_ev-1.3.1-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "pcov"
+php = "8.6"
+toolset = "vs18"
+version = "1.0.12"
+name = "php_pcov-1.0.12-8.6-nts-vs18-x64.zip"
+sha256 = "43fdb59d4402b331fdc982c9c79defaa954acf6ee48e786dc7a1348e329704e2"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_pcov-1.0.12-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "mailparse"
+php = "8.6"
+toolset = "vs18"
+version = "3.2.0"
+name = "php_mailparse-3.2.0-8.6-nts-vs18-x64.zip"
+sha256 = "60608dd5f61a442953cc88398e96171573dcfd4f2ed348fa5bd765b27c5dda1d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_mailparse-3.2.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "oauth"
+php = "8.6"
+toolset = "vs18"
+version = "2.0.10"
+name = "php_oauth-2.0.10-8.6-nts-vs18-x64.zip"
+sha256 = "74db3fa823e237a46b70ada6b65288e716067882a52aefc8850e0bae35e6a8f8"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_oauth-2.0.10-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "yac"
+php = "8.6"
+toolset = "vs18"
+version = "3.0.2"
+name = "php_yac-3.0.2-8.6-nts-vs18-x64.zip"
+sha256 = "e0498149ce8f96e0821f166b1bec3be48d974cc99ebf449c2dbbb591e8c555fd"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_yac-3.0.2-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "xlswriter"
+php = "8.6"
+toolset = "vs18"
+version = "3.0.0"
+name = "php_xlswriter-3.0.0-8.6-nts-vs18-x64.zip"
+sha256 = "391aed686366daadc7d31d7561cf489b74c243f47c7fc6a6cfcaff383e4cac5d"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_xlswriter-3.0.0-8.6-nts-vs18-x64.zip"
+
+[[build]]
+pecl = "opentelemetry"
+php = "8.6"
+toolset = "vs18"
+version = "1.5.0"
+name = "php_opentelemetry-1.5.0-8.6-nts-vs18-x64.zip"
+sha256 = "c3d056a80037695d8cfce9633faad54f6fe90f2f088116622ebc138bec1514ca"
+mirror = "https://github.com/Env-Kit/envkit-releases/releases/download/services/php_opentelemetry-1.5.0-8.6-nts-vs18-x64.zip"
+
+# PECL packages with no Windows build for a PHP minor anywhere: neither EnvKit's own [[build]]
+# nor php.net's listings (checked 2026-12-01: swoole has no PHP 8.6 support upstream; uopz
+# 7.1.1 and gmagick 2.0.6RC1 have no 8.6 build). The Extensions tab says so instead of offering
+# an Install that is bound to fail, and an install is refused at once. When a build appears,
+# mirror it as a [[build]] and take the package out of this list (a test keeps them apart).
+[[no_build]]
+php = "8.6"
+pecl = ["gmagick", "swoole", "uopz"]

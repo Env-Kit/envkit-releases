@@ -1,0 +1,6 @@
+Usage: envkit php [options]
+
+Run PHP for the registered site containing cwd (else the default PHP)
+
+Options:
+  -h, --help  display help for command

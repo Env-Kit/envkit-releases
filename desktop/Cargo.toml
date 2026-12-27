@@ -1,0 +1,76 @@
+[package]
+name = "envkit-shell"
+version = "1.0.16"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "EnvKit window (Tauri v2). A client of envkitd; it never owns a service."
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = "1"
+
+[features]
+# Test builds: forwards the update-key test seam to envkit-core. Never in a shipped build.
+test-seams = ["envkit-core/test-seams"]
+# The official download's private part (envkit-core src/extensions.rs).
+private-extensions = ["envkitd/private-extensions"]
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-dialog = "2"
+# Official Tauri 2 plugins, pinned exact.
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-updater = "=2.14.1"
+tauri-plugin-notification = "=2.8.1"
+serde_json = "1"
+# The SSH terminal stream (ssh.rs): envkitd sends its output as base64.
+base64 = "0.22"
+# The SSH terminal's paste (right-click, Ctrl+V): WebView2 refuses navigator.clipboard.readText().
+# image-data: a screenshot pasted into the SSH terminal (clipboard_save_image), PNG-encoded with png.
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
+png = "0.18"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+envkitd = { path = "../crates/envkitd" }
+envkit-core = { path = "../crates/envkit-core" }
+envkit-platform = { path = "../crates/envkit-platform" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Already in the tree through tauri/wry (0.6.5); used only to keep a covered WKWebView active
+# under the click-through runner (keep_active_when_covered in main.rs).
+objc2 = "=0.6.5"
+# Also already in the tree (0.6.2): the window's miniaturize notifications (watch_miniaturize).
+block2 = "=0.6.2"
+# Also already in the tree through wry (0.3.2): the webviews' configuration, made with WebKit's
+# 60 fps cap off so they run at the display's rate (refresh_rate.rs).
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already in the tree through tauri-plugin-single-instance: asks the session bus for a tray (tray.rs).
+zbus = "5"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = "s"
+
+# Test builds that are cross-compiled and run elsewhere (Windows on x86_64 under emulation):
+# `--profile wintest`. Optimised enough for the e2e tests' timing, without the release profile's
+# thin LTO and single codegen unit (one rustc on one core for 20+ minutes per test crate).
+# [profile.release] stays as it is: it is for shipped binaries. Output: target/<triple>/wintest.
+[profile.wintest]
+inherits = "release"
+lto = false
+codegen-units = 16
+opt-level = 1
+debug = 0
+strip = true
+
+[profile.wintest.package."*"]
+opt-level = 1
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

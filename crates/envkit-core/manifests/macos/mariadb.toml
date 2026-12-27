@@ -1,0 +1,24 @@
+# MariaDB for macOS (arm64) from EnvKit's mirror (the Electron app's `mysql` install). Its data
+# folder is `data/` next to `bin/`, as in the Electron app, created by mariadb-install-db only
+# while missing (never over real data). Stopping is a shutdown (TERM, then a 20 s wait).
+id = "mariadb"
+label = "MariaDB"
+kind = "database"
+install = "mysql"
+# Oracle MySQL (8.x/9.x, side-by-side versions of the same `mysql` install) runs `mysqld`;
+# mariadbd comes first, so a MariaDB (which also ships a `mysqld` alias) keeps its own binary. Its
+# data folder is made by `mysqld --initialize-insecure` in the engine (oracle_mysql.rs), not [init].
+binaries = ["{active:mysql}/*/bin/mariadbd", "{active:mysql}/bin/mariadbd", "{active:mysql}/*/bin/mysqld", "{active:mysql}/bin/mysqld"]
+# Settings in `<install>/my.ini`, the Electron app's file (seeded once, hand edits kept).
+args = ["--defaults-file={root}/my.ini", "--socket={data}/run/mysqld.sock", "--pid-file={data}/run/mariadbd.pid"]
+log = "{root}/data/mysql-error.log"
+ports = ["mysql"]
+ready = { kind = "tcp", port = "mysql" }
+stop = { signal = "TERM", timeout_secs = 20 }
+version_args = ["--version"]
+
+[init]
+creates = "{root}/data"
+binaries = ["{active:mysql}/*/bin/mariadb-install-db", "{active:mysql}/bin/mariadb-install-db"]
+args = ["--no-defaults", "--basedir={root}", "--datadir={root}/data", "--auth-root-authentication-method=normal",
+        "--skip-test-db", "--skip-name-resolve"]

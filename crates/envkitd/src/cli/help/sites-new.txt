@@ -1,0 +1,6 @@
+Usage: envkit sites-new [options] <name>
+
+Create a new Laravel project under envkit/projects
+
+Options:
+  -h, --help  display help for command

@@ -1,0 +1,7 @@
+Usage: envkit logs tail [options] <id>
+
+Print last lines of a log source
+
+Options:
+  -n, --lines <count>  line count (default: "50")
+  -h, --help           display help for command

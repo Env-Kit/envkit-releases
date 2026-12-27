@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import type { TFunction } from 'i18next';
+import { runningPhp, sitePhpLabel, sitePhpOptions, sitesOnPhp } from '../site-php';
+
+const t = ((key: string, o?: { version?: string }) => (o?.version ? `${key} ${o.version}` : key)) as unknown as TFunction;
+
+describe('the PHP version of a site', () => {
+  const missing = { php_version: '8.4.28', php_missing: true };
+
+  it('says that the version it is set to is not installed', () => {
+    expect(sitePhpLabel(missing, t)).toBe('PHP 8.4.28 · serviceDetail.suffixMissing');
+    expect(sitePhpOptions(missing, ['8.5.13'], t).map((o) => o.value)).toEqual(['', '8.4.28', '8.5.13']);
+    expect(runningPhp(missing, '8.5.13')).toBe('8.5.13');
+  });
+
+  it('adds nothing for an installed version or none', () => {
+    expect(sitePhpLabel({ php_version: '8.4.28' }, t)).toBe('PHP 8.4.28');
+    expect(sitePhpLabel({}, t)).toBe('siteDetail.phpDefault');
+    expect(sitePhpOptions({ php_version: '8.4.28' }, ['8.5.13', '8.4.28'], t).map((o) => o.value)).toEqual(['', '8.5.13', '8.4.28']);
+    expect(runningPhp({ php_version: '8.4.28' }, '8.5.13')).toBe('8.4.28');
+  });
+});
+
+// The same list as engine_site_php_tests.rs `the_sites_of_a_php_pool`.
+it('counts the sites a PHP version serves, not the Node ones', () => {
+  const sites = [
+    { name: 'lara', framework: 'laravel' },
+    { name: 'plain', framework: 'generic', php_version: '8.5.1' },
+    { name: 'gone', framework: 'generic', php_version: '7.4.33', php_missing: true },
+    { name: 'old', framework: 'wordpress', php_version: '8.3.20' },
+    { name: 'nodeapp', framework: 'node' },
+    { name: 'nodepin', framework: 'nextjs', php_version: '8.3.20' },
+    { name: 'app', framework: 'proxy', proxy_port: 3000 },
+    { name: 'off', framework: 'laravel', enabled: false },
+  ];
+  expect(sitesOnPhp(sites, '8.5.1', true).map((s) => s.name)).toEqual(['lara', 'plain', 'gone']);
+  expect(sitesOnPhp(sites, '8.3.20', false).map((s) => s.name)).toEqual(['old']);
+});

@@ -1,0 +1,6 @@
+# The version the releases are built with. Change it in a pull request of its own: a newer clippy
+# finds new things.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

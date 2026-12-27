@@ -1,0 +1,26 @@
+# MariaDB from the distro, with its own data folder under the data dir. The folder is
+# created by mariadb-install-db only while it is missing; an existing one is never
+# re-initialised (the "data folder is gone" rule). Stopping is a shutdown (TERM, then
+# a 20 s wait), never a plain kill.
+id = "mariadb"
+label = "MariaDB"
+kind = "database"
+binaries = ["/usr/sbin/mariadbd", "/usr/sbin/mysqld", "mariadbd"]
+# Its settings come from my.ini (seeded once, then only EnvKit's paths and port are re-asserted;
+# Settings writes its keys in place), as in the Electron app. The socket and pid file are
+# EnvKit's own, so they stay on the command line. So is the temp folder: a starting mariadbd
+# deletes every `#sql*` file in its tmpdir, so in the shared /tmp a distro or second server
+# starting at the same time removed the temp tables of EnvKit's install-db run (ERROR 1051
+# Unknown table 'mysql.tmp_user_sys') and of a running server.
+args = ["--defaults-file={data}/conf/mariadb/my.ini", "--socket={data}/run/mysqld.sock", "--pid-file={data}/run/mariadbd.pid", "--tmpdir={data}/run/mariadb-tmp"]
+dirs = ["{data}/run/mariadb-tmp"]
+log = "{data}/data/mariadb/mysql-error.log"
+ports = ["mysql"]
+ready = { kind = "tcp", port = "mysql" }
+stop = { signal = "TERM", timeout_secs = 20 }
+version_args = ["--version"]
+
+[init]
+creates = "{data}/data/mariadb"
+binaries = ["/usr/bin/mariadb-install-db", "/usr/bin/mysql_install_db"]
+args = ["--no-defaults", "--datadir={data}/data/mariadb", "--auth-root-authentication-method=normal", "--skip-test-db", "--tmpdir={data}/run/mariadb-tmp"]

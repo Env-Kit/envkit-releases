@@ -1,0 +1,14 @@
+# Mailpit for Windows from EnvKit's mirror (the Electron app's default, 1.21.8). It has no
+# console to send Ctrl+C to, so a stop ends it (its SQLite file is written per message).
+id = "mailpit"
+label = "Mailpit"
+kind = "mail"
+install = "mailpit"
+binaries = ["{active:mailpit}/mailpit.exe", "{active:mailpit}/*/mailpit.exe"]
+args = ["--listen", "127.0.0.1:{port:mailpit_http}", "--smtp", "127.0.0.1:{port:mailpit_smtp}",
+        "--database", "{data}/data/mailpit/mailpit.db"]
+ports = ["mailpit_http", "mailpit_smtp"]
+ready = { kind = "tcp", port = "mailpit_http" }
+stop = { signal = "KILL", timeout_secs = 5 }
+version_args = ["version"]
+dirs = ["{data}/data/mailpit"]

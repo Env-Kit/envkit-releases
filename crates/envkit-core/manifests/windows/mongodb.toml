@@ -1,0 +1,14 @@
+# MongoDB for Windows from EnvKit's mirror (the Electron app's default, 7.0.14). Its data is
+# `data/` next to `bin/`, as in the Electron app. Stopped by ending its job (no signals); the
+# WiredTiger journal makes the next start recover cleanly.
+id = "mongodb"
+label = "MongoDB"
+kind = "database"
+install = "mongodb"
+binaries = ["{active:mongodb}/bin/mongod.exe", "{active:mongodb}/*/bin/mongod.exe"]
+args = ["--dbpath", "{root}/data", "--port", "{port:mongodb}", "--bind_ip", "127.0.0.1"]
+ports = ["mongodb"]
+ready = { kind = "tcp", port = "mongodb" }
+stop = { signal = "KILL", timeout_secs = 5 }
+version_args = ["--version"]
+dirs = ["{root}/data"]

@@ -1,0 +1,19 @@
+# nginx for Windows, downloaded from EnvKit's mirror (catalog id "nginx"). Windows has
+# no signals: it stops with `-s quit` and reloads with `-s reload`, which find the
+# master through the pid file named in the rendered config.
+id = "nginx"
+label = "nginx"
+kind = "web"
+install = "nginx"
+binaries = ["{active:nginx}/nginx.exe", "{active:nginx}/*/nginx.exe"]
+args = ["-p", "{data}/run/nginx/", "-e", "{data}/logs/nginx-error.log", "-c", "{data}/conf/nginx/nginx.conf", "-g", "daemon off;"]
+ports = ["http", "https"]
+ready = { kind = "tcp", port = "http" }
+dirs = ["{data}/run/nginx/logs", "{data}/run/nginx/temp"]
+version_args = ["-v"]
+
+[stop]
+signal = "QUIT"
+timeout_secs = 10
+commands.QUIT = ["-p", "{data}/run/nginx/", "-e", "{data}/logs/nginx-error.log", "-c", "{data}/conf/nginx/nginx.conf", "-s", "quit"]
+commands.HUP = ["-p", "{data}/run/nginx/", "-e", "{data}/logs/nginx-error.log", "-c", "{data}/conf/nginx/nginx.conf", "-s", "reload"]

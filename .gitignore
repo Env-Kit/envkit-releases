@@ -1,0 +1,35 @@
+node_modules/
+dist/
+target/
+desktop/gen/
+desktop/binaries/
+*.log
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/
+.claude/
+
+# The part of the official build that is not in this repository (crates/envkit-core/src/extensions.rs).
+crates/envkit-core/src/extensions_private/
+crates/envkitd/tests/extensions_private/
+desktop/bridge/extensions-private/
+shared/extensions-private/
+ui/src/extensions-private/
+
+# Keys, certificates and secrets. None belongs in this repository (AGENTS.md, "Never commit").
+*.pfx
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+certs/
+app-secret*
+secrets.env
+notary.env
+# Throw-away keys that the tests read. They were made for the tests and open nothing.
+!crates/envkit-core/tests/fixtures/electron*/**

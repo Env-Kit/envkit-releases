@@ -1,0 +1,26 @@
+# MariaDB for Windows from EnvKit's mirror (the Electron app's `mysql` install). Its data folder
+# is `data\` next to `bin\`, made by mariadb-install-db.exe only while missing, with the
+# Electron app's options (empty root password, root also over TCP). There are no signals: TERM
+# sets the server's own shutdown event (MySQLShutdown<pid>), a clean stop, then a 20 s wait.
+id = "mariadb"
+label = "MariaDB"
+kind = "database"
+install = "mysql"
+# Oracle MySQL (8.x/9.x, side-by-side versions of the same `mysql` install) runs `mysqld.exe`;
+# mariadbd comes first, so a MariaDB (which also ships a `mysqld` alias) keeps its own binary. Its
+# data folder is made by `mysqld --initialize-insecure` in the engine (oracle_mysql.rs), not [init].
+binaries = ["{active:mysql}/*/bin/mariadbd.exe", "{active:mysql}/bin/mariadbd.exe", "{active:mysql}/*/bin/mysqld.exe", "{active:mysql}/bin/mysqld.exe"]
+# Settings in `<install>\my.ini`, the Electron app's file (seeded once, hand edits kept).
+args = ["--defaults-file={root}/my.ini"]
+log = "{root}/data/mysql-error.log"
+ports = ["mysql"]
+ready = { kind = "tcp", port = "mysql" }
+stop = { signal = "TERM", timeout_secs = 20 }
+version_args = ["--version"]
+
+[init]
+# --verbose-bootstrap: the server prints its errors; else they go to a log in the data folder,
+# which a failed setup deletes.
+creates = "{root}/data"
+binaries = ["{active:mysql}/*/bin/mariadb-install-db.exe", "{active:mysql}/bin/mariadb-install-db.exe"]
+args = ["--datadir={root}/data", "--port={port:mysql}", "--password=", "--default-user", "--verbose-bootstrap"]

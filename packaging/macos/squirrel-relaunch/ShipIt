@@ -1,0 +1,18 @@
+#!/bin/sh
+# Squirrel.Mac's relaunch, for the new EnvKit. When the classic (Electron) app moves a Mac over,
+# its ShipIt installs this bundle and then starts <new bundle>/Contents/Frameworks/
+# Squirrel.framework/Resources/ShipIt to open the app ("launch request"). This bundle has no
+# Squirrel, so this script stands in: it opens the .app it sits in. Without it the app was
+# installed and never reopened again. Arguments are Squirrel's; unused.
+d=$(dirname "$0")
+while [ "$d" != / ] && [ "$d" != . ]; do
+  case "$d" in *.app) break ;; esac
+  d=$(dirname "$d")
+done
+case "$d" in *.app) ;; *) exit 1 ;; esac
+# In our tests: record instead of opening.
+if [ -n "${ENVKIT_SHIPIT_TEST_MARK:-}" ]; then
+  echo "open $d" >"$ENVKIT_SHIPIT_TEST_MARK"
+  exit 0
+fi
+exec /usr/bin/open "$d"

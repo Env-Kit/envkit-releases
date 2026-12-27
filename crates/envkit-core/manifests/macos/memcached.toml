@@ -1,0 +1,15 @@
+# Memcached for macOS (arm64) from EnvKit's mirror (1.6.45, its dylibs vendored in bin/libs). The
+# Electron app's argv: `{memory_mb}` and `{max_connections}` come from `[services.memcached]`
+# (Settings tab), filled in at each start. Its log is logs/memcached/memcached.log, as in Electron.
+id = "memcached"
+label = "Memcached"
+kind = "cache"
+install = "memcached"
+binaries = ["{active:memcached}/bin/memcached", "{active:memcached}/*/bin/memcached"]
+args = ["-p", "{port:memcached}", "-l", "127.0.0.1", "-m", "{memory_mb}", "-c", "{max_connections}", "-U", "0"]
+ports = ["memcached"]
+ready = { kind = "tcp", port = "memcached" }
+stop = { signal = "TERM", timeout_secs = 10 }
+version_args = ["-V"]
+log = "{data}/logs/memcached/memcached.log"
+dirs = ["{data}/logs/memcached"]

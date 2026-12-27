@@ -1,0 +1,6 @@
+Usage: envkit status [options]
+
+Show sites and service status
+
+Options:
+  -h, --help  display help for command
