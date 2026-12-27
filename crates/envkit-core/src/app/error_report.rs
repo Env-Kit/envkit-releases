@@ -276,6 +276,9 @@ fn caller_input_benign(text: &str) -> bool {
             on("set_site_framework", r"Unknown framework: [^\n]+ \(one of [^\n]+"),
             // Tinker through MCP on a site that isn't Laravel.
             on("tinker_eval", r"Not a Laravel project"),
+            // An agent asking for caught mail with no Mailpit installed: the answer names the tools that
+            // install and start it. A Mailpit that doesn't answer still pages.
+            on("list_mail|read_mail", r"Mailpit is not installed\. Install it with the install_service tool \(id .mailpit.\), then start it with start_service \(name .mailpit.\)\."),
             // Not runtimes, and the window never asks for them: a script on the daemon's socket.
             on("runtimeTool:info", r"Unknown runtime tool: (?:composer|mysql|git|php|node|nginx)"),
             // A typed hostname with a character none may have.
@@ -1111,6 +1114,18 @@ then something broke"));
         ] {
             assert!(!e(ch, m), "{ch}: {m}");
         }
+    }
+
+    #[test]
+    fn mcp_mail_without_mailpit_installed_is_benign() {
+        let reported = r#"Error occurred in handler for 'envkit:list_mail': Error: Mailpit is not installed. Install it with the install_service tool (id "mailpit"), then start it with start_service (name "mailpit")."#;
+        assert!(is_benign(reported));
+        assert!(is_benign(&reported.replace("list_mail", "read_mail")));
+        assert!(reported.ends_with(crate::sites::mail_tools::NOT_INSTALLED), "the filter follows the tools' own answer");
+        // From another channel, with more behind it, or an installed Mailpit that doesn't answer: still reported.
+        assert!(!is_benign(&reported.replace("envkit:list_mail", "envkit:mail:list")));
+        assert!(!is_benign(&format!("{reported} The install failed.")));
+        assert!(!is_benign(&format!("Error occurred in handler for 'envkit:list_mail': Error: {}", crate::sites::mail_tools::not_running(8025))));
     }
 
     #[test]
