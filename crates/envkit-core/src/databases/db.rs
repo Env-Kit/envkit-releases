@@ -224,15 +224,24 @@ fn pg_login_role_missing(text: &str) -> bool {
 /// postmaster.pid holds the port. None when that can't be told.
 fn pg_cluster_answers(dir: &std::path::Path, port: u16) -> Option<bool> {
     let listeners = envkit_platform::current().listeners().ok()?;
-    let holders: Vec<u32> = listeners.iter().filter(|l| l.port == port).flat_map(|l| l.pids.iter().copied()).collect();
-    if holders.is_empty() {
+    let holders: Vec<&[u32]> = listeners.iter().filter(|l| l.port == port).map(|l| l.pids.as_slice()).collect();
+    if holders.iter().all(|pids| pids.is_empty()) {
         return None;
     }
     match std::fs::read_to_string(dir.join("postmaster.pid")) {
-        Ok(t) => Some(holders.contains(&t.lines().next()?.trim().parse().ok()?)),
+        Ok(t) => held_by(&holders, t.lines().next()?.trim().parse().ok()?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
         Err(_) => None,
     }
+}
+
+/// Whether `pid` holds one of a port's listeners, each given by its pids. A listener without any has
+/// an owner EnvKit may not see (Linux): that one could be `pid`'s, so it is unknown, not "no".
+fn held_by(listeners: &[&[u32]], pid: u32) -> Option<bool> {
+    if listeners.iter().any(|pids| pids.contains(&pid)) {
+        return Some(true);
+    }
+    listeners.iter().all(|pids| !pids.is_empty()).then_some(false)
 }
 
 /// What the Databases page says for [`pg_login_role_missing`]. `own`: whether the server that
@@ -1134,6 +1143,11 @@ b", "an unpaired marker is kept");
         assert_eq!(pg_cluster_answers(d.path(), port), Some(true));
         std::fs::write(d.path().join("postmaster.pid"), "").unwrap();
         assert_eq!(pg_cluster_answers(d.path(), port), None, "an unreadable pid is unknown");
+
+        assert_eq!(held_by(&[&[7], &[8, 9]], 9), Some(true));
+        assert_eq!(held_by(&[&[7], &[8]], 9), Some(false));
+        assert_eq!(held_by(&[&[7], &[]], 9), None, "the listener with a hidden owner may be the cluster's");
+        assert_eq!(held_by(&[&[9], &[]], 9), Some(true));
     }
 
     #[test]
