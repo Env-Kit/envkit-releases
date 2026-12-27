@@ -16,7 +16,7 @@ reviews:
   auto_approvals:
     enabled: false
 
-  # Everything it writes stays in its own comment. The description belongs to the author.
+  # Its text stays in its own comments. The description belongs to the author.
   high_level_summary: true
   high_level_summary_in_walkthrough: true
   collapse_walkthrough: true
@@ -35,6 +35,7 @@ reviews:
     ignore_usernames:
       - "dependabot[bot]"
 
+  # The only thing it changes on a pull request: these three labels.
   auto_apply_labels: true
   labeling_instructions:
     - label: windows
@@ -149,23 +150,27 @@ reviews:
     custom_checks:
       - name: One purpose
         mode: warning
+        uses_linked_issues: false
         instructions: >-
           Fail when the pull request mixes unrelated changes, or moves code and changes its behaviour
           at the same time. Tests, translations and documentation of the same change are part of it.
       - name: Fix has a test
         mode: warning
+        uses_linked_issues: false
         instructions: >-
           Applies only when the pull request says it fixes a bug. Fail when it adds or changes no test
           that would fail without the fix, unless the description gives the reason why it cannot be
           tested. Pass when it is not a bug fix, or changes only documentation or texts.
       - name: Texts in every language
         mode: warning
+        uses_linked_issues: false
         instructions: >-
           Applies only when a visible text is added or changed. Fail when a key added to
           ui/src/lib/locales/en.ts is missing in another file of that folder, or when a component
           shows a text that does not go through the translations. Otherwise pass.
       - name: Says what was tested
         mode: warning
+        uses_linked_issues: false
         instructions: >-
           Fail when the description does not say what was tested and on which system. Pass when only
           documentation changed.

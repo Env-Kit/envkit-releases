@@ -28,8 +28,8 @@ system settings.
 2. Keep it to one purpose. Small ones are reviewed sooner.
 3. Say what you tested, on which system, and what you could not test.
 4. Sign the [contributor agreement](CLA.md) when you are asked. You do this once.
-5. An automatic review (CodeRabbit) comments first. It can be wrong: fix what is right, and answer the
-   rest with your reason. A person decides and merges.
+5. When the pull request is not a draft, an automatic review (CodeRabbit) comments on it. It can be
+   wrong: fix what is right, and answer the rest with your reason. A person decides and merges.
 
 ### Why there is an agreement
 
