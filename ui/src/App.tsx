@@ -109,6 +109,7 @@ import {
   backupRestoreIncomplete,
   toolsLeftUninstalled,
   gitToolState,
+  droppedFileName,
   type ConfigImportSummary,
   type OnboardToolId,
   type OnboardWebServerId,
@@ -1165,7 +1166,9 @@ function FirstRunOnboarding() {
       setStep('install');
       void loadToolStatus(found);
     } catch (e) {
-      toast.error(prettifyError(e));
+      const file = droppedFileName(e);
+      if (file) toast.info(t('ux2.onboarding.projectFile', { name: file }));
+      else toast.error(prettifyError(e));
     } finally {
       setProjectBusy(false);
     }

@@ -9,6 +9,7 @@ import {
   toolsLeftUninstalled,
   backupRestoreIncomplete,
   gitToolState,
+  droppedFileName,
 } from '../onboarding-plan';
 import { onboardingDoneRoute } from '../first-site';
 
@@ -231,5 +232,17 @@ describe('projectPlan', () => {
     expect(plan.removable).toEqual(['mysql', 'redis']);
     expect(plan.web).toEqual({ wanted: true, required: true, included: true });
     expect(projectPlan(needs, new Set(['mysql', 'redis'])).selected).toEqual(['php', 'mysql']);
+  });
+});
+
+describe('droppedFileName: a file dropped where a project folder goes', () => {
+  it("names the file from the engine's refusal (project_needs.rs inspect)", () => {
+    const why = "\"my-shop-main.zip\" is a file, not a folder. Choose the project's folder; extract an archive first.";
+    expect(droppedFileName(new Error(why))).toBe('my-shop-main.zip');
+    expect(droppedFileName(`Error: ${why}`)).toBe('my-shop-main.zip');
+  });
+
+  it('leaves a folder that is not there to the usual error', () => {
+    expect(droppedFileName(new Error("~\\Documents\\my-shop-main.zip is not a folder"))).toBeNull();
   });
 });
