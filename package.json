@@ -46,7 +46,7 @@
     "qrcode-generator": "1.4.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-i18next": "^17.0.8",
+    "react-i18next": "^18.0.4",
     "react-router-dom": "^7.17.0",
     "simple-icons": "^16.23.0",
     "tailwind-merge": "^3.6.0",
