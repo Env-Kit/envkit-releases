@@ -26,7 +26,7 @@ tauri-plugin-updater = "=2.14.1"
 tauri-plugin-notification = "=2.8.1"
 serde_json = "1"
 # The SSH terminal stream (ssh.rs): envkitd sends its output as base64.
-base64 = "0.22"
+base64 = "0.23"
 # The SSH terminal's paste (right-click, Ctrl+V): WebView2 refuses navigator.clipboard.readText().
 # image-data: a screenshot pasted into the SSH terminal (clipboard_save_image), PNG-encoded with png.
 arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
