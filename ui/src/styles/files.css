@@ -138,6 +138,8 @@
   .fv-upload { font-size: 0; gap: 2px; }
 }
 /* The list inside a Files pane: roomier rows than the Servers panel. */
+/* Rows here have 16px side padding, 4px a side more than the row minimum counts (ROW_PAD in lib/file-columns.ts). */
+.fv-pane .fl { --fl-pad: 8px; }
 .fv-pane .ssh-fhead { height: 32px; padding: 0 16px; font-size: 12px; background: color-mix(in srgb, var(--surface) 60%, var(--background)); }
 .fv-pane .ssh-frow { height: 34px; padding: 0 16px; font-size: 13px; }
 .fv-pane .ssh-frow .sz, .fv-pane .ssh-frow .dt { font-size: 12.5px; }
