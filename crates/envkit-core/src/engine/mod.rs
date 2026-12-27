@@ -13796,6 +13796,10 @@ impl Engine {
         }
         let node = crate::sites::node_pin::site_dir(&self.data, &site.root);
         let tool = crate::sites::site_scripts::resolve_script_tool(&site.root, node.as_deref());
+        // Without a Node the shell only says "'npm' is not recognized" (envkit-releases#279).
+        if node.is_none() && tool.runner == "npm" {
+            return Err("No Node.js runtime found. Install one in Services → Node.js first.".into());
+        }
         let command = crate::sites::site_scripts::render_script_command(&tool, Some(script), false);
         let rest = crate::base::user_path::dirs();
         let php = self.php_cli(site.php.as_deref()).ok().and_then(|(p, _)| p.parent().map(Path::to_path_buf));
