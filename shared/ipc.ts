@@ -1379,6 +1379,8 @@ export interface EnvKitAPI {
         iniName: string;
         dllPresent: boolean;
         enabled: boolean;
+        /** What the DLL needs from the machine itself (Oracle client, ODBC driver). */
+        requires?: string;
       }[];
     }>;
     /** Download, verify and enable a PECL extension for FrankenPHP. */
