@@ -177,7 +177,7 @@ files are not signed: compare the SHA-256 with the one on the release page.
 2. EnvKit looks at what it needs, such as PHP, Node.js or MySQL, and installs it.
 3. Open `https://shop.test` in your browser.
 
-Moving from Laragon, XAMPP, WampServer or Laravel Herd? Import your sites from the same screen.
+Moving from Laravel Herd, or on Windows from Laragon, XAMPP or WampServer? Import your sites from the same screen.
 
 <div align="center">
 <picture>
