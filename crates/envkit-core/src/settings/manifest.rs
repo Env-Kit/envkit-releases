@@ -294,7 +294,7 @@ impl Manifest {
     /// The version of the nginx at `program`: from its install folder, else what `nginx -v` says
     /// (the system's nginx on Linux, or EnvKit's capped copy of it, has no version in its path).
     /// The answer is kept until the file changes, so a launch spec costs one probe per binary.
-    fn nginx_version(&self, program: &Path) -> Option<(u32, u32, u32)> {
+    pub fn nginx_version(&self, program: &Path) -> Option<(u32, u32, u32)> {
         type Version = (u32, u32, u32);
         type Stamp = (Option<std::time::SystemTime>, u64);
         static PROBED: Mutex<BTreeMap<PathBuf, (Stamp, Version)>> = Mutex::new(BTreeMap::new());

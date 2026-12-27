@@ -843,7 +843,7 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
         Some(Kind::Static(Some(dir))) => dir.clone(),
         _ => site.served_dir(),
     };
-    let relative = |body: String| if share.is_some() { crate::sharing::share_render::nginx_relative_redirects(&body) } else { body };
+    let relative = |body: String| if share.is_some() { crate::sharing::share_render::nginx_relative_redirects(&body, crate::sharing::share_render::nginx_has_absolute_redirect(data)) } else { body };
     Ok(format!(
         r#"{upstream}
     # site {name}{lan_note}
@@ -1372,6 +1372,30 @@ mod tests {
                 assert_eq!(share.matches(&format!("proxy_set_header {h} \"\";")).count(), passes, "{share}");
                 assert!(!conf.split("# site shop (share host)").next().unwrap().contains(h), "the site's own address: {conf}");
             }
+        }
+    }
+
+    /// `unknown directive "absolute_redirect"`: one shared site stopped the whole web server.
+    #[test]
+    fn a_share_on_an_nginx_before_1_11_8_has_no_absolute_redirect() {
+        for (version, old) in [("1.10.3", true), ("1.11.7", true), ("1.11.8", false), ("1.28.0", false)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let data = DataDir::new(tmp.path().join("data"));
+            let bin = crate::services::installer::install_dir(&data, "nginx", version).join(if cfg!(windows) { "nginx.exe" } else { "nginx" });
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            std::fs::write(&bin, "").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            crate::services::installer::set_active(&data, "nginx", version).unwrap();
+            assert_eq!(crate::sharing::share_render::nginx_binary(&data).as_deref(), Some(bin.as_path()));
+            let mut cfg = cfg_with_site("/srv/hello");
+            cfg.sites[0].share_quick_host = Some("fuzzy-cats.trycloudflare.com".into());
+            let conf = nginx_main(&cfg, &data).unwrap();
+            assert_eq!(conf.contains("absolute_redirect"), !old, "{version}: {conf}");
+            assert_eq!(conf.contains("            port_in_redirect off;\n"), old, "{version}: {conf}");
         }
     }
 

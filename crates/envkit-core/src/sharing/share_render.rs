@@ -235,14 +235,15 @@ pub fn caddy_location(local_hosts: &[String]) -> Option<String> {
 /// nginx makes its own redirects (a folder without its slash) absolute, with the port it listens on
 /// here, which a visitor can't reach: in every location of `body` they stay without host and port.
 /// Per location, not once for the server: a site's extra lines may set it there, and nginx refuses
-/// a second one.
-pub fn nginx_relative_redirects(body: &str) -> String {
+/// a second one. An nginx without that directive (`relative` false) at least leaves its port out.
+pub fn nginx_relative_redirects(body: &str, relative: bool) -> String {
+    let directive = if relative { "absolute_redirect" } else { "port_in_redirect" };
     let mut out = String::with_capacity(body.len());
     for line in body.split_inclusive('\n') {
         out.push_str(line);
         let rest = line.trim_start();
         if rest.starts_with("location ") && rest.trim_end().ends_with('{') {
-            out.push_str(&format!("{}    absolute_redirect off;\n", &line[..line.len() - rest.len()]));
+            out.push_str(&format!("{}    {directive} off;\n", &line[..line.len() - rest.len()]));
         }
     }
     out
@@ -404,6 +405,14 @@ pub fn nginx_has_sub_filter(binary: Option<&Path>) -> bool {
     has
 }
 
+/// Whether the nginx the engine runs knows `absolute_redirect` (1.11.8 and newer). An older one,
+/// kept from an earlier install, refuses the whole file over it. A version that can't be read
+/// counts as new: every nginx EnvKit offers has it.
+pub fn nginx_has_absolute_redirect(data: &crate::base::paths::DataDir) -> bool {
+    let nginx = crate::settings::manifest::builtin().ok().and_then(|all| all.into_iter().find(|m| m.id == "nginx"));
+    nginx.and_then(|m| m.nginx_version(&m.resolve_binary(data)?)).is_none_or(|v| v >= (1, 11, 8))
+}
+
 /// The nginx binary the engine runs (the active install, else the one on PATH).
 pub fn nginx_binary(data: &crate::base::paths::DataDir) -> Option<std::path::PathBuf> {
     crate::settings::manifest::builtin().ok()?.into_iter().find(|m| m.id == "nginx")?.resolve_binary(data)
@@ -525,7 +534,7 @@ mod tests {
 
     #[test]
     fn nginx_makes_no_absolute_redirect_in_a_location() {
-        let made = nginx_relative_redirects("        index index.php;\n        location / {\n            try_files $uri $uri/;\n        }\n        location ~ \\.php$ {\n        }\n        # location of nothing {\n");
+        let made = nginx_relative_redirects("        index index.php;\n        location / {\n            try_files $uri $uri/;\n        }\n        location ~ \\.php$ {\n        }\n        # location of nothing {\n", true);
         assert_eq!(made, "        index index.php;\n        location / {\n            absolute_redirect off;\n            try_files $uri $uri/;\n        }\n        location ~ \\.php$ {\n            absolute_redirect off;\n        }\n        # location of nothing {\n");
     }
 
