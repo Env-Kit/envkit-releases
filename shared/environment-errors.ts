@@ -82,6 +82,12 @@ const TLD_REFUSAL_RE = /"\.[^"\n]+" can't be the site TLD: /;
  */
 const DEV_PORT_REFUSAL_RE = /Port \d+ is outside the range for a dev server\. |port \d+ can't be used for a dev server /;
 
+/**
+ * Settings → Ports refused a port another EnvKit service has (engine.rs `ports_set`): the user's
+ * input again, and filtered from telemetry the same way.
+ */
+const OWN_PORT_REFUSAL_RE = / port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+ in Settings → Ports\./;
+
 /** True for an environment problem (see the module comment), bare or wrapped by Electron's IPC prefix. */
 export function isEnvironmentError(message: string): boolean {
   return ENVIRONMENT_ERROR_RE.test(message);
@@ -127,6 +133,7 @@ export function errorToastIsReported(message: string): boolean {
     !SLEEP_REFUSAL_RE.test(message) &&
     !LAN_ACCESS_REFUSAL_RE.test(message) &&
     !TLD_REFUSAL_RE.test(message) &&
-    !DEV_PORT_REFUSAL_RE.test(message)
+    !DEV_PORT_REFUSAL_RE.test(message) &&
+    !OWN_PORT_REFUSAL_RE.test(message)
   );
 }
