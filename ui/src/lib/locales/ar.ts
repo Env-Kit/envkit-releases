@@ -70,6 +70,7 @@ export default {
         projectBody: "مشروع {{kind}}. يثبّت EnvKit ما يحتاجه، ثم يفتحه على <url>https://{{host}}</url>.",
         projectReadyBody: "مشروع {{kind}}. كل ما يحتاجه مثبّت بالفعل.",
         projectEmpty: "هذا المجلد فارغ. اختر مجلد مشروعك، أو ابدأ شيئًا جديدًا بالأسفل.",
+        projectFile: "{{name}} ملف وليس مجلدًا. إذا كان ملفًا مضغوطًا، فك ضغطه أولًا ثم اختر مجلد مشروعك.",
         needFrom: "من {{file}}",
         needRunning: "يعمل بالفعل على المنفذ {{port}}",
         projectOpen: "فتح المشروع",
