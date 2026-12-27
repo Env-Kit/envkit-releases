@@ -363,7 +363,8 @@ async fn outside_edits_window_and_tools_ops() {
         common::next_event(&mut rx, "progress", 5, |d| d["opId"] == "gh-1" && d["message"] == "Downloading GitHub CLI…").await;
         common::next_event(&mut rx, "progress", 5, |d| d["opId"] == "gh-1" && d["message"] == "GitHub CLI installed.").await;
         assert_eq!(c.call("gh.status", json!({})).await.unwrap()["installed"], true);
-        assert_eq!(c.call("cli.panelStatus", json!({})).await.unwrap()["gh"], true);
+        let panel = c.call("cli.panelStatus", json!({})).await.unwrap();
+        assert_eq!((panel["gh"].clone(), panel["ghInfo"].clone()), (json!(true), c.call("gh.status", json!({})).await.unwrap()), "{panel}");
         // The MCP install_dev_tool gh: the same install again (idempotent), its status back.
         let st = c.call("install_dev_tool", json!({ "tool": "gh" })).await.unwrap();
         assert_eq!((st["installed"].clone(), st["source"].clone()), (json!(true), json!("bundled")), "{st}");

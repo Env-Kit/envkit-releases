@@ -701,6 +701,21 @@ fn import_hint(err: &str) -> &'static str {
     }
 }
 
+/// MySQL's ERROR 1062 (duplicate entry), 1068 (multiple primary key) and 1061 (duplicate key
+/// name) from a file the user imports into a database that was already there: a dump that doesn't
+/// drop its tables first (phpMyAdmin writes `CREATE TABLE IF NOT EXISTS`, the rows, then
+/// `ALTER TABLE … ADD PRIMARY KEY`) adds its rows and keys to the table that is there. Not part
+/// of [`import_hint`]: a snapshot or backup restore uses that too, and EnvKit's own dump failing this way is not the user's file.
+fn existing_table_hint(engine: &str, err: &str) -> &'static str {
+    if engine == "mariadb" && ["ERROR 1062 ", "ERROR 1068 ", "ERROR 1061 "].iter().any(|c| err.contains(c)) {
+        MYSQL_EXISTING_TABLE_HINT
+    } else {
+        ""
+    }
+}
+
+pub(crate) const MYSQL_EXISTING_TABLE_HINT: &str = " The file adds a row or a key the table already has. Usually the table was in this database before the import and the file doesn't drop it first: drop that table and import again, or import into a new, empty database. If the table is new, the file itself holds the row or key twice.";
+
 /// psql's `ERROR:  <kind> "<name>" already exists` (42P06 schema, 42P07 relation, 42710 type…).
 fn pg_already_exists(err: &str) -> bool {
     err.lines().any(|l| l.contains("ERROR:  ") && l.trim_end().ends_with("already exists") && l.contains('"'))
@@ -1305,7 +1320,9 @@ pub fn import_with_progress(data: &DataDir, ports: &Ports, engine: &str, databas
     };
     import_file_with(data, ports, engine, database, file, Feed::default(), &step).map_err(|e| {
         let note = kept.as_ref().and_then(|k| k["id"].as_str()).map(|k| format!(" The previous data is kept as snapshot {k}.")).unwrap_or_default();
-        format!("Failed to import {name} into \"{database}\": {e}{note}")
+        // A database made just now had no table before the import.
+        let hint = if exists { existing_table_hint(engine, &e) } else { "" };
+        format!("Failed to import {name} into \"{database}\": {e}{hint}{note}")
     })?;
     Ok(json!({ "database": database, "created": !exists, "bytes": bytes, "safetySnapshot": kept }))
 }
@@ -1537,6 +1554,25 @@ mod tests {
         let sql = super::mysql_empty("BASE TABLE\t612A62\r\nVIEW\tC3A9\nSYSTEM VERSIONED\t74\nPROCEDURE\t6160\nSEQUENCE\t73\n");
         let drops: Vec<&str> = sql.lines().filter(|l| l.starts_with("DROP")).collect();
         assert_eq!(drops, ["DROP TABLE IF EXISTS `a*b`;", "DROP VIEW IF EXISTS `é`;", "DROP TABLE IF EXISTS `t`;", "DROP PROCEDURE IF EXISTS `a```;", "DROP SEQUENCE IF EXISTS `s`;"]);
+    }
+
+    #[test]
+    fn an_import_into_a_table_that_is_already_there_says_what_to_do() {
+        // Two real messages.
+        for (e, id) in [
+            ("ERROR 1062 (23000) at line 29: Duplicate entry '22' for key 'customers.PRIMARY'", "20261220-101500"),
+            ("ERROR 1068 (42000) at line 96285: Multiple primary key defined", "20261220-101600"),
+        ] {
+            let hint = existing_table_hint("mariadb", e);
+            assert_eq!(hint, MYSQL_EXISTING_TABLE_HINT, "{e}");
+            let shown = |hint: &str| format!("Error occurred in handler for 'envkit:db:import': Error: Failed to import customers(2).sql into \"shop\": {e}{hint} The previous data is kept as snapshot {id}.");
+            assert!(crate::app::error_report::is_benign(&shown(hint)), "{}", shown(hint));
+            assert!(!crate::app::error_report::is_benign(&shown("")), "without the hint it is still reported");
+            // Shared with snapshot and backup restores, which load EnvKit's own dumps.
+            assert_eq!(import_hint(e), "", "{e}");
+        }
+        assert_eq!(existing_table_hint("mariadb", "ERROR 1064 (42000) at line 3: You have an error in your SQL syntax"), "");
+        assert_eq!(existing_table_hint("postgres", "ERROR:  duplicate key value violates unique constraint \"users_pkey\""), "");
     }
 
     #[test]
