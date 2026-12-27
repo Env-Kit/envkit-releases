@@ -96,7 +96,7 @@ different versions of PHP. With EnvKit both keep running, each at its own addres
 </tr>
 </table>
 
-<sub>Screenshots from macOS.</sub>
+<sub>Screenshots of 1.0.16 on macOS, with sample projects.</sub>
 
 ## Sponsors
 
