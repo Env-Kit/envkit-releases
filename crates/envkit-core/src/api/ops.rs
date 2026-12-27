@@ -1580,6 +1580,7 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
         "mail.list" | "mail.get" | "mail.headers" | "mail.markRead" | "mail.delete" => {
             let port = engine.config.get().ports.mailpit_http;
             let ids: Vec<String> = params.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            let retried = name == "mail.list";
             let (name, params) = (name.to_string(), params.clone());
             let r = tokio::task::spawn_blocking(move || match name.as_str() {
                 "mail.list" => crate::sites::mail::list(port, params.get("query").and_then(Value::as_str), num_param(&params, "start", 0), num_param(&params, "limit", 100)),
@@ -1590,7 +1591,7 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
             })
             .await
             .map_err(|e| failed(e.to_string()))?;
-            engine.server_gone_check("mailpit", port, r).await.map_err(failed)
+            engine.server_gone_check("mailpit", port, r).await.map_err(|e| failed(crate::sites::mail::with_mailbox_diag(e, engine.data.root(), retried)))
         }
         // --- debug
         "debug.status" => engine.debug_status(str_param(&params, "name")?).map_err(failed),

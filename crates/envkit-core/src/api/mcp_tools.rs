@@ -506,7 +506,7 @@ async fn mail(engine: &Arc<Engine>, name: &str, a: &Value) -> Result<Value, OpEr
         return Err(OpError::new("FAILED", mt::NOT_INSTALLED));
     }
     let port = engine.config.get().ports.mailpit_http;
-    let reach = move |e: String| OpError::new("FAILED", if e.starts_with("Mailpit isn't answering") { mt::not_running(port) } else { e });
+    let reach = move |e: String| OpError::new("FAILED", mt::unreachable_answer(port, e));
     if name == "list_mail" {
         let query = a.get("query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty()).map(str::to_string);
         let limit = mt::list_limit(a.get("limit").and_then(|l| l.as_f64().or_else(|| l.as_str().and_then(|s| s.parse().ok()))));
