@@ -87,6 +87,12 @@ const DEV_PORT_REFUSAL_RE = /Port \d+ is outside the range for a dev server\. |p
  */
 const SAME_WEB_PORT_REFUSAL_RE = /(Nginx|Apache|Caddy|FrankenPHP) HTTP port \d+ is also \1 HTTPS's port\. /;
 
+/**
+ * Settings → Ports refused a port another EnvKit service has (engine.rs `ports_set`): the user's
+ * input again, and filtered from telemetry the same way.
+ */
+const OWN_PORT_REFUSAL_RE = / port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+ in Settings → Ports\./;
+
 /** True for an environment problem (see the module comment), bare or wrapped by Electron's IPC prefix. */
 export function isEnvironmentError(message: string): boolean {
   return ENVIRONMENT_ERROR_RE.test(message);
@@ -133,6 +139,7 @@ export function errorToastIsReported(message: string): boolean {
     !LAN_ACCESS_REFUSAL_RE.test(message) &&
     !TLD_REFUSAL_RE.test(message) &&
     !DEV_PORT_REFUSAL_RE.test(message) &&
-    !SAME_WEB_PORT_REFUSAL_RE.test(message)
+    !SAME_WEB_PORT_REFUSAL_RE.test(message) &&
+    !OWN_PORT_REFUSAL_RE.test(message)
   );
 }
