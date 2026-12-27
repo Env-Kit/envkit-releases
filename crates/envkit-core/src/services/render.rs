@@ -1353,8 +1353,10 @@ mod tests {
         // The port nginx listens on here is nothing a visitor can reach: not in its own redirects,
         // and PHP gets the public one (the last line of a name counts).
         assert!(share.rfind("fastcgi_param SERVER_PORT \"443\";").unwrap() > share.rfind("fastcgi_param SERVER_PORT $server_port;").unwrap(), "{share}");
-        assert!(share.contains("        location / {\n            absolute_redirect off;\n"), "{share}");
-        assert!(!local.contains("absolute_redirect") && !local.contains("SERVER_PORT \"443\""), "{local}");
+        // An old nginx of this computer (Linux: the system's) gets the other directive.
+        let directive = if crate::sharing::share_render::nginx_has_absolute_redirect(&data) { "absolute_redirect" } else { "port_in_redirect" };
+        assert!(share.contains(&format!("        location / {{\n            {directive} off;\n")), "{share}");
+        assert!(!local.contains(directive) && !local.contains("SERVER_PORT \"443\""), "{local}");
         assert!(!local.contains("_dusk") && !local.contains("ENVKIT_VISITOR") && !local.contains("X_ORIGINAL_URL") && local.contains("live-reload"), "{local}");
         // Above the locations, so an Octane site and a proxied site have it too.
         for change in [|s: &mut Site| s.octane = Some(serde_json::json!({ "enabled": true, "port": 8001 })), |s: &mut Site| s.proxy_port = Some(3000)] {
@@ -1367,7 +1369,7 @@ mod tests {
             let passes = share.matches("proxy_pass ").count();
             assert!(passes > 0);
             let site = share.split("# share catch-all").next().unwrap();
-            assert_eq!(site.matches("            absolute_redirect off;\n").count(), site.matches("        location ").count() - 1, "all but the tools' own 404: {share}");
+            assert_eq!(site.matches(&format!("            {directive} off;\n")).count(), site.matches("        location ").count() - 1, "all but the tools' own 404: {share}");
             for h in ["X-Original-URL", "X-Rewrite-URL"] {
                 assert_eq!(share.matches(&format!("proxy_set_header {h} \"\";")).count(), passes, "{share}");
                 assert!(!conf.split("# site shop (share host)").next().unwrap().contains(h), "the site's own address: {conf}");
