@@ -32,7 +32,7 @@ product is meant. The GPL does not cover them, and they do not mean that the own
 The `SOURCES.md` files in `service-logos` and `stack-logos` under
 `ui/src/assets` say where each logo comes from. For some of them the source names no licence.
 
-## Rust packages (737)
+## Rust packages (735)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -596,14 +596,12 @@ The `SOURCES.md` files in `service-logos` and `stack-logos` under
 | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 |
 | tokio-stream | 0.1.19 | MIT |
 | tokio-util | 0.7.20 | MIT |
-| toml | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_datetime | 0.6.11 | MIT OR Apache-2.0 |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_edit | 0.22.27 | MIT OR Apache-2.0 |
 | toml_edit | 0.25.19+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_edit | 0.25.20+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_write | 0.1.2 | MIT OR Apache-2.0 |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
@@ -793,7 +791,7 @@ The `SOURCES.md` files in `service-logos` and `stack-logos` under
 | @codemirror/state | 6.7.6 | MIT |
 | @codemirror/streamparser | 6.0.0 | MIT |
 | @codemirror/theme-one-dark | 6.1.3 | MIT |
-| @codemirror/view | 6.44.4 | MIT |
+| @codemirror/view | 6.44.5 | MIT |
 | @lezer/common | 1.5.2 | MIT |
 | @lezer/css | 1.3.3 | MIT |
 | @lezer/highlight | 1.2.3 | MIT |
