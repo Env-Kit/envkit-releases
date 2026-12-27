@@ -361,6 +361,10 @@ fn refusal_benign(text: &str) -> bool {
             // is copied: Reload all, Start or Stop meanwhile is refused and the window says to try
             // again later.
             format!(r"{p}EnvKit is moving your (?:PostgreSQL )?databases to [^\n]+ — try again when it has finished\.$"),
+            // laravel_go::not_an_app / laravel_rust::not_an_app: the site's framework was picked by
+            // hand and its files say otherwise. The site's page names the setting to change; 1.0.15
+            // and older stopped after the bracket.
+            format!(r#"{p}"[^"\n]+" is not a Laravel for (?:Go|Rust) app \((?:go\.mod does not require go\.laravel\.com|Cargo\.toml does not depend on laravel-rust)\)\."#),
             // data_dir::refuse_mixed: files of the user's next to EnvKit's in a data folder that is a
             // whole drive. The window names them.
             format!(r"{p}Nothing was moved\. EnvKit's passwords, keys or databases (?:share a folder with files EnvKit doesn't know|can be in a folder it can't read): "),
@@ -1096,6 +1100,18 @@ then something broke"));
         assert!(is_benign("Error occurred in handler for 'envkit:tinker_eval': Error: Not a Laravel project"));
         // The window offers Tinker on Laravel sites only, so its own call still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:sites:tinkerEval': Error: Not a Laravel project"));
+    }
+
+    #[test]
+    fn a_site_set_to_laravel_go_or_rust_whose_files_are_not_is_benign() {
+        let reported = r#"Error occurred in handler for 'envkit:sites:laravelGoPreparePlan': Error: "shop-api" is not a Laravel for Go app (go.mod does not require go.laravel.com)."#;
+        assert!(is_benign(reported));
+        let now = format!("Error occurred in handler for 'envkit:sites:laravelGoPreparePlan': Error: {}", crate::sites::laravel_go::not_an_app("shop-api"));
+        assert!(now.starts_with(reported) && now.contains("Configuration → Framework"), "{now}");
+        assert!(is_benign(&now), "{now}");
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:laravelRustPreparePlan': Error: {}", crate::sites::laravel_rust::not_an_app("shop"))));
+        // `laravel new` leaving no app behind is a create that failed, not a refusal.
+        assert!(!is_benign(r"Error occurred in handler for 'envkit:sites:createLaravelGo': Error: laravel new failed: C:\www\shop is not a Laravel for Go app (no go.mod requiring go.laravel.com)."));
     }
 
     #[test]
