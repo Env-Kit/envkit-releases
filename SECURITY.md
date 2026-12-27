@@ -3,7 +3,7 @@
 ## Report a problem
 
 Please do not open a public issue. Use "Report a vulnerability" on the
-[Security page](https://github.com/Env-Kit/envkit-releases/security) of this repository, or write to
+[Security page](https://github.com/Env-Kit/envkit/security) of this repository, or write to
 [info@envkit.net](mailto:info@envkit.net) with "Security" in the subject.
 
 Tell us the EnvKit version, the operating system, and the steps. We confirm that we got it, keep you

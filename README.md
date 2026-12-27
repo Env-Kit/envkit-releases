@@ -12,8 +12,8 @@
 EnvKit is one app for your whole local web stack: PHP, Node.js, databases and HTTPS your browser trusts.<br>
 Free and open source, on Windows, macOS and Linux. No Docker, no account.
 
-[![Release](https://img.shields.io/github/v/release/Env-Kit/envkit-releases?label=release)](https://github.com/Env-Kit/envkit-releases/releases/latest)
-[![CI](https://github.com/Env-Kit/envkit-releases/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Env-Kit/envkit-releases/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Env-Kit/envkit?label=release)](https://github.com/Env-Kit/envkit/releases/latest)
+[![CI](https://github.com/Env-Kit/envkit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Env-Kit/envkit/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#install)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/2ArBwMX8pV)
@@ -29,7 +29,7 @@ Free and open source, on Windows, macOS and Linux. No Docker, no account.
 [Build from source](#build-from-source) ·
 [Sponsors](#sponsors)
 
-<sub>The download links count the click on our server, then lead to the file on [GitHub](https://github.com/Env-Kit/envkit-releases/releases/latest).</sub>
+<sub>The download links count the click on our server, then lead to the file on [GitHub](https://github.com/Env-Kit/envkit/releases/latest).</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="art/dashboard.png">
@@ -105,7 +105,7 @@ different versions of PHP. With EnvKit both keep running, each at its own addres
 [Download the installer](https://stats.envkit.net/d/win?c=gh-readme), or in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/Env-Kit/envkit-releases/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Env-Kit/envkit/main/install.ps1 | iex
 ```
 
 The installer and our programs in it are signed with a Certum certificate. Windows can still warn when a release
@@ -118,7 +118,7 @@ the publisher.
 
 ```bash
 brew install --cask env-kit/tap/envkit
-curl -fsSL https://raw.githubusercontent.com/Env-Kit/envkit-releases/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Env-Kit/envkit/main/install.sh | bash
 ```
 
 The app is signed and checked by Apple (notarized). Intel Macs are not supported.
@@ -126,7 +126,7 @@ The app is signed and checked by Apple (notarized). Intel Macs are not supported
 ### Linux (x86_64)
 
 [Download the AppImage](https://stats.envkit.net/d/linux?c=gh-readme), or take the `.deb` or `.rpm` from the
-[latest release](https://github.com/Env-Kit/envkit-releases/releases/latest):
+[latest release](https://github.com/Env-Kit/envkit/releases/latest):
 
 ```bash
 chmod +x EnvKit-*-x86_64.AppImage && ./EnvKit-*-x86_64.AppImage
@@ -223,7 +223,7 @@ its own documentation that says so:
 | Imports from Laragon and XAMPP, with databases | Yes | Not in its [command list](https://flockphp.com/docs/cli) | Written guides: [Laragon](https://lerd.sh/getting-started/laragon-linux), [XAMPP](https://lerd.sh/getting-started/xampp) | [No](https://yerd.app/vs/envkit) |
 | MCP server | Yes | [Yes](https://flockphp.com/docs/ai) | [Yes](https://lerd.sh/features/mcp) | [Yes](https://yerd.app/guide/ai-agents) |
 
-Something wrong or out of date? [Tell us](https://github.com/Env-Kit/envkit-releases/issues/new/choose).
+Something wrong or out of date? [Tell us](https://github.com/Env-Kit/envkit/issues/new/choose).
 
 </details>
 
@@ -251,14 +251,11 @@ You need Rust, Bun, Node.js and the C build tools of your system ([the list](doc
 key or account.
 
 ```bash
-git clone https://github.com/Env-Kit/envkit-releases.git envkit
+git clone https://github.com/Env-Kit/envkit.git
 cd envkit
 bun install --frozen-lockfile
 node packaging/build.mjs
 ```
-
-The source is in a repository called `envkit-releases` because installed apps, the install scripts and package managers
-read releases and files from this address. There is no other public one.
 
 This writes an unsigned installer (Windows), app (macOS) or AppImage (Linux) to `dist/installers`. Your build is called
 **EnvKit Dev**: it has its own data folder and does not replace an EnvKit you have installed. The two share the ports and
@@ -304,7 +301,7 @@ on [AlternativeTo](https://alternativeto.net/software/envkit/about/).
 ## Help and contributing
 
 - **Questions:** [Discord](https://discord.gg/2ArBwMX8pV)
-- **Bugs and ideas:** [open an issue](https://github.com/Env-Kit/envkit-releases/issues/new/choose)
+- **Bugs and ideas:** [open an issue](https://github.com/Env-Kit/envkit/issues/new/choose)
 - **Security problems:** not in an issue. See [SECURITY.md](SECURITY.md)
 - **Code:** [CONTRIBUTING.md](CONTRIBUTING.md). Pull requests from outside have to wait until our
   [contributor agreement](CLA.md) can be signed on GitHub.

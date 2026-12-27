@@ -805,7 +805,8 @@ mod tests {
         std::fs::write(&probe, "<?php require_once __DIR__ . '/vendor/symfony/var-dumper/VarDumper.php'; echo '['; Symfony\\Component\\VarDumper\\VarDumper::dump('SECRET'); echo ']';").unwrap();
         let body = |mode: Option<&str>| {
             let mut c = std::process::Command::new(&php);
-            c.args(["-n", "-d", &format!("auto_prepend_file={}", slashes(&prepend))]);
+            // Quoted: a short temp path (`C:/Users/RUNNER~1`) has a `~`, an operator in ini values.
+            c.args(["-n", "-d", &format!("auto_prepend_file=\"{}\"", slashes(&prepend))]);
             c.env("REDIRECT_STATUS", "1").env("REQUEST_METHOD", "GET").env("SCRIPT_FILENAME", &probe).env("ENVKIT_DUMPS_RETRY_SECONDS", "1");
             c.env_remove("ENVKIT_DUMPS").env("ENVKIT_SITE_ROOT", slashes(t.path()));
             if let Some(m) = mode {

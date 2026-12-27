@@ -53,7 +53,7 @@ With them, `target` takes about 5 GB for all the checks, and 11 GB when you also
 ## Get the code and check it
 
 ```bash
-git clone https://github.com/Env-Kit/envkit-releases.git envkit
+git clone https://github.com/Env-Kit/envkit.git
 cd envkit
 bun install --frozen-lockfile
 bun run typecheck

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EnvKit installer (macOS) - https://github.com/Env-Kit/envkit-releases
+# EnvKit installer (macOS) - https://github.com/Env-Kit/envkit
 #
 # EnvKit is a desktop app, so this drops EnvKit.app into /Applications
 # rather than installing a CLI. It downloads the latest release, checks that the app is
@@ -8,7 +8,7 @@
 # check is never installed.
 #
 # Usage:
-#   Install / update:   curl -fsSL https://raw.githubusercontent.com/Env-Kit/envkit-releases/main/install.sh | bash
+#   Install / update:   curl -fsSL https://raw.githubusercontent.com/Env-Kit/envkit/main/install.sh | bash
 #         or:           wget -qO- <same-url> | bash
 #   Uninstall:          curl -fsSL <same-url> | bash -s -- --uninstall
 #
@@ -18,8 +18,8 @@ set -euo pipefail
 
 # -- Constants ----------------------------------------------------------------
 # Fixed on purpose: no environment override (an ENVKIT_REPO in a shell profile or CI
-# could point the whole install at someone else's repo; Env-Kit/envkit-releases#266).
-REPO="Env-Kit/envkit-releases"
+# could point the whole install at someone else's repo; Env-Kit/envkit#266).
+REPO="Env-Kit/envkit"
 # Apple Developer ID teams that sign EnvKit: Ziad Talaat (96AT2Y44U3, current releases)
 # and an earlier team (47ZPU8PCQ6, older builds).
 ALLOWED_TEAMS="96AT2Y44U3 47ZPU8PCQ6"
