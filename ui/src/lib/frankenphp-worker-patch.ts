@@ -1,7 +1,18 @@
+import { siteRunsPhp } from './site-log-tabs';
+
 export interface WorkerPatch {
   enabled?: boolean;
   file?: string | null;
   num?: number | null;
+}
+
+/**
+ * Whether Site → Run offers worker mode: the engine takes it only for sites served through PHP
+ * (frankenphp_worker::enable_refusal). `isNode` isn't enough to tell: it is false for Laravel
+ * (Rust), Laravel (Go) and HydePHP sites, which run behind a server of their own.
+ */
+export function workerModeOffered(site: { framework: string; isProxy?: boolean }): boolean {
+  return !site.isProxy && siteRunsPhp(site.framework);
 }
 
 /** The Worker script / Threads inputs as a patch: empty means "use the default". */

@@ -36,9 +36,19 @@ pub fn platform_key() -> String {
     format!("{os}-{arch}")
 }
 
-/// Electron's assertPgVersion.
+/// The release part of a version: EDB names its builds `<version>-<build>` (`19.0-3`), and an
+/// install folder added by hand can keep that name.
+fn release(version: &str) -> &str {
+    match version.split_once('-') {
+        Some((v, build)) if !build.is_empty() && build.bytes().all(|b| b.is_ascii_digit()) => v,
+        _ => version,
+    }
+}
+
+/// Electron's assertPgVersion, with EDB's build number allowed. The version names an install
+/// folder, so nothing but digits, dots and that one dash passes.
 pub fn check_version(version: &str) -> Result<(), String> {
-    let parts: Vec<&str> = version.split('.').collect();
+    let parts: Vec<&str> = release(version).split('.').collect();
     let ok = (1..=4).contains(&parts.len()) && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
     if ok {
         Ok(())
@@ -47,9 +57,9 @@ pub fn check_version(version: &str) -> Result<(), String> {
     }
 }
 
-/// "17.2" → "17", "9.6.24" → "9.6" (pre-10 majors were two-part).
+/// "17.2" → "17", "19.0-3" → "19", "9.6.24" → "9.6" (pre-10 majors were two-part).
 pub fn pg_major(version: &str) -> String {
-    let parts: Vec<&str> = version.trim().split('.').collect();
+    let parts: Vec<&str> = release(version.trim()).split('.').collect();
     match parts.first().and_then(|p| p.parse::<u32>().ok()) {
         Some(n) if n < 10 && parts.len() > 1 => format!("{}.{}", parts[0], parts[1]),
         _ => parts.first().map(|s| s.to_string()).unwrap_or_default(),
@@ -232,6 +242,13 @@ mod tests {
         assert_eq!(pg_major("9.6.24"), "9.6");
         assert!(check_version("17.2").is_ok());
         assert_eq!(check_version("17;rm").unwrap_err(), "Invalid PostgreSQL version: 17;rm");
+        // A real message: "Error occurred in handler for 'envkit:postgres:pgvectorStatus':
+        // Error: Invalid PostgreSQL version: 19.0-3" (EDB's build number in the folder's name).
+        assert_eq!(check_version("19.0-3"), Ok(()));
+        assert_eq!((pg_major("19.0-3"), pg_major("17-1"), pg_major("9.6-2")), ("19".into(), "17".into(), "9.6".into()));
+        for bad in ["19.0-", "-3", "19.0-3-1", "19.0-rc1", "19.0-3/..", "../19.0-3", ""] {
+            assert_eq!(check_version(bad).unwrap_err(), format!("Invalid PostgreSQL version: {bad}"));
+        }
         assert_eq!(majors_for("win-x64"), ["13", "14", "15", "16", "17", "18"]);
         assert_eq!(majors_for("darwin-arm64"), ["17"]);
         assert!(majors_for("linux-x64").is_empty());

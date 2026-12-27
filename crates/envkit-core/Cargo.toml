@@ -60,7 +60,7 @@ rustls-native-certs = "0.8"
 webpki-root-certs = "1"
 sha2.workspace = true
 # Share passwords: the $apr1$ hash nginx/Apache check and the bcrypt hash Caddy takes (share_auth.rs).
-md-5 = "0.10"
+md-5 = "0.11"
 bcrypt = "0.17"
 flate2.workspace = true
 tar.workspace = true
@@ -70,8 +70,8 @@ zip.workspace = true
 notify = { version = "6", default-features = false, features = ["macos_fsevent"] }
 # Update signatures (updates.rs): the verifier tauri-plugin-updater uses, and base64 for its
 # wrapped key / signature strings.
-minisign-verify = "=0.3.0"
-base64 = "0.22"
+minisign-verify = "=0.3.2"
+base64 = "0.23"
 # Encrypted exports (.ekx: ekx.rs, the vault backup) and the vault (vault.rs): argon2id +
 # XChaCha20-Poly1305, buffers zeroized. Same versions as the SSH export.
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }

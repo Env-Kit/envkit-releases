@@ -90,11 +90,12 @@ export function pickFreeSiteName(base: string, taken: Iterable<string>): string 
 
 /**
  * Site name for a linked folder, sanitized like the engine does
- * (resolveExistingProjectPath): the last path segment, letters/digits/`_.-` only.
+ * (safe_site_name in config.rs): the last path segment, letters/digits/`_.-` only, and never
+ * starting with `-`, `.` or `_` or ending with `-` or `.` (`متجر-be` is `be`).
  */
 export function siteNameFromFolder(folder: string): string {
   const last = folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
-  return last.replace(/[^\w.-]/g, '') || 'my-site';
+  return last.replace(/[^\w.-]/g, '').replace(/^[-._]+|[-.]+$/g, '') || 'my-site';
 }
 
 /** One first-site creation the wizard can run (and Retry re-runs). */

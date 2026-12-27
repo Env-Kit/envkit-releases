@@ -20,6 +20,24 @@ describe('environment errors drop "our team has been notified"', () => {
     expect(errorToastIsReported('app-dev exited while starting (exit status: 1)')).toBe(true);
   });
 
+  it('leaves out one port refused for HTTP and HTTPS, and keeps a real nginx failure', () => {
+    const refused = "Nginx HTTP port 8080 is also Nginx HTTPS's port. Pick another port for Nginx in Settings → Ports.";
+    expect(errorToastIsReported(`Error invoking remote method 'envkit:ports:set': Error: ${refused}`)).toBe(false);
+    expect(prettifyError(new Error(refused))).toBe(refused);
+    expect(
+      errorToastIsReported(
+        'nginx exited while starting (exit status: 1): nginx: [emerg] a duplicate listen 0.0.0.0:8080 in ~/Library/Application Support/envkit/conf/nginx/nginx.conf:37',
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves out a port refused because another EnvKit service has it', () => {
+    const refused = "nginx port 8000 is also MariaDB's port. Pick another port for nginx in Settings → Ports.";
+    expect(errorToastIsReported(`Error invoking remote method 'envkit:ports:set': Error: ${refused}`)).toBe(false);
+    expect(prettifyError(new Error(refused))).toBe(refused.replace(/^nginx/, 'Nginx'));
+    expect(errorToastIsReported("nginx didn't start on port 8000: port 8000 is in use by pid 14548 (~\\AppData\\Local\\envkit\\services\\mysql\\11.8.10\\bin\\mariadbd.exe)")).toBe(true);
+  });
+
   it('leaves out a refused LAN access change (#184)', () => {
     expect(
       errorToastIsReported(

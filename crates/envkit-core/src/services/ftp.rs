@@ -893,9 +893,30 @@ impl crate::engine::Engine {
         }
     }
 
+    /// What diagnose, repair and "explain" look at: the port, the folder served and ftp.log.
+    /// Built in, so there is no binary, configuration file or pid file to check.
+    pub(crate) fn ftp_probe(&self) -> crate::services::service_doctor::Probe {
+        let s = self.ftp_settings_now();
+        let st = self.ftp.status();
+        crate::services::service_doctor::Probe {
+            service: UNIT.to_string(),
+            port: Some(st.port.unwrap_or(s.port)),
+            data_dir: Some(self.ftp_root(&s)),
+            own_pid: self.ftp.running().then(std::process::id),
+            log_tail: crate::engine::tail_lines(&self.data.logs().join("ftp.log"), 50),
+            ..Default::default()
+        }
+    }
+
     /// Services → FTP → Start (and Start all / the launch start when it is turned on).
     pub async fn ftp_start(&self) -> Result<Value, String> {
         let spec = self.ftp_spec()?;
+        // The projects folder is only made with the first site: FTP may come before it. A folder
+        // picked in Settings is never made here (a typo, or a drive that isn't plugged in); one
+        // that can't be made is named by the start below.
+        if self.ftp_settings_now().root.is_empty() && !spec.root.exists() {
+            let _ = std::fs::create_dir_all(&spec.root);
+        }
         self.ftp.start(spec).await?;
         Ok(self.ftp_status_json())
     }
