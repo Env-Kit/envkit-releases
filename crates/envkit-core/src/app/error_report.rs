@@ -345,6 +345,11 @@ fn refusal_benign(text: &str) -> bool {
             // is older than 8.2. The old wording, from 1.0.7 and
             // older, stays reported: on Windows it meant EnvKit didn't install the PHP it promised.
             format!(r"{p}No installed PHP is 8\.2 or newer, and EnvKit can't install PHP on this system\. Install your distribution's PHP 8\.2 or newer \(with PHP-FPM\), then try again\.$"),
+            // engine_laravel::external_login_error: New Laravel project with "Use my own MySQL" and
+            // no server listening there. It is checked before anything is made, and the dialog says
+            // to start that server or fix the port.
+            // EnvKit's own MySQL failing here still reports.
+            format!(r#"{p}Database failed: Nothing answered at [^\n]+:\d+ \([^\n]+\)\. Start your MySQL, or check the host and port under "Use my own MySQL", and try again\.$"#),
             // worktree::parent_database: a branch with its own database on a site whose .env sets
             // DB_URL/DATABASE_URL (the user's config wins over DB_DATABASE). The window says to
             // share the parent's database instead.
@@ -1327,6 +1332,19 @@ then something broke"));
         assert!(is_benign("Error occurred in handler for 'envkit:reloadAll': Error: EnvKit is moving your databases to MariaDB 11.8.10 — try again when it has finished."));
         // The move itself failing still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:services:pgUpgradeMajor': Error: PostgreSQL 19.0 did not install completely (no bin/postgres)"));
+    }
+
+    #[test]
+    fn the_users_own_mysql_not_running_is_benign() {
+        // Real messages, one of a Spanish Windows.
+        let refused = r#"Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: Nothing answered at 127.0.0.1:3306 (SQLSTATE[HY000] [2002] No connection could be made because the target machine actively refused it). Start your MySQL, or check the host and port under "Use my own MySQL", and try again."#;
+        assert!(is_benign(refused));
+        assert!(is_benign(r#"Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: Nothing answered at 127.0.0.1:3307 (SQLSTATE[HY000] [2002] No se puede establecer una conexión ya que el equipo de destino denegó expresamente dicha conexión). Start your MySQL, or check the host and port under "Use my own MySQL", and try again."#));
+        // A server that answered with another refusal, extra text after the hint, and EnvKit's own
+        // server failing still report.
+        assert!(!is_benign(r#"Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: Your MySQL at 127.0.0.1:3306 refused user root: SQLSTATE[HY000] [1130] Host 'pc' is not allowed to connect to this MySQL server. Check the user and password under "Use my own MySQL" and try again."#));
+        assert!(!is_benign(&format!("{refused} The project folder could not be removed")));
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravel': Error: Database failed: MySQL/MariaDB did not start"));
     }
 
     // A data-folder move refused because the
