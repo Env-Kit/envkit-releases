@@ -463,6 +463,21 @@ const UAC_DECLINED_MARK: &str = "ENVKIT_UAC_DECLINED";
 /// and the installer's both ask). Only the user can say yes.
 pub const NVM_UAC_DECLINED: &str = "nvm-windows needs administrator rights to install, and Windows' permission prompt was declined. Click Install again and choose Yes when Windows asks.";
 
+/// The answer when nvm-setup.exe is still running after 10 minutes
+/// (it was "The nvm-windows installer timed out."). /SILENT hides setup's pages, not its
+/// questions: with a Node.js on PATH, nvm-windows 1.2.2 asks "Node v… is already installed. Do you
+/// want NVM to control this version?" and waits. /SUPPRESSMSGBOXES would answer Yes, which moves
+/// the user's Node.js folder into nvm's, so the user has to answer. Setup itself isn't stopped by
+/// the timeout (it is elevated), and while it is open a second install can't replace its file.
+fn installer_still_open(has_node: bool) -> String {
+    let question = if has_node {
+        "Node.js is already on this computer, so setup asks whether nvm should control it, and it waits for your answer."
+    } else {
+        "It may be waiting for an answer, or for Windows' permission prompt."
+    };
+    format!("The nvm-windows installer did not finish within 10 minutes. {question} Look for its window on the taskbar or behind other windows and finish it, then restart EnvKit. If you can't find it, restart Windows before you click Install again.")
+}
+
 /// installNvmWindows: winget first (it handles UAC and sets NVM_HOME / NVM_SYMLINK), else the
 /// official installer from GitHub run elevated and silent. Windows only.
 pub async fn install_self() -> Result<String, String> {
@@ -487,7 +502,7 @@ pub async fn install_self() -> Result<String, String> {
                 Err(if err.is_empty() { format!("the installer exited with code {}.", o.status.code().map(|c| c.to_string()).unwrap_or_else(|| "unknown".into())) } else { err })
             }
             Ok(Err(e)) => Err(e.to_string()),
-            Err(_) => Err("The nvm-windows installer timed out.".into()),
+            Err(_) => Err(installer_still_open(crate::base::user_path::which("node").is_some())),
         }
     };
     // A fresh read each time: the installer writes NVM_HOME to the registry, not to this process.
@@ -930,6 +945,25 @@ mod tests {
         let (r, _) = run_install(WingetRun::Missing, Err("The nvm-windows installer did not start: Access is denied".into()), false).await;
         assert_eq!(r, Err("Couldn't install nvm-windows: The nvm-windows installer did not start: Access is denied".into()));
         assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:node:nvmInstallSelf': Error: {}", r.unwrap_err())));
+    }
+
+    /// It was "Error occurred in handler for
+    /// 'envkit:node:nvmInstallSelf': Error: Couldn't install nvm-windows: The nvm-windows installer
+    /// timed out." It names what setup waits for, and stays reported.
+    #[tokio::test]
+    async fn an_installer_left_open_says_what_it_waits_for() {
+        const REPORTED: &str = "Couldn't install nvm-windows: The nvm-windows installer timed out.";
+        for has_node in [true, false] {
+            let (r, _) = run_install(WingetRun::Missing, Err(installer_still_open(has_node)), false).await;
+            let e = r.unwrap_err();
+            assert_ne!(e, REPORTED);
+            assert!(e.starts_with("Couldn't install nvm-windows: The nvm-windows installer did not finish within 10 minutes."), "{e}");
+            assert!(e.contains("Look for its window"), "{e}");
+            assert_eq!(e.contains("whether nvm should control it"), has_node, "{e}");
+            assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:node:nvmInstallSelf': Error: {e}")));
+        }
+        // The question is the user's to answer: never suppressed.
+        assert!(!github_installer_script(Path::new("nvm-setup.exe")).contains("SUPPRESSMSGBOXES"));
     }
 
     #[tokio::test]
