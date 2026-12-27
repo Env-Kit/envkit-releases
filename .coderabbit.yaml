@@ -1,0 +1,231 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+#
+# The automatic review of pull requests. A person decides and merges, after CI and
+# this review. The rules it reviews against are in AGENTS.md. Change them there, and keep here only
+# what a reviewer needs to know about one folder.
+language: en-US
+tone_instructions: >-
+  Short and plain. Report real problems: say what goes wrong, for whom, and when. No praise, no
+  style or formatting remarks, no guesses. Contributors may be new and may not be native English
+  speakers.
+
+reviews:
+  profile: chill
+
+  # It never approves. main takes a pull request only when this check passed and every comment is
+  # resolved, so a review that broke off counts as failed.
+  auto_approvals:
+    enabled: false
+  fail_commit_status: true
+
+  # Its text stays in its own comments. The description belongs to the author.
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  in_progress_fortune: false
+  poem: false
+  suggested_reviewers: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    # main asks for this check on the last commit, so no push and no author is left out.
+    auto_pause_after_reviewed_commits: 0
+
+  # The only thing it changes on a pull request: these three labels.
+  auto_apply_labels: true
+  labeling_instructions:
+    - label: windows
+      instructions: Only when the change affects EnvKit on Windows and on no other system.
+    - label: macos
+      instructions: Only when the change affects EnvKit on macOS and on no other system.
+    - label: documentation
+      instructions: Only when every changed file is documentation.
+
+  path_filters:
+    - "!**/*.lock"
+    - "!**/*.generated.ts"
+    - "!**/dist/**"
+    - "!art/**"
+    - "!brand/**"
+    - "!assets/**"
+    - "!desktop/icons/**"
+    - "!packaging/licences/**"
+    - "!THIRD_PARTY_NOTICES.md"
+
+  path_instructions:
+    - path: "crates/envkit-helper/**"
+      instructions: |
+        This program runs as administrator or root. Treat every argument as hostile, even when our own
+        daemon sends it.
+        - Every argument is checked here again, whatever the caller checked.
+        - A new privileged action is a new narrow verb. Report a verb that takes a free path, command,
+          registry key or file content.
+        - A hosts line, certificate, DNS rule or PATH entry is removed only after checking that EnvKit
+          created it.
+        - Look for symlink and junction tricks, and for a gap between the check and the use of a path.
+
+    - path: "crates/**/*.rs"
+      instructions: |
+        These programs change the user's machine and hold their databases. Look first for:
+        - A failed probe read as "free" or "not running". It means "unknown".
+        - A process signalled, or a hosts line, certificate or PATH entry removed, without checking
+          that EnvKit created it.
+        - A database killed before it was asked to shut down and given time.
+        - User data replaced in place, or a file written without `base/atomic.rs`.
+        - A child process, prompt or network call without a time limit, and a lock held while waiting
+          for a person.
+        - A failure that is swallowed, or reported as success. "Started" means it was seen running.
+        - Blocking file or process work inside an async task.
+        - `unwrap()` or `expect()` outside tests.
+        - A path, a line ending or a process rule that holds on one system only. The code runs on
+          Windows, macOS and Linux.
+
+    - path: "crates/envkit-core/src/services/**"
+      instructions: |
+        When a generated web-server file changes, check that nginx, Apache, Caddy and FrankenPHP were
+        all considered, and name the ones that were not. Values from a site (domain, folder, port) must
+        not be able to break out of the generated file.
+
+    - path: "crates/envkit-core/src/sharing/**"
+      instructions: |
+        A shared site can be reached from the internet. Look for a way to reach another site, a local
+        service or a file outside the shared folder, and for a password or token written to a log.
+
+    - path: "crates/envkit-core/src/api/**"
+      instructions: |
+        The window, the command line and AI clients all end here. SSH and the secrets vault answer only
+        a connection that proved it is the window. Report a new operation that opens them to others,
+        and one that AI clients can call to delete data without a confirmation.
+
+    - path: "shared/ipc.ts"
+      instructions: |
+        A change here needs the same change in `desktop/bridge/` and in the operation in
+        `crates/envkit-core/src/api/`, in the same pull request. Name the side that is missing.
+
+    - path: "desktop/**"
+      instructions: |
+        The window is only a client: behaviour belongs in the engine. Closing the window never stops a
+        service. Report a new Tauri capability that is wider than the feature needs.
+
+    - path: "ui/**/*.{ts,tsx}"
+      instructions: |
+        - Every visible text goes through the translations, `aria-label` and `title` included.
+        - Nothing polls or animates while the window is hidden.
+        - An action that failed is shown as failed, with what the user can do.
+        - The layout also works right to left: Arabic and Persian are bundled.
+
+    - path: "ui/src/lib/locales/**"
+      instructions: |
+        Every language has the same keys and the same placeholders. Report a text left in English in
+        another language, and a translation that says something else than the English one. Do not
+        propose other wording when the meaning is right.
+
+    - path: ".github/workflows/**"
+      instructions: |
+        Never `pull_request_target`, and no secrets in a job that runs code of a pull request. Actions
+        are pinned to a full commit hash. Permissions stay as small as the job allows.
+
+    - path: "{install.ps1,install.sh,support.json}"
+      instructions: |
+        The website and installed apps read these files from this place. Report a rename, a move, or a
+        change that a version already installed cannot read. The install scripts must check what they
+        download before they run it.
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        Plain English that says what changes for the user or the developer. No "feat:" or "fix:"
+        prefix, no name of a tool or assistant.
+    description:
+      mode: warning
+    docstrings:
+      mode: "off"
+    issue_assessment:
+      mode: warning
+    custom_checks:
+      - name: One purpose
+        mode: warning
+        uses_linked_issues: false
+        instructions: >-
+          Fail when the pull request mixes unrelated changes, or moves code and changes its behaviour
+          at the same time. Tests, translations and documentation of the same change are part of it.
+      - name: Fix has a test
+        mode: warning
+        uses_linked_issues: false
+        instructions: >-
+          Applies only when the pull request says it fixes a bug. Fail when it adds or changes no test
+          that would fail without the fix, unless the description gives the reason why it cannot be
+          tested. Pass when it is not a bug fix, or changes only documentation or texts.
+      - name: Texts in every language
+        mode: warning
+        uses_linked_issues: false
+        instructions: >-
+          Applies only when a visible text is added or changed. Fail when a key added to
+          ui/src/lib/locales/en.ts is missing in another file of that folder, or when a component
+          shows a text that does not go through the translations. Otherwise pass.
+      - name: Says what was tested
+        mode: warning
+        uses_linked_issues: false
+        instructions: >-
+          Fail when the description does not say what was tested and on which system. Pass when only
+          documentation changed.
+
+  finishing_touches:
+    # It comments, it does not write code: every commit has an author who answers for it.
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+
+  tools:
+    # The code has its own style, and no formatter runs on it (see AGENTS.md).
+    biome:
+      enabled: false
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+
+chat:
+  art: false
+  auto_reply: true
+  allow_non_org_members: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - AGENTS.md
+      - ARCHITECTURE.md
+      - CONTRIBUTING.md
+      - docs/decisions/**
+  # This repository is public. Nothing learned in another repository may show up here.
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+  automatic_repository_linking: false
+
+issue_enrichment:
+  # Issues are answered by people. It writes there only when somebody asks it.
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: true
+    auto_planning:
+      enabled: false
