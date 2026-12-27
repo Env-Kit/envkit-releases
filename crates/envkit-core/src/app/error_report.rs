@@ -76,7 +76,7 @@ fn filters() -> &'static Filters {
 /// BENIGN_RE.test.
 pub fn is_benign(text: &str) -> bool {
     let f = filters();
-    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || user_input_benign(text) || port_held_benign(text) || start_failure_benign(text)
+    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || user_input_benign(text) || port_held_benign(text) || start_failure_benign(text)
 }
 
 /// What the user typed or picked is wrong, and the window says what: a refused nginx value, a
@@ -158,6 +158,15 @@ fn start_failure_benign(text: &str) -> bool {
     };
     let rest = head.find(text).map_or(text, |m| &text[m.end()..]);
     rest.split("\n\n").all(|l| line.find(l).is_some_and(|m| is_benign(&l[m.end()..])))
+}
+
+/// Settings → Ports refusing one port for a web server's HTTP and HTTPS
+/// (`web_server::same_http_https_port`): the user's own input, and the answer says what to do.
+fn same_web_port_refusal(text: &str) -> bool {
+    static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"^Error occurred in handler for 'envkit:ports:set': Error: (?:Nginx|Apache|Caddy|FrankenPHP) HTTP port \d+ is also (?:Nginx|Apache|Caddy|FrankenPHP) HTTPS's port\. Pick another port for \w+ in Settings → Ports\.$").ok())
+        .as_ref()
+        .is_some_and(|r| r.is_match(text))
 }
 
 /// Site → Run refusing a dev server port outside its range (`engine::dev_port_out_of_range`).

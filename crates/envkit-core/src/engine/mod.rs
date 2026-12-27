@@ -5809,6 +5809,19 @@ impl Engine {
                 }
             }
         }
+        // One port for a web server's HTTP and HTTPS would only stop it.
+        {
+            let before = self.config.get().ports.clone();
+            let mut next = before.clone();
+            for (key, name) in PORT_PATCH_KEYS {
+                if let Some(v) = valid(key) {
+                    crate::settings::config::set_port(&mut next, name, v);
+                }
+            }
+            if let Some(clash) = crate::services::web_server::same_http_https_port(&before, &next) {
+                return Err(clash);
+            }
+        }
         // With a web server also running on its own ports (#234), none of its ports may be
         // another EnvKit port after the save. Without one nothing is checked, as before.
         {
