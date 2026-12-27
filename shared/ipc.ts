@@ -1124,6 +1124,8 @@ export interface TrayLabels {
   connecting: string;
   /** Asked on closing the window where the desktop has no tray (Linux). */
   noTray: string;
+  /** Said when WebView2 does not start and no window can open (Windows). At most 200 characters. */
+  noWindow: string;
   cancel: string;
 }
 

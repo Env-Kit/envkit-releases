@@ -1862,6 +1862,7 @@ export default {
       quit: 'Salir',
       engineDisconnected: 'El motor de EnvKit no está conectado',
       noTray: "Este escritorio no tiene bandeja del sistema, así que EnvKit no puede seguir abierto sin su ventana. ¿Salir de EnvKit y detener sus servicios? Para que sigan en marcha, minimiza la ventana.",
+      noWindow: "La ventana de EnvKit no se puede abrir: Microsoft Edge WebView2 no se inició. Tus servicios no se ven afectados. Reinicia Windows o repara WebView2 Runtime en Configuración > Aplicaciones.",
       connecting: 'Conectando…',
     },
     sites: {

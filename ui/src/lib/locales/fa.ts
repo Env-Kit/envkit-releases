@@ -1847,6 +1847,7 @@ export default {
       quit: 'خروج',
       engineDisconnected: 'موتور EnvKit متصل نیست',
       noTray: "این دسکتاپ نوار سینی ندارد، پس EnvKit بدون پنجره‌اش نمی‌تواند باز بماند. از EnvKit خارج شوید و سرویس‌هایش متوقف شوند؟ برای ادامهٔ کار آن‌ها، پنجره را کوچک کنید.",
+      noWindow: "پنجرهٔ EnvKit باز نمی‌شود، چون Microsoft Edge WebView2 اجرا نشد. سرویس‌های شما تغییری نکرده‌اند. Windows را دوباره راه‌اندازی کنید یا WebView2 Runtime را از تنظیمات Windows، بخش برنامه‌ها، تعمیر کنید.",
       connecting: 'در حال اتصال…',
     },
     sites: {

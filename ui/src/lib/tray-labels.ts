@@ -20,6 +20,7 @@ export function trayLabels(i18n: Pick<I18n, 't'>): TrayLabels {
     disconnected: t('tray.engineDisconnected'),
     connecting: t('tray.connecting'),
     noTray: t('tray.noTray'),
+    noWindow: t('tray.noWindow'),
     cancel: t('common.cancel'),
   };
 }

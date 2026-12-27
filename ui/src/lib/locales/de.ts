@@ -1847,6 +1847,7 @@ export default {
       quit: "Beenden",
       engineDisconnected: "Die EnvKit-Engine ist nicht verbunden",
       noTray: "Dieser Desktop hat keinen Infobereich, daher kann EnvKit ohne Fenster nicht geöffnet bleiben. EnvKit beenden und seine Dienste stoppen? Damit sie weiterlaufen, minimieren Sie das Fenster.",
+      noWindow: "Das EnvKit-Fenster lässt sich nicht öffnen: Microsoft Edge WebView2 ist nicht gestartet. Ihre Dienste sind nicht betroffen. Starten Sie Windows neu oder reparieren Sie WebView2 Runtime unter „Apps“.",
       connecting: "Verbinde…",
     },
     sites: {

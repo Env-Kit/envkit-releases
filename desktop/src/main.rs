@@ -146,7 +146,7 @@ pub(crate) fn current_prefs(shared: &Shared) -> prefs::Prefs {
 /// "Schwerwiegender Fehler" at launch; WebView2 returns it when its
 /// browser process or user data folder is not ready yet). At launch the setup hook
 /// returned it and tauri panicked ("Failed to setup app"): the window never opened.
-fn webview2_transient(err: &str) -> bool {
+pub(crate) fn webview2_transient(err: &str) -> bool {
     err.contains("WebView2") && ["0x800700AA", "0x800700aa", "0x80010108", "0x8000FFFF", "0x8000ffff"].iter().any(|c| err.contains(c))
 }
 
@@ -168,10 +168,13 @@ fn start_again_after_quitting_instance() -> bool {
     exe.is_ok_and(|exe| envkit_core::base::process::std_command(exe).args(std::env::args_os().skip(1)).env(LOCK_RETRY, "1").spawn().is_ok())
 }
 
+/// How often a webview is built in all before the user is told that it does not come up.
+pub(crate) const WEBVIEW_TRIES: u32 = 4;
+
 /// `build` again after `pause` while it fails with a [`webview2_transient`] error, `attempts`
 /// times in all; `before_retry` cleans up what a failed build left. Any other error, or the
 /// last one, is returned.
-fn retry_webview_busy<T, E: std::fmt::Display>(attempts: u32, pause: Duration, mut build: impl FnMut() -> Result<T, E>, mut before_retry: impl FnMut(&E)) -> Result<T, E> {
+pub(crate) fn retry_webview_busy<T, E: std::fmt::Display>(attempts: u32, pause: Duration, mut build: impl FnMut() -> Result<T, E>, mut before_retry: impl FnMut(&E)) -> Result<T, E> {
     let mut n = 1;
     loop {
         match build() {
@@ -401,10 +404,10 @@ fn recreate_main(app: &AppHandle, route: Option<String>) {
     trace("reopen requested");
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let route = shared.unload.route_override.guard().take().or_else(|| unload::take_route(&shared));
-        let start = format!("{}{}", unload::take_snapshot_script(&shared), unload::route_script(route.as_deref()).unwrap_or_default());
+        let kept = unload::take_kept(&shared.unload);
+        let start = kept.script();
         shared.unload.ready.store(false, Ordering::SeqCst);
-        let built = retry_webview_busy(4, Duration::from_millis(1500), || create_main(&app, &shared, &start, true), |e| {
+        let built = retry_webview_busy(WEBVIEW_TRIES, Duration::from_millis(1500), || create_main(&app, &shared, &start, true), |e| {
             trace(&format!("main window: WebView2 busy, retrying: {e}"));
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.destroy();
@@ -440,7 +443,15 @@ fn recreate_main(app: &AppHandle, route: Option<String>) {
             }
             // Belt and braces: another path made the window while this one was being built.
             Err(_) if app.get_webview_window("main").is_some() => show_main(&app),
-            Err(e) => error_report::console_error(format!("EnvKit: could not open the window again: {e}")),
+            Err(e) => {
+                // The next try opens where this one would have.
+                unload::put_back(&shared.unload, kept);
+                let e = e.to_string();
+                if webview2_transient(&e) {
+                    tray::say_no_window(&app);
+                }
+                error_report::console_error(format!("EnvKit: could not open the window again: {e}"));
+            }
         }
     });
 }
@@ -2113,7 +2124,7 @@ fn main() {
             };
             shared.window.set_dir(window_state::dir(app));
             os_notice::on_click(app.handle(), shared.clone());
-            let built = retry_webview_busy(4, Duration::from_millis(1500), || create_main(app.handle(), &shared, &start, false), |e| {
+            let built = retry_webview_busy(WEBVIEW_TRIES, Duration::from_millis(1500), || create_main(app.handle(), &shared, &start, false), |e| {
                 trace(&format!("main window: WebView2 busy, retrying: {e}"));
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.destroy();
