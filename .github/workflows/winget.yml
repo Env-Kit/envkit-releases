@@ -1,0 +1,116 @@
+# Opens a winget-pkgs pull request for each new EnvKit release.
+#
+# IMPORTANT: `wingetcreate update` only works AFTER the package EnvKit.EnvKit exists in
+# microsoft/winget-pkgs, i.e. after the first submission (microsoft/winget-pkgs#454891) is merged.
+# Until then the update step fails; only run it as a dry run (workflow_dispatch, submit off).
+#
+# Needs the repository secret WINGET_TOKEN: a classic personal access token with the public_repo
+# scope (wingetcreate forks winget-pkgs under that account and opens the PR from the fork).
+#
+# Triggers:
+#   - release published: only normal releases with a `v*` tag that carry an EnvKit-Setup-<ver>.exe
+#     asset (prereleases, the `services` mirror release and the other mirror releases are skipped).
+#   - manual run (workflow_dispatch): give a version (without the leading v). `submit` defaults to
+#     false: a dry run that builds the manifests and uploads them as an artifact, nothing is sent.
+name: winget
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, without the leading v (for example 1.0.11)'
+        required: true
+        type: string
+      submit:
+        description: 'Open the winget-pkgs pull request (default: dry run, no submit)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget-${{ github.event.release.tag_name || inputs.version }}
+  cancel-in-progress: false
+
+env:
+  PACKAGE_ID: EnvKit.EnvKit
+  WINGETCREATE_VERSION: v1.28.1.0
+  WINGETCREATE_SHA256: 63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Resolve the release
+        id: rel
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_SUBMIT: ${{ inputs.submit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EVENT_NAME -eq 'release') {
+            $tag = $env:EVENT_TAG
+            if ($env:EVENT_PRERELEASE -eq 'true') { Write-Host "Skipping prerelease $tag"; "skip=true" >> $env:GITHUB_OUTPUT; exit 0 }
+            $submit = 'true'
+          } else {
+            $tag = 'v' + $env:INPUT_VERSION.TrimStart('v')
+            $submit = if ($env:INPUT_SUBMIT -eq 'true') { 'true' } else { 'false' }
+          }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { Write-Host "Skipping $tag (not a v* version tag)"; "skip=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          $version = $tag.Substring(1)
+          $asset = "EnvKit-Setup-$version.exe"
+          $json = gh api "repos/${{ github.repository }}/releases/tags/$tag" | ConvertFrom-Json
+          if ($json.draft) { throw "$tag is still a draft" }
+          $a = $json.assets | Where-Object { $_.name -eq $asset }
+          if (-not $a) { Write-Host "Skipping $tag: no $asset asset"; "skip=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          "skip=false" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "url=$($a.browser_download_url)" >> $env:GITHUB_OUTPUT
+          "submit=$submit" >> $env:GITHUB_OUTPUT
+
+      - name: Download wingetcreate (pinned, checksum verified)
+        if: steps.rel.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri "https://github.com/microsoft/winget-create/releases/download/$env:WINGETCREATE_VERSION/wingetcreate.exe" -OutFile wingetcreate.exe
+          $hash = (Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash
+          if ($hash -ne $env:WINGETCREATE_SHA256.ToUpper()) { throw "wingetcreate.exe checksum mismatch: $hash" }
+
+      - name: Update the manifests (dry run unless submitting)
+        if: steps.rel.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ steps.rel.outputs.version }}
+          URL: ${{ steps.rel.outputs.url }}
+          SUBMIT: ${{ steps.rel.outputs.submit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wc = @('update', $env:PACKAGE_ID, '--version', $env:VERSION, '--urls', $env:URL, '--out', 'manifests')
+          if ($env:SUBMIT -eq 'true') {
+            if (-not $env:WINGET_TOKEN) { throw 'The WINGET_TOKEN secret is not set' }
+            $wc += @('--submit', '--token', $env:WINGET_TOKEN)
+          } else {
+            Write-Host 'Dry run: nothing is submitted.'
+          }
+          .\wingetcreate.exe @wc
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate exited with $LASTEXITCODE" }
+
+      - name: Upload the manifests
+        if: steps.rel.outputs.skip != 'true' && always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: winget-manifests-${{ steps.rel.outputs.version }}
+          path: manifests
+          if-no-files-found: ignore
