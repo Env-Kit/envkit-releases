@@ -116,7 +116,8 @@ pub fn nginx_main(cfg: &Config, data: &DataDir) -> Result<String, RenderError> {
         out.push_str(&format!("    {name} {};\n", nginx_path(&run.join(format!("{dir}_temp")))?));
     }
     let hosts = listen_hosts(cfg);
-    // Unknown hosts get a plain 404 instead of the first site, on both ports: without an HTTPS
+    // Unknown hosts get a 404 that says how sites are opened instead of the first site, on both
+    // ports: without an HTTPS
     // default the first ssl block (phpMyAdmin or a site) answered any Host, a Your own domain
     // host no block claims included. Never public: a request through a Cloudflare tunnel (it
     // always carries Cf-Ray, share-fallback.ts) is refused by name too. Its cert is the
@@ -129,7 +130,7 @@ pub fn nginx_main(cfg: &Config, data: &DataDir) -> Result<String, RenderError> {
     }
     out.push_str(&format!("        ssl_certificate {};\n        ssl_certificate_key {};\n", nginx_path(&fallback_crt)?, nginx_path(&fallback_key)?));
     out.push_str("        # Never public: a request through a Cloudflare tunnel (see share-fallback.ts).\n        if ($http_cf_ray) { return 404; }\n");
-    out.push_str("        return 404;\n    }\n");
+    out.push_str(&format!("        types {{ }}\n        default_type \"text/html; charset=utf-8\";\n        return 404 \"{UNKNOWN_HOST_HTML}\";\n    }}\n"));
     // phpMyAdmin's vhost comes before the sites: the first block for a name wins, so a site that
     // is also called `phpmyadmin` has always been the one shadowed (Electron's toolHosts).
     if let Some(host) = cfg.phpmyadmin.served_host() {
@@ -667,6 +668,10 @@ const VITE_HMR_HANDOFF: &str = "            error_page 418 = @envkit_vite_ws;\n 
 /// share-fallback.ts SHARE_FALLBACK_HTML: unquoted attributes, so it sits in a double-quoted
 /// nginx string unescaped. Names nothing local.
 pub const SHARE_FALLBACK_HTML: &str = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=robots content=noindex><title>Not shared</title></head><body><p>This site isn't shared right now.</p></body></html>";
+/// The 404 for a name or an IP address no site has, on every web server: mostly somebody who typed
+/// this computer's IP on a phone. Names no site (the whole network can read it). Written like
+/// [`SHARE_FALLBACK_HTML`], and without `$`, `%` and `{`, which the web servers would expand.
+pub const UNKNOWN_HOST_HTML: &str = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width'><meta name=robots content=noindex><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>No site has this address. EnvKit opens a site by its own name, not by the IP address of the computer.</p><p>To open a site from a phone or another computer, go to the site in EnvKit and choose <b>Open on another device</b>.</p></body></html>";
 /// The certificate name of the share catch-all's block (`certs/sites/<name>.crt`); never a site name.
 pub const SHARE_FALLBACK_CERT: &str = "_share-fallback";
 /// The SAN of that certificate: a name no tunnel sends, since tunnels connect without SNI.
@@ -1190,7 +1195,10 @@ mod tests {
         let mut cfg = cfg_with_site("/srv/hello");
         let conf = nginx_main(&cfg, &d).unwrap();
         let default = block(&conf, "default_server");
-        assert!(default.contains("ssl_certificate \"/d/certs/sites/_localhost.crt\";") && default.contains("        return 404;"), "{default}");
+        assert!(default.contains("ssl_certificate \"/d/certs/sites/_localhost.crt\";") && default.contains(&format!("return 404 \"{UNKNOWN_HOST_HTML}\";")), "{default}");
+        // A tunnel's request is refused before it, with nothing in the answer.
+        assert!(default.find("if ($http_cf_ray) { return 404; }").unwrap() < default.find("return 404 \"").unwrap(), "{default}");
+        assert!(!UNKNOWN_HOST_HTML.contains(['$', '%', '{', '"', '\\']), "expanded or cut by a web server");
         let local = block(&conf, "server_name localhost 127.0.0.1 [::1];");
         assert!(local.contains("return 404;") && local.contains("_localhost.crt") && !local.contains("default_server"), "no default site: the 404: {local}");
 
@@ -1200,7 +1208,7 @@ mod tests {
         assert!(local.contains("root \"/srv/hello\";") && local.contains("fastcgi_pass 127.0.0.1:9001;"), "{local}");
         assert!(local.contains("ssl_certificate \"/d/certs/sites/_localhost.crt\";") && local.contains("if ($http_cf_ray) { return 404; }"), "{local}");
         assert!(!local.contains("default_server"), "unknown names stay on the 404: {local}");
-        assert!(block(&conf, "default_server").contains("        return 404;"));
+        assert!(block(&conf, "default_server").contains(UNKNOWN_HOST_HTML));
         assert!(conf.find("# site hello (default site: localhost)").unwrap() > conf.find("# site hello\n").unwrap(), "after the site's own block");
         assert_eq!(conf.matches("server_name localhost 127.0.0.1 [::1];").count(), 1);
         assert_eq!(conf.matches('{').count(), conf.matches('}').count());

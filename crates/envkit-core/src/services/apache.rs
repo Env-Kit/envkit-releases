@@ -565,7 +565,7 @@ pub fn render(cfg: &Config, data: &DataDir, php: &PhpSet, short: &dyn Fn(&str) -
     // does. Its cert is the loopback one: a browser sends no SNI for https://127.0.0.1 (#211).
     const REFUSE: &str = "  RewriteEngine On\n  RewriteCond %{HTTP:Cf-Ray} .\n  RewriteRule ^ - [R=404,L]";
     const LOCAL_ONLY: &str = "  <Location \"/\">\n    Require local\n  </Location>";
-    let unknown = format!("{REFUSE}\n  RewriteRule ^ - [R=404,L]");
+    let unknown = format!("{REFUSE}\n  RewriteRule ^ - [R=404,L]\n  ErrorDocument 404 \"{}\"", crate::services::render::UNKNOWN_HOST_HTML);
     blocks.push(http_and_ssl(&ctx, &Vhost { name: UNKNOWN_HOST, aliases: &[], doc_root: &default_root(data), log: "default", body: &unknown, cert: &default_cert, force_https: false }));
     // localhost / 127.0.0.1 / [::1]: Settings → Default site (#211), else the same 404 (this
     // build has no dashboard page).
@@ -1380,6 +1380,7 @@ mod tests {
         assert!(out[first..].starts_with("<VirtualHost *:8080>\n  ServerName envkit-unknown-host.invalid\n"), "{out}");
         let unknown = &out[first..out.find("</VirtualHost>").unwrap()];
         assert!(unknown.contains("RewriteRule ^ - [R=404,L]") && !unknown.contains("shop"), "{unknown}");
+        assert!(unknown.contains(&format!("ErrorDocument 404 \"{}\"", crate::services::render::UNKNOWN_HOST_HTML)), "{unknown}");
         let local = local_of(&out);
         assert!(local.contains(&format!("  DocumentRoot \"{root}/shop/public\"")) && local.contains("FcgidWrapper"), "{local}");
         assert!(local.contains("RewriteCond %{HTTP:Cf-Ray} .\n  RewriteRule ^ - [R=404,L]") && local.contains("_localhost.crt"), "never public: {local}");
