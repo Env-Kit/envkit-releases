@@ -173,12 +173,17 @@ files are not signed: compare the SHA-256 with the one on the release page.
 
 ## Quick start
 
-1. Open EnvKit and choose what to install, or import what you have from Laragon or Herd.
-2. Link a folder you already have, for example `shop`, or create a site from a starter.
+1. Open EnvKit and choose a project folder you have, for example `shop`, or pick something new to start.
+2. EnvKit looks at what it needs, such as PHP, Node.js or MySQL, and installs it.
 3. Open `https://shop.test` in your browser.
 
+Moving from Laragon, XAMPP, WampServer or Laravel Herd? Import your sites from the same screen.
+
 <div align="center">
-<img src="art/onboarding-first-site.png" alt="The last step of the first start: a PHP page, a Node.js server, a Laravel or Vite app, or a project you already have" width="720">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="art/onboarding.png">
+  <img src="art/onboarding-light.png" alt="The first screen of EnvKit: open a project you have, import from another app, or start with Laravel, WordPress, Node.js or Python" width="880">
+</picture>
 </div>
 
 The same from a terminal:
