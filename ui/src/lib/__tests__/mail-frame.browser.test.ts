@@ -2,7 +2,8 @@
 // can't be judged from the text of the frame's document. Runs in the Edge or Chrome of this
 // computer (ENVKIT_TEST_BROWSER names another Chromium) and is skipped where there is none.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
@@ -228,7 +229,8 @@ afterAll(async () => {
   await Promise.all([...running].map((child) => new Promise((r) => (child.once('exit', r), child.kill()))));
   app.close();
   internet.close();
-  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  // The browser's other processes still write for a moment after it ended. Not rmSync: on Linux it does not try again.
+  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 /** Each way to make a mail load something, `U` being its own address. The first group is images. */

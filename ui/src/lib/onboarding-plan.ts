@@ -240,3 +240,8 @@ export function gitToolState(installed: boolean, platform: string): 'installed' 
   if (installed) return 'installed';
   return platform === 'linux' ? 'unavailable' : 'missing';
 }
+
+/** The file's name when a file (often the project's .zip) was dropped instead of its folder (project_needs.rs inspect), else null. */
+export function droppedFileName(err: unknown): string | null {
+  return /"([^\n]+)" is a file, not a folder\./.exec(err instanceof Error ? err.message : String(err))?.[1] ?? null;
+}
