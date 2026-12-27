@@ -27,6 +27,7 @@ import { useSavedDraft } from '@/lib/saved-draft';
 import { trackSiteOpen } from '@/lib/analytics';
 import { siteRuntime } from '@/lib/dashboard-model';
 import { noteRecentSite } from '@/lib/recent-sites';
+import { workerModeOffered } from '@/lib/frankenphp-worker-patch';
 import { frameworkLabel, siteFrameworkOptions, siteLogoId, siteStackLabel } from '@/lib/framework';
 import { phpRequirementSatisfied } from '@shared/php-requirement';
 import { SiteIcon } from '@/components/SiteIcon';
@@ -1471,7 +1472,7 @@ function SiteDetailPage({ name }: { name: string }) {
           {!isProxy && <ProcessesSection name={name} detail={detail} onSaved={load} />}
           {!isNode && !isProxy && <LiveReloadSection name={name} detail={detail} onSaved={load} />}
           {!isNode && !isProxy && <XdebugBreakpointsSection detail={detail} onSaved={load} />}
-          {!isNode && !isProxy && (
+          {workerModeOffered(detail) && (
             <FrankenphpWorkerSection name={name} detail={detail} isLaravel={isLaravel} onSaved={load} />
           )}
           {laravelTools && <OctaneSection name={name} detail={detail} onSaved={load} />}

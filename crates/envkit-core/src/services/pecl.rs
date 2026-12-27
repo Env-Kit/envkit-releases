@@ -442,6 +442,11 @@ fn fetch_text(fetch: &dyn Fetch, url: &str) -> Result<String, String> {
 /// The zip URL for `pecl` on this build (Electron's resolvePeclZipUrl). Both bases serve the
 /// same tree; one full walk that found other PHP versions is enough.
 pub fn resolve_pecl_zip_url(fetch: &dyn Fetch, bases: &[String], pecl: &str, build: &PhpBuild) -> Result<String, String> {
+    resolve_pecl_zip_url_after(fetch, bases, pecl, build, &[])
+}
+
+/// [`resolve_pecl_zip_url`] without the releases of the zips in `tried`.
+fn resolve_pecl_zip_url_after(fetch: &dyn Fetch, bases: &[String], pecl: &str, build: &PhpBuild, tried: &[String]) -> Result<String, String> {
     let vs_list = vs_fallbacks(&build.vs);
     let mut errors = vec![];
     let mut other_php: Vec<String> = vec![];
@@ -459,7 +464,7 @@ pub fn resolve_pecl_zip_url(fetch: &dyn Fetch, bases: &[String], pecl: &str, bui
         // imports `smart_str_ferealloc`, which PHP 8.4.23's php8.dll doesn't export, so picking
         // it over 6.3.0 broke the install.
         versions.sort_by(|a, b| is_prerelease(a).cmp(&is_prerelease(b)).then_with(|| compare_pecl_versions(a, b)));
-        for ver in &versions {
+        for ver in versions.iter().filter(|v| !tried.iter().any(|u| u.contains(&format!("/{pecl}/{v}/")))) {
             let Ok(page) = fetch_text(fetch, &format!("{base}/{pecl}/{ver}/")) else { continue };
             let zips: Vec<String> = parse_dir_links(&page).into_iter().map(|h| h.rsplit('/').next().unwrap_or(&h).to_string()).filter(|h| h.to_lowercase().ends_with(".zip")).collect();
             for vs in &vs_list {
@@ -474,6 +479,52 @@ pub fn resolve_pecl_zip_url(fetch: &dyn Fetch, bases: &[String], pecl: &str, bui
         }
     }
     Err(no_pecl_build_message(pecl, build, &other_php, &errors))
+}
+
+/// How many releases an install tries before it reports that the newest one doesn't load.
+const MAX_RELEASES: usize = 3;
+
+/// What one release did once it was put in place.
+pub(crate) enum Attempt {
+    Loaded,
+    /// Placed, but this PHP doesn't load it: why.
+    NotLoaded(String),
+}
+
+/// Why no release was installed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NoRelease {
+    /// Nothing to download, or the newest release couldn't be downloaded or placed.
+    Failed(String),
+    /// None of the releases tried loads: the newest one's URL and reason.
+    NoneLoads { newest: String, why: String },
+}
+
+/// Runs `attempt` on the newest release for this build, then on older ones while PHP doesn't
+/// load them. php.net compiles against the newest patch of a PHP minor, so its latest zip can
+/// import a function an earlier patch doesn't export: redis 6.4.0 and apcu 5.2.0 need
+/// `smart_str_ferealloc`, missing from PHP 8.4.23 and FrankenPHP's 8.5.11. A package that
+/// needs a runtime of its own (Oracle, SQL Server) gets one try: an older release needs it too.
+pub(crate) fn newest_that_loads(fetch: &dyn Fetch, bases: &[String], pkg: &Package, build: &PhpBuild, mut attempt: impl FnMut(&str) -> Result<Attempt, String>) -> Result<(), NoRelease> {
+    let mut url = resolve_pecl_zip_url(fetch, bases, &pkg.pecl, build).map_err(NoRelease::Failed)?;
+    let newest = url.clone();
+    let why = match attempt(&url).map_err(NoRelease::Failed)? {
+        Attempt::Loaded => return Ok(()),
+        Attempt::NotLoaded(why) => why,
+    };
+    let mut tried = vec![url];
+    while pkg.requires.is_none() && tried.len() < MAX_RELEASES {
+        url = match resolve_pecl_zip_url_after(fetch, bases, &pkg.pecl, build, &tried) {
+            Ok(u) => u,
+            Err(_) => break,
+        };
+        // An older release that can't be had is no reason to hide why the newest one failed.
+        if matches!(attempt(&url), Ok(Attempt::Loaded)) {
+            return Ok(());
+        }
+        tried.push(url);
+    }
+    Err(NoRelease::NoneLoads { newest, why })
 }
 
 // ── names ────────────────────────────────────────────────────────────────────────────────
@@ -752,36 +803,48 @@ pub fn fetch_pecl_with(fetch: &dyn Fetch, bases: &[String], hosted: &[HostedBuil
         let zip_path = tmp.0.join(&h.name);
         crate::services::installer::download_verified(&h.artifact(), fetch, &zip_path).map(|()| (zip_path, h.name.clone()))
     });
-    let (zip_path, source) = if let Some(Ok(got)) = hosted_got {
-        got
-    } else {
-        let hosted_err = hosted_got.and_then(Result::err);
-        let url = resolve_pecl_zip_url(fetch, bases, &pkg.pecl, build).map_err(|e| match &hosted_err {
-            Some(h) => format!("{h}; php.net: {e}"),
-            None => e,
-        })?;
-        let zip_name = url.rsplit('/').next().unwrap_or(&url).to_string();
-        let zip_php = php_version_from_pecl_zip(&zip_name, &pkg.pecl);
+    let place = |zip_path: &Path, source: &str| -> Result<(), String> {
+        if !is_zip_file(zip_path) {
+            return Err(format!("{source}: not a zip file"));
+        }
+        remove_pecl_dlls(&ext_dir, &pkg.ini);
+        let placed = place_pecl_dlls(zip_path, &ext_dir, root, &pkg.ini)?;
+        if !placed.extension.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
+            return Err(format!("Downloaded {} but {dll} was not in the archive", pkg.pecl));
+        }
+        Ok(())
+    };
+    let hosted_err = match hosted_got {
+        Some(Ok((zip_path, source))) => return place(&zip_path, &source).map(|()| true),
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
+    let zip_of_url = |url: &str| tmp.0.join(url.rsplit('/').next().unwrap_or(url));
+    let result = newest_that_loads(fetch, bases, pkg, build, |url| {
+        let zip_path = zip_of_url(url);
+        let zip_name = url.rsplit('/').next().unwrap_or(url);
+        let zip_php = php_version_from_pecl_zip(zip_name, &pkg.pecl);
         if zip_php.as_deref() != Some(build.major_minor.as_str()) {
             return Err(format!("PECL zip {zip_name} targets PHP {}, but this install is PHP {} (API {}).", zip_php.as_deref().unwrap_or("?"), build.version, build.zend_module_api));
         }
-        let zip_path = tmp.0.join(&zip_name);
         {
             let mut out = std::io::BufWriter::new(std::fs::File::create(&zip_path).map_err(|e| e.to_string())?);
-            fetch.fetch(&url, &mut out).map_err(|e| format!("{url}: {e}"))?;
+            fetch.fetch(url, &mut out).map_err(|e| format!("{url}: {e}"))?;
             out.flush().map_err(|e| e.to_string())?;
         }
-        (zip_path, url)
-    };
-    if !is_zip_file(&zip_path) {
-        return Err(format!("{source}: not a zip file"));
+        place(&zip_path, url)?;
+        Ok(if loads_alone(php, &ext_dir, &dll, pkg.zend, &module_name_for(&pkg.ini)) { Attempt::Loaded } else { Attempt::NotLoaded(String::new()) })
+    });
+    match result {
+        Ok(()) => Ok(true),
+        // A module that needs another extension never loads alone, whatever its release: the
+        // newest one goes back in place, and turning it on is what checks it and says why not.
+        Err(NoRelease::NoneLoads { newest, .. }) => place(&zip_of_url(&newest), &newest).map(|()| true),
+        Err(NoRelease::Failed(e)) => Err(match hosted_err {
+            Some(h) => format!("{h}; php.net: {e}"),
+            None => e,
+        }),
     }
-    remove_pecl_dlls(&ext_dir, &pkg.ini);
-    let placed = place_pecl_dlls(&zip_path, &ext_dir, root, &pkg.ini)?;
-    if !placed.extension.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
-        return Err(format!("Downloaded {} but {dll} was not in the archive", pkg.pecl));
-    }
-    Ok(true)
 }
 
 // ── the engine side ──────────────────────────────────────────────────────────────────────
@@ -1238,6 +1301,78 @@ mod tests {
         // With no stable build for this PHP, the pre-release is still used (#131).
         let url = resolve_pecl_zip_url(&pages, std::slice::from_ref(&base), "redis", &build("8.6", false, "vs18")).unwrap();
         assert_eq!(url, format!("{base}/redis/6.4.0RC1/php_redis-6.4.0rc1-8.6-nts-vs18-x64.zip"));
+    }
+
+    #[test]
+    fn a_release_this_php_does_not_load_gives_way_to_the_one_before() {
+        // FrankenPHP 1.13.0 (PHP 8.5.11 ts-vs17-x64), php.net 2026-12-26: apcu 5.2.0 and redis
+        // 6.4.0 import smart_str_ferealloc, the releases before them load.
+        const SAID: &str = "The specified procedure could not be found";
+        let base = "https://pecl.example/releases".to_string();
+        let zip = |p: &str, v: &str| format!("php_{p}-{v}-8.5-ts-vs17-x64.zip");
+        let mut rows = vec![];
+        for (p, versions) in [("apcu", ["5.1.26", "5.1.27", "5.1.28", "5.2.0"]), ("oci8", ["3.2.0", "3.2.1", "3.3.0", "3.4.0"])] {
+            rows.push((format!("{base}/{p}/"), listing(&versions.map(|v| format!("{v}/")).iter().map(String::as_str).collect::<Vec<_>>())));
+            rows.extend(versions.map(|v| (format!("{base}/{p}/{v}/"), listing(&[&zip(p, v)]))));
+        }
+        let pages = Pages(rows);
+        let bases = [base.clone(), "https://second.example".to_string()];
+        let run = |pecl: &str, good: &str, broken_download: &str| {
+            let pkg = packages().into_iter().find(|p| p.pecl == pecl).unwrap();
+            let mut seen = vec![];
+            let r = newest_that_loads(&pages, &bases, &pkg, &build("8.5", true, "vs17"), |url| {
+                let v = url.rsplit('/').nth(1).unwrap().to_string();
+                seen.push(v.clone());
+                if v == broken_download {
+                    return Err(format!("{url}: 503"));
+                }
+                Ok(if v == good { Attempt::Loaded } else { Attempt::NotLoaded(format!("{v}: {SAID}")) })
+            });
+            (r, seen)
+        };
+        assert_eq!(run("apcu", "5.2.0", ""), (Ok(()), vec!["5.2.0".to_string()]), "a newest build that loads is the only download");
+        assert_eq!(run("apcu", "5.1.28", ""), (Ok(()), vec!["5.2.0".to_string(), "5.1.28".into()]));
+        assert_eq!(run("apcu", "5.1.27", "5.1.28").0, Ok(()), "one release that can't be downloaded is passed over");
+        // None loads: three tries, and the newest one's reason.
+        let none = |p: &str, v: &str| Err(NoRelease::NoneLoads { newest: format!("{base}/{p}/{v}/{}", zip(p, v)), why: format!("{v}: {SAID}") });
+        assert_eq!(run("apcu", "", ""), (none("apcu", "5.2.0"), vec!["5.2.0".to_string(), "5.1.28".into(), "5.1.27".into()]));
+        // The newest one can't be downloaded: said, not covered by an older one.
+        assert!(matches!(run("apcu", "5.1.28", "5.2.0").0, Err(NoRelease::Failed(e)) if e.ends_with("503")));
+        // An Oracle driver without its Instant Client: no older release helps.
+        assert_eq!(run("oci8", "", ""), (none("oci8", "3.4.0"), vec!["3.4.0".to_string()]));
+    }
+
+    #[test]
+    fn a_package_no_release_of_which_loads_alone_keeps_the_newest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("php");
+        std::fs::create_dir_all(&root).unwrap();
+        let base = "https://pecl.example/releases".to_string();
+        let name = |v: &str| format!("php_redis-{v}-8.5-nts-vs17-x64.zip");
+        let pages = Pages(vec![
+            (format!("{base}/redis/"), listing(&["6.3.0/", "6.4.0/"])),
+            (format!("{base}/redis/6.4.0/"), listing(&[&name("6.4.0")])),
+            (format!("{base}/redis/6.3.0/"), listing(&[&name("6.3.0")])),
+            (format!("{base}/redis/6.4.0/{}", name("6.4.0")), zip_of(&[("php_redis.dll", b"redis 6.4.0")])),
+            (format!("{base}/redis/6.3.0/{}", name("6.3.0")), zip_of(&[("php_redis.dll", b"redis 6.3.0"), ("libold.dll", b"old")])),
+        ]);
+        let redis = packages().into_iter().find(|p| p.pecl == "redis").unwrap();
+        assert!(fetch_pecl_with(&pages, std::slice::from_ref(&base), &[], &root, &root.join("php.exe"), &redis, &build("8.5", false, "vs17")).unwrap());
+        assert_eq!(std::fs::read(root.join("ext").join("php_redis.dll")).unwrap(), b"redis 6.4.0");
+        assert!(!root.join("libold.dll").exists(), "nothing of the older release stays");
+    }
+
+    /// php.net's redis into a real Windows PHP without smart_str_ferealloc (8.4.23):
+    /// ENVKIT_TEST_OLD_PHP=<folder of php.exe, a throwaway copy>, -- --ignored.
+    #[test]
+    #[ignore]
+    fn installs_a_redis_an_older_php_patch_loads() {
+        let root = PathBuf::from(std::env::var("ENVKIT_TEST_OLD_PHP").unwrap());
+        let php = root.join("php.exe");
+        let redis = packages().into_iter().find(|p| p.pecl == "redis").unwrap();
+        let b = detect_build(&php, None).unwrap();
+        fetch_pecl_with(&crate::services::installer::HttpFetch, &bases(), &[], &root, &php, &redis, &b).unwrap();
+        assert!(loads_alone(&php, &root.join("ext"), "php_redis.dll", false, "redis"));
     }
 
     #[test]

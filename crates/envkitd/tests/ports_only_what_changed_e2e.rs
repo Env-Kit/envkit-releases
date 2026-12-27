@@ -126,6 +126,23 @@ async fn moving_off_a_taken_port_starts_the_service_that_failed_on_it() {
     assert_eq!(unit(&units(&c).await, "memcached").0, "stopped");
 }
 
+/// HTTP and HTTPS both saved as 8080 stopped the web server. Refused before
+/// anything is saved, and the running server is left alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_port_for_http_and_https_is_refused_and_nothing_moves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_daemon, c, _data, p) = stack(tmp.path()).await;
+    c.call("services.start", json!({ "id": "caddy" })).await.unwrap();
+    let (running, saved) = (units(&c).await, c.call("ports.get", json!({})).await.unwrap());
+    let port = free_port();
+    for patch in [json!({ "caddyHttp": port, "caddySsl": port }), json!({ "caddySsl": p.caddy }), json!({ "nginxHttp": port, "nginxSsl": port })] {
+        let e = c.call("ports.set", json!({ "patch": patch })).await.unwrap_err().message;
+        assert!(e.contains("HTTPS's port. Pick another port for "), "{patch}: {e}");
+    }
+    assert_eq!(c.call("ports.get", json!({})).await.unwrap(), saved, "nothing saved");
+    assert_eq!(units(&c).await, running, "nothing restarted");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_users_dev_server_on_envkits_node_can_be_closed() {
     let tmp = tempfile::tempdir().unwrap();
@@ -200,4 +217,22 @@ async fn a_failed_switch_says_the_cause_as_text() {
     let e = c.call("services.setWebServer", json!({ "server": "frankenphp" })).await.unwrap_err().message;
     assert!(e.starts_with("FrankenPHP didn't start, so the web server stays Caddy: ") && e.contains(": planted to fail"), "{e}");
     assert!(!e.contains('{') && !e.contains("shutting down"), "{e}");
+}
+
+/// A port another running EnvKit service has was saved, and the service moved
+/// to it went down. Refused before anything is saved or stopped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_port_of_another_running_service_is_refused_and_nothing_moves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_daemon, c, _data, p) = stack(tmp.path()).await;
+    for id in ["caddy", "memcached"] {
+        c.call("services.start", json!({ "id": id })).await.unwrap();
+    }
+    let (running, saved) = (units(&c).await, c.call("ports.get", json!({})).await.unwrap());
+    let e = c.call("ports.set", json!({ "patch": { "caddyHttp": p.memcached } })).await.unwrap_err().message;
+    assert!(e.contains(&format!("port {} is also Memcached's port. Pick another port for Caddy", p.memcached)), "{e}");
+    assert_eq!(c.call("ports.get", json!({})).await.unwrap(), saved, "nothing saved");
+    assert_eq!(units(&c).await, running, "nothing restarted");
+    // FrankenPHP isn't the web server in use, so its port may be the same.
+    c.call("ports.set", json!({ "patch": { "frankenphpHttp": p.memcached } })).await.unwrap_or_else(|e| panic!("{}", e.message));
 }
