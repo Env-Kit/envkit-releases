@@ -11,7 +11,7 @@
 //!    rows, 18.7's cluster untouched (PG_VERSION 18);
 //!
 //! and a second test runs the pg_dumpall | psql fallback (ENVKIT_TEST_PG_FORCE_DUMP) 18.4 → 19.0,
-//! with PostgreSQL speaking German.
+//! with PostgreSQL speaking German. A third updates data that was not shut down cleanly.
 //! Needs network for the downloads (~760 MB) unless ENVKIT_DOWNLOAD_CACHE holds them (by sha256).
 #![cfg(windows)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -161,5 +161,50 @@ async fn postgres_major_upgrade_by_dump_and_restore() {
     assert_eq!((st["activeVersion"].clone(), st["state"].clone()), (json!("19.0"), json!("running")), "{st}");
     assert_eq!(q(&root_of(&s.data, "19.0"), s.port, "shop", READ), "tea,cake,jam");
     assert!(root_of(&s.data, "18.4").join("data").join("PG_VERSION").is_file());
+    assert_eq!(c.call("services.stop", json!({ "id": "postgres" })).await.unwrap()["state"], "stopped");
+}
+
+/// A real message: "Error occurred in handler for 'envkit:services:pgUpdateMinor':
+/// Error: PostgreSQL 18.4's data was not shut down cleanly, so it is not moved. Start and stop
+/// PostgreSQL 18.4 once, then try again. Nothing was changed." The server was ended without a
+/// shutdown (as a PC restart does), so the update recovers the data itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_update_recovers_data_that_was_not_shut_down_cleanly() {
+    let s = setup();
+    let env: Vec<(&str, &Path)> = vec![("ENVKIT_TEST_EXTRA_ARTIFACTS", &s.extra), ("ENVKIT_DOWNLOAD_CACHE", &s.cache)];
+    let (_daemon, c) = common::spawn_env(&s.data, &s.home, &env).await;
+    with_rows(&s, &c).await;
+    assert_eq!(c.call("services.stop", json!({ "id": "postgres" })).await.unwrap()["state"], "stopped");
+    // The same cluster run outside EnvKit, given a row, and ended without a shutdown.
+    let root = root_of(&s.data, "18.4");
+    let cluster = root.join("data");
+    let tool = |name: &str| Command::new(root.join("bin").join(name));
+    let up = tool("pg_ctl.exe")
+        .arg("start")
+        .arg("-D")
+        .arg(&cluster)
+        .args(["-w", "-t", "60", "-l"])
+        .arg(s.home.join("outside.log"))
+        .arg("-o")
+        .arg(format!("-p {} -h 127.0.0.1", s.port))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(up.success(), "{}", std::fs::read_to_string(s.home.join("outside.log")).unwrap_or_default());
+    q(&root, s.port, "shop", "INSERT INTO orders VALUES (4,'pie')");
+    let ended = tool("pg_ctl.exe").arg("stop").arg("-D").arg(&cluster).args(["-m", "immediate", "-w"]).output().unwrap();
+    assert!(ended.status.success(), "{}", String::from_utf8_lossy(&ended.stderr));
+    let control = tool("pg_controldata.exe").arg("-D").arg(&cluster).env_remove("LC_ALL").env("LC_MESSAGES", "C").output().unwrap();
+    let control = String::from_utf8_lossy(&control.stdout).into_owned();
+    assert!(control.lines().any(|l| l.starts_with("Database cluster state:") && l.ends_with("in production")), "{control}");
+
+    let r = c.call("services.pgUpdateMinor", json!({ "from": "18.4", "to": "18.7" })).await.unwrap_or_else(|e| panic!("update: {}", e.message));
+    assert!(r["progress"].to_string().contains("was not shut down cleanly last time"), "{r}");
+    let st = svc(&c.call("status", json!({})).await.unwrap(), "postgres");
+    assert_eq!((st["activeVersion"].clone(), st["state"].clone()), (json!("18.7"), json!("stopped")), "it was off, so it stays off: {st}");
+    assert_eq!(c.call("services.start", json!({ "id": "postgres" })).await.unwrap()["state"], "running");
+    assert_eq!(q(&root_of(&s.data, "18.7"), s.port, "shop", READ), "tea,cake,jam,pie", "the row written before the crash is there too");
     assert_eq!(c.call("services.stop", json!({ "id": "postgres" })).await.unwrap()["state"], "stopped");
 }

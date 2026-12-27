@@ -201,29 +201,9 @@ impl Engine {
             None
         };
         // A clean shutdown: pg_upgrade and a copy both need it.
-        if self.supervisor.status("postgres").is_some_and(|s| s.state == State::Running) {
-            say(&format!("Stopping {}…", label(from)), Some(34.0));
-            let s = self.supervisor.stop_within("postgres", Duration::from_secs(10 * 60)).await;
-            if !matches!(&s, Ok(s) if s.state == State::Stopped) {
-                let why = match s {
-                    Ok(s) => s.reason.unwrap_or_else(|| "it did not stop".into()),
-                    Err(e) => e,
-                };
-                let _ = self.pg_back(was_running).await;
-                return Err(format!("{} did not stop cleanly ({why}). Nothing was changed.", label(from)));
-            }
-        }
-        match self.controldata_clean(&from_root, &from_data).await {
-            Some(true) => {}
-            other => {
-                let _ = self.pg_back(was_running).await;
-                return Err(format!(
-                    "{}'s data was not shut down cleanly{}, so it is not moved. Start and stop {} once, then try again. Nothing was changed.",
-                    label(from),
-                    if other.is_none() { " (pg_controldata could not tell)" } else { "" },
-                    label(from)
-                ));
-            }
+        if let Err(e) = self.pg_shut_down_cleanly(from, &from_root, &from_data, &progress).await {
+            let _ = self.pg_back(was_running).await;
+            return Err(e);
         }
         let stamp = stamp();
         // The target's own cluster (it ran once on empty data): kept, set aside, put back on failure.
@@ -291,6 +271,51 @@ impl Engine {
         })
         .await
         .map_err(|e| e.to_string())?
+    }
+
+    /// `from` stopped with its data shut down cleanly. A server that was off may have been ended
+    /// with the PC (Windows does not wait for it), which leaves its data "in production": it is
+    /// started once, so PostgreSQL recovers it, and stopped again, as the MySQL update does.
+    async fn pg_shut_down_cleanly(&self, from: &str, root: &Path, data: &Path, progress: &crate::base::progress::Recorder) -> Result<(), String> {
+        self.pg_stop_for_move(from, progress).await?;
+        let mut clean = self.controldata_clean(root, data).await;
+        if clean == Some(false) {
+            progress.say(&format!("{} was not shut down cleanly last time. Starting it once so it can recover…", label(from)), Some(35.0));
+            match self.supervisor.start_up("postgres").await {
+                Ok(s) if s.state == State::Running => {}
+                // A recovering server is never stopped (the supervisor's rule): it is left to finish.
+                Ok(_) => return Err(format!("{} is still recovering its data, which was not shut down cleanly. Wait until it shows as running, then try again. Its databases were not moved.", label(from))),
+                Err(e) => {
+                    let _ = self.supervisor.stop("postgres").await;
+                    return Err(format!("{}'s data was not shut down cleanly, and it does not start to recover it ({e}). Its databases were not moved.", label(from)));
+                }
+            }
+            self.pg_stop_for_move(from, progress).await?;
+            clean = self.controldata_clean(root, data).await;
+        }
+        match clean {
+            Some(true) => Ok(()),
+            other => Err(format!(
+                "{}'s data was not shut down cleanly{}, so it is not moved. Start and stop {} once, then try again. Nothing was changed.",
+                label(from),
+                if other.is_none() { " (pg_controldata could not tell)" } else { "" },
+                label(from)
+            )),
+        }
+    }
+
+    /// Stops the active server if it is running, waiting long enough for its last checkpoint.
+    async fn pg_stop_for_move(&self, from: &str, progress: &crate::base::progress::Recorder) -> Result<(), String> {
+        if !self.supervisor.status("postgres").is_some_and(|s| s.state == State::Running) {
+            return Ok(());
+        }
+        progress.say(&format!("Stopping {}…", label(from)), Some(36.0));
+        let why = match self.supervisor.stop_within("postgres", Duration::from_secs(10 * 60)).await {
+            Ok(s) if s.state == State::Stopped => return Ok(()),
+            Ok(s) => s.reason.unwrap_or_else(|| "it did not stop".into()),
+            Err(e) => e,
+        };
+        Err(format!("{} did not stop cleanly ({why}). Nothing was changed.", label(from)))
     }
 
     async fn controldata_clean(&self, root: &Path, data: &Path) -> Option<bool> {
