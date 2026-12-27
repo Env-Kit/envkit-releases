@@ -85,13 +85,36 @@ pub fn pick(override_id: Option<&str>, preferred: Option<&str>) -> Option<(&'sta
     try_id(override_id).or_else(|| try_id(preferred)).or_else(|| EDITORS.iter().find_map(|e| resolve(e.0).map(|l| (e.0, l))))
 }
 
+/// `current` (a PATH value) with `dirs` first, each folder once. None when there is nothing to
+/// add or a folder can't be part of a PATH: the program then keeps the PATH it would inherit.
+fn path_with(dirs: &[PathBuf], current: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    if dirs.is_empty() {
+        return None;
+    }
+    let key = |p: &Path| {
+        let s = p.to_string_lossy();
+        if cfg!(windows) { s.replace('/', "\\").trim_end_matches('\\').to_lowercase() } else { s.trim_end_matches('/').to_string() }
+    };
+    let ours: std::collections::HashSet<String> = dirs.iter().map(|d| key(d)).collect();
+    let rest = current.map(|c| std::env::split_paths(c).filter(|p| !ours.contains(&key(p))).collect::<Vec<_>>()).unwrap_or_default();
+    std::env::join_paths(dirs.iter().chain(rest.iter())).ok()
+}
+
 /// Starts `program` and lets it run; false when it can't start. A `.cmd` or `.bat` launcher (VS
 /// Code, Cursor, JetBrains) is started by its own path, never through a `cmd /c` built here: the
 /// standard library then quotes each argument for cmd, so a folder named `R&D` stays one argument
 /// and runs nothing. An argument it can't quote safely is an error, never a second try.
 pub(crate) fn spawn_detached(program: &Path, args: &[std::ffi::OsString]) -> bool {
+    spawn_detached_with(program, args, &[])
+}
+
+/// [`spawn_detached`] with `path_dirs` first on the program's PATH.
+fn spawn_detached_with(program: &Path, args: &[std::ffi::OsString], path_dirs: &[PathBuf]) -> bool {
     let mut cmd = crate::base::process::std_command(program);
     cmd.args(args);
+    if let Some(path) = path_with(path_dirs, std::env::var_os("PATH").as_deref()) {
+        cmd.env("PATH", path);
+    }
     detach(cmd)
 }
 
@@ -110,7 +133,10 @@ fn detach(mut cmd: std::process::Command) -> bool {
 /// Opens `dir` in the editor `pick` chose, else in the OS file manager (Electron's
 /// open_site_in_editor). `ENVKIT_EDITOR_OPENER` names a program that gets `<editor id> <dir>`
 /// instead of any real launch (tests). Returns the editor's name, "system" for the file manager.
-pub fn open_folder(dir: &Path, override_id: Option<&str>, preferred: Option<&str>) -> Result<String, String> {
+/// `path_dirs` (the folders ticked in Tools → Environment (PATH)) go first on the editor's PATH:
+/// it would otherwise start with the PATH this daemon started with, so PHP ticked since then was
+/// missing from the editor's own terminal.
+pub fn open_folder(dir: &Path, override_id: Option<&str>, preferred: Option<&str>, path_dirs: &[PathBuf]) -> Result<String, String> {
     if !dir.is_dir() {
         return Err(format!("Project folder not found: {}", dir.display()));
     }
@@ -118,10 +144,10 @@ pub fn open_folder(dir: &Path, override_id: Option<&str>, preferred: Option<&str
     let label = chosen.as_ref().map(|(id, _)| name_of(id).to_string()).unwrap_or_else(|| "system".into());
     if let Some(custom) = std::env::var_os("ENVKIT_EDITOR_OPENER").filter(|v| !v.is_empty()) {
         let id = chosen.as_ref().map(|(id, _)| *id).unwrap_or("system");
-        return if spawn_detached(Path::new(&custom), &[id.into(), dir.into()]) { Ok(label) } else { Err(format!("{} could not be started", Path::new(&custom).display())) };
+        return if spawn_detached_with(Path::new(&custom), &[id.into(), dir.into()], path_dirs) { Ok(label) } else { Err(format!("{} could not be started", Path::new(&custom).display())) };
     }
     let launched = match &chosen {
-        Some((_, Launcher::Bin(bin))) => spawn_detached(bin, &[dir.into()]),
+        Some((_, Launcher::Bin(bin))) => spawn_detached_with(bin, &[dir.into()], path_dirs),
         Some((_, Launcher::MacApp(app))) => spawn_detached(Path::new("open"), &["-a".into(), app.into(), dir.into()]),
         None => false,
     };
@@ -292,5 +318,28 @@ mod tests {
     fn explorer_gets_the_path_in_quotes() {
         assert_eq!(explorer_args("", Path::new(r"C:\Sites\a,b")), r#""C:\Sites\a,b""#);
         assert_eq!(explorer_args("/select,", Path::new(r"C:\Sites\R&D, x\a.sql")), r#"/select,"C:\Sites\R&D, x\a.sql""#);
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn ticked_folders_go_first_on_the_path_once() {
+        let dirs: Vec<PathBuf> = ["/data/bin", "/data/php"].iter().map(PathBuf::from).collect();
+        let now = std::env::join_paths(["/usr/bin", "/data/php/", "/opt"]).unwrap();
+        let got: Vec<PathBuf> = std::env::split_paths(&path_with(&dirs, Some(&now)).unwrap()).collect();
+        assert_eq!(got, ["/data/bin", "/data/php", "/usr/bin", "/opt"].map(PathBuf::from));
+        assert_eq!(path_with(&dirs, None).unwrap(), std::env::join_paths(&dirs).unwrap());
+        // Nothing ticked: the inherited PATH is left alone.
+        assert_eq!(path_with(&[], Some(&now)), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_folders_compare_without_case_or_slash() {
+        let got = path_with(&[PathBuf::from(r"C:\data\bin")], Some(std::ffi::OsStr::new(r"C:\Windows;c:/Data/Bin/"))).unwrap();
+        assert_eq!(got, std::ffi::OsString::from(r"C:\data\bin;C:\Windows"));
     }
 }

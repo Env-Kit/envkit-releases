@@ -797,6 +797,12 @@ impl Engine {
         c
     }
 
+    /// The ticked folders, for a program started from here: this process keeps the PATH it was
+    /// started with, whatever was ticked since.
+    pub(crate) fn env_path_dirs(&self) -> Vec<PathBuf> {
+        collect(&self.config.get().general, &self.env_candidates()).into_iter().map(PathBuf::from).collect()
+    }
+
     fn path_scope(&self) -> String {
         if self.config.get().general.get("path_scope").and_then(Value::as_str) == Some("machine") { "machine".into() } else { "user".into() }
     }
