@@ -13,7 +13,9 @@ pub(crate) fn engine(tmp: &Path) -> Arc<Engine> {
     let projects = tmp.join("projects");
     std::fs::create_dir_all(&projects).unwrap();
     std::fs::write(data.config_file(), format!("[general]\ntld = \"test\"\nmanage_hosts = false\ndns_resolver = \"off\"\nprojects_dir = '{}'\n", projects.display())).unwrap();
-    Engine::open(data, envkit_platform::shared(), Default::default()).unwrap()
+    // A stand-in that is a real program (Node) can take longer than a user's 15 s on a busy CI computer.
+    let tuning = crate::services::supervisor::Tuning { ready_timeout: std::time::Duration::from_secs(90), ..Default::default() };
+    Engine::open(data, envkit_platform::shared(), tuning).unwrap()
 }
 
 /// An empty file that counts as a program: macOS and Linux ask for the x bit.
