@@ -3,6 +3,7 @@ import { php } from '@codemirror/lang-php';
 import { keymap } from '@codemirror/view';
 import { Prec } from '@codemirror/state';
 import { vscodeDark, vscodeLight } from '@uiw/codemirror-theme-vscode';
+import { editorSearch } from '@/lib/editor-search';
 import { useTheme } from '@/lib/theme';
 
 /**
@@ -15,6 +16,7 @@ export function useTinkerEditorSetup(onRun?: () => void) {
   // plain: true — entire buffer is PHP; no <?php opening tag required (Tinker REPL style).
   const extensions = useMemo(
     () => [
+      editorSearch,
       php({ plain: true }),
       Prec.highest(
         keymap.of([
@@ -47,6 +49,7 @@ export function useDotenvEditorSetup(onSave?: () => void) {
 
   const extensions = useMemo(
     () => [
+      editorSearch,
       Prec.highest(
         keymap.of([
           {
