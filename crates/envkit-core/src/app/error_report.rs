@@ -306,7 +306,7 @@ fn refusal_benign(text: &str) -> bool {
         let p = r"^(?:Error occurred in handler for '[^'\n]*': Error: )?";
         let alts = [
             format!(r#"{p}"\.[^"\n]+" can't be the site TLD: EnvKit couldn't add its names to the hosts file"#),
-            format!(r"{p}(?:MySQL|PostgreSQL|MongoDB) is not installed\.$"),
+            format!(r"{p}(?:MySQL|MySQL/MariaDB|PostgreSQL|MongoDB) is not installed\.$"),
             format!(r"{p}PHP \S+ is not installed$"),
             format!(r"{p}[^\n]+ is not offered in this build(?: \(|: it has no )"),
             r"could not answer: [^\n]*took too long and was stopped\.".to_string(),
@@ -1243,6 +1243,9 @@ then something broke"));
         for m in [
             "Error occurred in handler for 'envkit:general:setTld': Error: \".com\" can't be the site TLD: EnvKit couldn't add its names to the hosts file, so no site would open. Use .test (or .localhost, .local, .internal, .home.arpa), or one label of your own that isn't a public TLD, like .dev or .lan.",
             "Error occurred in handler for 'envkit:databases:openClient': Error: MongoDB is not installed.",
+            // Diagnose & repair without a server; the
+            // window shows the start's own reason.
+            "Error occurred in handler for 'envkit:mysql:freshRepairCheck': Error: MySQL/MariaDB is not installed.",
             "Error occurred in handler for 'envkit:php:startVersion': Error: PHP php-7.0.3 is not installed",
             "Error occurred in handler for 'envkit:services:install': Error: MariaDB 10.11.10 is not offered in this build (available: 5.7.44, 8.0.40, 8.4.3, 9.7.2, 10.11.20, 11.4.14, 12.3.4, 13.0.2, 11.8.10)",
             "Error occurred in handler for 'envkit:install_service': Error: minio latest is not offered in this build (this build has no minio download for linux x86_64 (on Linux it comes from the distribution's packages))",
