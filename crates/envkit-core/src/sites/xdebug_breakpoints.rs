@@ -416,7 +416,7 @@ impl Tracker {
         }
         // `.idea` appeared (or went away): watch the right folder.
         let mut ops = vec![];
-        if st.runtime.is_some() && watched.as_deref() != Some(watch_dir(&root).as_path()) {
+        if st.runtime.is_some() && watched.as_deref() != Some(watch_dir(&root).0.as_path()) {
             ops = watch(&mut st, name);
         }
         let handles = st.runtime.as_ref().map(Runtime::handles);
@@ -517,14 +517,14 @@ fn sites_for(dirs: &Dirs, paths: &[PathBuf]) -> Vec<String> {
     out
 }
 
-/// The folder a site's events come from: its `.idea`, or the root until `.idea` exists.
-fn watch_dir(root: &Path) -> PathBuf {
+/// The folder a site's events come from, and whether it is its `.idea`: the root until `.idea`
+/// exists. On macOS it is the real path: FSEvents reports those (/private/var/… for /var/…, the
+/// target of a linked projects folder), and `sites_for` looks the reported folder up.
+fn watch_dir(root: &Path) -> (PathBuf, bool) {
     let idea = root.join(".idea");
-    if idea.is_dir() {
-        idea
-    } else {
-        root.to_path_buf()
-    }
+    let (dir, is_idea) = if idea.is_dir() { (idea, true) } else { (root.to_path_buf(), false) };
+    let dir = if cfg!(target_os = "macos") { std::fs::canonicalize(&dir).unwrap_or(dir) } else { dir };
+    (dir, is_idea)
 }
 
 /// Stops watching a site's folder (other sites on the same folder keep it). Returns the watch
@@ -549,8 +549,7 @@ fn unwatch(st: &mut State, name: &str) -> Vec<Op> {
 fn watch(st: &mut State, name: &str) -> Vec<Op> {
     let mut ops = unwatch(st, name);
     let Some(root) = st.sites.get(name).map(|t| t.root.clone()) else { return ops };
-    let dir = watch_dir(&root);
-    let idea = dir != root;
+    let (dir, idea) = watch_dir(&root);
     let Some(rt) = st.runtime.as_ref() else { return ops };
     {
         let mut dirs = rt.dirs.lock().unwrap_or_else(|e| e.into_inner());
