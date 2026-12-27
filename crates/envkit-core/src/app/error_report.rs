@@ -200,8 +200,8 @@ fn shown_answer_benign(text: &str) -> bool {
             // macOS privacy protection on a site's folder.
             format!(r"\(os error 1\){}$", regex::escape(crate::sites::site_env::MAC_PRIVACY_NOTE)),
             // A download that failed on the connection at every source,
-            // and Switch back's download cut the same way.
-            format!(r"could not download [^\n]*{}", regex::escape(crate::services::installer::NETWORK_HINT)),
+            // and Switch back's download cut the same way. (nvm-windows' setup says it with a capital.)
+            format!(r"[Cc]ould not download [^\n]*{}", regex::escape(crate::services::installer::NETWORK_HINT)),
             format!(r"{p}The download stopped: [^\n]*(?:cannot decrypt peer's message|timed out)"),
             // Start/Stop of a service that isn't installed, or that this build doesn't run
             // (MCP start_service "meilisearch").
