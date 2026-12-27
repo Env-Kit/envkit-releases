@@ -179,6 +179,8 @@ fn shown_answer_benign(text: &str) -> bool {
             regex::escape(crate::databases::db_snapshots::MYSQL_FK_HINT.trim()),
             regex::escape(crate::databases::db_snapshots::PG_DEPENDENTS_HINT.trim()),
             regex::escape(crate::databases::db_snapshots::MYSQL_FK_NAME_HINT.trim()),
+            // The user's file adds rows or keys to a table that was already there.
+            regex::escape(crate::databases::db_snapshots::MYSQL_EXISTING_TABLE_HINT.trim()),
             // macOS privacy protection on a site's folder.
             format!(r"\(os error 1\){}$", regex::escape(crate::sites::site_env::MAC_PRIVACY_NOTE)),
             // A download that failed on the connection at every source,
