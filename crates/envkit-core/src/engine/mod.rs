@@ -1226,6 +1226,19 @@ fn units_of_ports(moved: &[&str]) -> Vec<&'static str> {
     units
 }
 
+/// A port that `next` (ports.get's shape) moves onto one that another of EnvKit's services holds,
+/// as (the moved service's unit, the port, the holder's unit). Only a holder that `runs` counts:
+/// that start is certain to fail, while services that never run together may share a port (every
+/// web server's 80). `skip` names the moved units that aren't started: the web servers not in use.
+fn moved_onto_running(before: &Value, next: &Value, runs: &dyn Fn(&str) -> bool, skip: &dyn Fn(&str) -> bool) -> Option<(&'static str, u64, &'static str)> {
+    let unit = |k: &str| units_of_ports(&[k]).first().copied();
+    let ports: Vec<(&'static str, u64, bool)> = next.as_object()?.iter().filter_map(|(k, v)| Some((unit(k)?, v.as_u64()?, before.get(k) != Some(v)))).collect();
+    ports.iter().filter(|(id, _, moved)| *moved && !skip(id)).find_map(|(id, port, _)| {
+        let (holder, ..) = ports.iter().find(|(other, p, _)| p == port && other != id && runs(other))?;
+        Some((*id, *port, *holder))
+    })
+}
+
 /// One line of a port save's failure: the service that is stopped now and the port it was moved
 /// to. Settings → Ports reads this wording (lib/port-save.ts `portsNotStarted`).
 fn port_restart_failure(label: &str, ports: &[String], reason: &str) -> String {
@@ -1234,7 +1247,8 @@ fn port_restart_failure(label: &str, ports: &[String], reason: &str) -> String {
 
 #[cfg(test)]
 mod units_of_ports_tests {
-    use super::{port_restart_failure, units_of_ports, EXTRA_UNITS, PORT_PATCH_KEYS, RAW_PORTS};
+    use super::{moved_onto_running, port_restart_failure, units_of_ports, EXTRA_UNITS, PORT_PATCH_KEYS, RAW_PORTS};
+    use serde_json::json;
 
     /// The service and the port are named, and the user's own program on the new port is not
     /// reported as an EnvKit error; another failure in the same save is.
@@ -1247,6 +1261,35 @@ mod units_of_ports_tests {
         let crash = port_restart_failure("Mailpit", &["1026".into(), "8026".into()], "mailpit exited while starting (exit code: 1)");
         assert!(crash.starts_with("Mailpit didn't start on port 1026, 8026: "), "{crash}");
         assert!(!crate::app::error_report::is_benign(&shown(&[&line, &crash])));
+    }
+
+    /// nginx moved to 8000, where EnvKit's own MariaDB runs.
+    #[test]
+    fn a_port_of_another_running_service_is_found_before_it_is_saved() {
+        let before = json!({ "nginxHttp": 80, "nginxSsl": 443, "caddyHttp": 80, "caddySsl": 443, "mysql": 8000, "redis": 6379 });
+        let with = |patch: &[(&str, u16)]| {
+            let mut next = before.clone();
+            for (k, v) in patch {
+                next[*k] = json!(v);
+            }
+            next
+        };
+        let running = |id: &str| matches!(id, "nginx" | "mariadb");
+        let idle_web = |id: &str| id == "caddy";
+        let clash = |next: &serde_json::Value| moved_onto_running(&before, next, &running, &idle_web);
+        assert_eq!(clash(&with(&[("nginxHttp", 8000)])), Some(("nginx", 8000, "mariadb")));
+        assert_eq!(clash(&before), None);
+        // Both moved in one save: what counts is where they end up.
+        assert_eq!(clash(&with(&[("nginxHttp", 8000), ("mysql", 3306)])), None);
+        assert!(clash(&with(&[("nginxHttp", 8001), ("mysql", 8001)])).is_some());
+        // A stopped service's port, and a web server that isn't in use, may be the same.
+        assert_eq!(clash(&with(&[("nginxHttp", 6379)])), None);
+        assert_eq!(clash(&with(&[("caddyHttp", 8000)])), None);
+
+        // The refusal is the user's own input; the failure as it was reported stays an error.
+        let refused = "Error occurred in handler for 'envkit:ports:set': Error: nginx port 8000 is also MariaDB's port. Pick another port for nginx in Settings → Ports.";
+        assert!(crate::app::error_report::is_benign(refused));
+        assert!(!crate::app::error_report::is_benign("Error occurred in handler for 'envkit:ports:set': Error: The ports are saved, but not every service came back on them:\n\nnginx didn't start on port 8000: port 8000 is in use by pid 8716 (~\\AppData\\Local\\envkit\\services\\nodejs\\26.4.0\\node.exe), 14548 (~\\AppData\\Local\\envkit\\services\\mysql\\11.8.10\\bin\\mariadbd.exe)"));
     }
 
     #[test]
@@ -5832,6 +5875,24 @@ impl Engine {
             }
         }
         let before = self.ports_get();
+        // A port one of EnvKit's running services has: the moved one could only fail on it, so
+        // nothing is saved and nothing stops.
+        {
+            let mut next = before.clone();
+            for key in patch.keys() {
+                if let (Some(slot), Some(p)) = (next.get_mut(key), valid(key)) {
+                    *slot = json!(p);
+                }
+            }
+            let cfg = self.with_installed_extras(self.config.get());
+            let used = |id: &str| id == crate::services::web_server::unit(&cfg.web_server) || crate::services::web_server::extras(&cfg.web_server, &cfg.extra_web_servers).contains(&id);
+            let idle_web = |id: &str| WEB_PORT_KEYS.iter().any(|(w, ..)| *w == id) && !used(id);
+            let runs = |id: &str| self.supervisor.status(id).is_some_and(|s| s.state == State::Running);
+            if let Some((id, port, holder)) = moved_onto_running(&before, &next, &runs, &idle_web) {
+                let name = self.unit_label(id);
+                return Err(format!("{name} port {port} is also {}'s port. Pick another port for {name} in Settings → Ports.", self.unit_label(holder)));
+            }
+        }
         self.config
             .update(|c| {
                 for (key, name) in PORT_PATCH_KEYS {
