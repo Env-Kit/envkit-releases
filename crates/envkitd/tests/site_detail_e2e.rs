@@ -143,6 +143,13 @@ async fn project_config_tasks_stream_and_cancel() {
     let e = c.call("projectConfig.export", json!({ "name": "shop" })).await.unwrap_err();
     assert!(e.message.contains("already exists"), "{}", e.message);
     c.call("projectConfig.export", json!({ "name": "shop", "overwrite": true })).await.unwrap();
+    // The project folder is gone: said, and not made again with only envkit.json in it.
+    let away = home.join("Sites").join("shop-away");
+    std::fs::rename(&root, &away).unwrap();
+    let e = c.call("projectConfig.export", json!({ "name": "shop" })).await.unwrap_err();
+    assert!(e.message.starts_with("The project folder is missing"), "{}", e.message);
+    assert!(!root.exists());
+    std::fs::rename(&away, &root).unwrap();
     let plan = c.call("projectConfig.plan", json!({ "name": "shop" })).await.unwrap();
     assert_eq!(plan["present"], true, "{plan}");
     let applied = c.call("projectConfig.apply", json!({ "name": "shop" })).await.unwrap();
