@@ -1168,6 +1168,7 @@ impl Worker {
                 let id = spec.id.clone();
                 let port = spec.ready_port;
                 let tail = log_tail_from(&spec.log_file, log_start, 5);
+                let elsewhere = if spec.ready_wait == crate::settings::manifest::ReadyWait::DevServer { dev_server_elsewhere(&spec.log_file, log_start, port) } else { None };
                 let r = Running { child, pid, spec, recovering: false };
                 if database {
                     // A data server gets its clean stop, also here: it may be mid-write.
@@ -1180,6 +1181,10 @@ impl Worker {
                     format!("{id} did not accept connections on port {port} within {}{busy}", human_secs(limit))
                 } else {
                     format!("{id} did not accept connections on port {port} and showed no progress for {}", human_secs(self.tuning.db_quiet_timeout))
+                };
+                let why = match elsewhere {
+                    Some(p) => format!("{why}. It started on port {p} instead, so its script sets its own port: set Port to {p} in Site → Run → Dev server, or take the port out of the script. Its last lines"),
+                    None => why,
                 };
                 return Err(format!("{why}{tail}").into());
             }
@@ -1632,6 +1637,30 @@ pub(crate) fn log_since(path: &std::path::Path, from: u64) -> String {
         Ok(out)
     };
     String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+}
+
+/// The port a dev server says it serves on, when it isn't the one it was given: the last
+/// `http://localhost:3000` its log prints since this start (Next.js "- Local:", Vite "Local:").
+/// None when it also names its own port, or none at all.
+fn dev_server_elsewhere(log: &std::path::Path, from: u64, port: u16) -> Option<u16> {
+    let bytes = std::fs::read(log).ok()?;
+    let start = usize::try_from(from).ok().filter(|f| *f <= bytes.len()).unwrap_or(0);
+    // Vite prints the port in bold: the escapes sit inside the address.
+    let text = String::from_utf8_lossy(&bytes[start..]);
+    let text = regex::Regex::new(r"\x1b\[[0-9;]*m").ok()?.replace_all(&text, "");
+    let mut found = None;
+    for line in text.lines().filter(|l| l.to_lowercase().contains("local:")) {
+        for host in ["://localhost:", "://127.0.0.1:", "://0.0.0.0:", "://[::1]:", "://[::]:"] {
+            let Some((_, rest)) = line.split_once(host) else { continue };
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            match digits.parse::<u16>() {
+                Ok(p) if p == port => return None,
+                Ok(p) if p > 0 => found = Some(p),
+                _ => {}
+            }
+        }
+    }
+    found
 }
 
 /// The last `lines` non-empty lines written at byte `from` or later: a failed start names what
@@ -2126,6 +2155,7 @@ pub(crate) mod fake {
     ///   authentication request, as a PostgreSQL in crash recovery does.
     /// - `chatty`: prints a line every 50 ms and never listens.
     /// - `silent`: does nothing, for ever.
+    /// - `says:<line>`: prints the line and never listens.
     /// - `tree:<file>`: starts a `silent` child, writes its pid to the file, then hangs.
     /// - `mkdir-hang:<dir>`: creates the folder, then hangs (a setup program that never ends).
     /// - `exit-after:<ms>`: exits with code 0 after `ms` (a slow `nginx -s reload`).
@@ -2193,6 +2223,10 @@ pub(crate) mod fake {
             "fail" => {
                 eprintln!("{rest}");
                 std::process::exit(1);
+            }
+            "says" => {
+                println!("{rest}");
+                hang()
             }
             _ => hang(),
         }
@@ -2351,6 +2385,37 @@ mod ready_tests {
             assert_eq!(f.sup.status("svc").unwrap().reason, None, "the note is gone once it runs");
             f.sup.stop("svc").await.unwrap();
         }
+    }
+
+    /// A Next.js site whose own script picks the port was "Ready in
+    /// 10.8s", and two minutes later the message only said that nothing listened on 5171.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_dev_server_on_another_port_is_named_in_the_reason() {
+        let port = free_port();
+        let f = fixture(tuning(300, 1_500, 20_000, 20_000), "says:   - Local:        http://localhost:3000", port, ReadyWait::DevServer, false);
+        let s = f.sup.start("svc").await.unwrap();
+        assert_eq!(s.state, State::Failed, "{s:?}");
+        let reason = s.reason.unwrap_or_default();
+        assert!(reason.contains(&format!("did not accept connections on port {port} within")), "{reason}");
+        assert!(reason.contains("It started on port 3000 instead") && reason.contains("set Port to 3000 in Site → Run → Dev server"), "{reason}");
+    }
+
+    #[test]
+    fn the_port_a_dev_server_names_in_its_log() {
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join("dev.log");
+        let look = |text: &str, from: u64| {
+            std::fs::write(&log, text).unwrap();
+            dev_server_elsewhere(&log, from, 5171)
+        };
+        let end = "\n   - Experiments (use with caution):\n     ✓ webpackBuildWorker\n     ✓ webpackMemoryOptimizations\n ✓ Starting...\n ✓ Ready in 10.8s\n";
+        assert_eq!(look(&format!("   ▲ Next.js 15.5.0\n   - Local:        http://localhost:3000\n   - Network:      http://192.168.1.4:3000{end}"), 0), Some(3000));
+        assert_eq!(look(&format!("   - Local:        http://localhost:5171{end}"), 0), None, "its own port");
+        assert_eq!(look(end, 0), None, "no address in the log");
+        assert_eq!(look("  ➜  Local:   http://localhost:\u{1b}[1m5173\u{1b}[22m/\n", 0), Some(5173), "Vite's bold port");
+        assert_eq!(look("API at http://localhost:8000\n", 0), None, "an address that isn't its own");
+        let before = "   - Local:        http://localhost:3000\n";
+        assert_eq!(look(&format!("{before}{end}"), before.len() as u64), None, "an earlier start's lines");
     }
 
     /// The launch start logs `autostart postgres: <reason>` (engine.rs start_installed_run): the
