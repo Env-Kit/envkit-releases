@@ -70,6 +70,13 @@ pub fn is_project(root: &Path) -> bool {
     std::fs::read_to_string(root.join("go.mod")).is_ok_and(|t| requires_laravel_go(&t))
 }
 
+/// Prepare or a command on a site that isn't one: "Laravel (Go)" was picked by hand as its
+/// framework (detection only answers it for a real app), or the project changed since. Shown on
+/// the site's page and kept out of error telemetry (error_report::refusal_benign).
+pub fn not_an_app(name: &str) -> String {
+    format!("\"{name}\" is not a Laravel for Go app (go.mod does not require go.laravel.com). If it is something else, change it on the site's page: Configuration → Framework.")
+}
+
 /// The Laravel for Go app `start` is in: it or the nearest parent that is one.
 pub fn find_app_root(start: &Path) -> Option<std::path::PathBuf> {
     start.ancestors().find(|d| is_project(d)).map(Path::to_path_buf)

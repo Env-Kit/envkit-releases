@@ -389,7 +389,7 @@ impl Engine {
     pub async fn laravel_go_prepare_plan(&self, name: &str) -> Result<Value, String> {
         let site = self.site_record(name)?;
         if !lg::is_project(&site.root) {
-            return Err(format!("\"{name}\" is not a Laravel for Go app (go.mod does not require go.laravel.com)."));
+            return Err(lg::not_an_app(name));
         }
         let root = site.root.clone();
         let env_path = root.join(".env");
@@ -431,7 +431,7 @@ impl Engine {
     pub async fn laravel_go_prepare(&self, name: &str, set_env: bool, migrate: bool) -> Result<Value, String> {
         let site = self.site_record(name)?;
         if !lg::is_project(&site.root) {
-            return Err(format!("\"{name}\" is not a Laravel for Go app."));
+            return Err(lg::not_an_app(name));
         }
         let env_path = site.root.join(".env");
         // Put back when this fails. One that can't be read stops it here: the roll-back would take
@@ -554,7 +554,7 @@ impl Engine {
     pub async fn laravel_go_run(&self, name: &str, action: &str) -> Result<Value, String> {
         let site = self.site_record(name)?;
         if !lg::is_project(&site.root) {
-            return Err(format!("\"{name}\" is not a Laravel for Go app."));
+            return Err(lg::not_an_app(name));
         }
         let root = site.root.clone();
         let tc = self.find_go_now().await.ok_or_else(|| format!("No Go {}.{} or newer — run Prepare first.", lg::MIN_GO.0, lg::MIN_GO.1))?;
