@@ -14726,6 +14726,7 @@ impl Engine {
         if site.framework() == "proxy" || site.root.as_os_str().is_empty() {
             return Err("This site has no project folder to write envkit.json into.".into());
         }
+        pc::check_folder(&site.root)?;
         let file = site.root.join(crate::sites::project_tasks::CONFIG_FILE);
         if file.exists() && !overwrite {
             return Err("envkit.json already exists in this project. Confirm overwriting it.".into());
@@ -14744,7 +14745,7 @@ impl Engine {
             tasks,
             hooks,
         };
-        crate::base::atomic::write_atomic(&file, pc::export(&site, &files).as_bytes()).map_err(|e| e.to_string())?;
+        crate::base::atomic::write_atomic(&file, pc::export(&site, &files).as_bytes()).map_err(|e| pc::write_failed(&file, &e, cfg!(windows), cfg!(target_os = "macos")))?;
         Ok(json!({ "path": file }))
     }
 

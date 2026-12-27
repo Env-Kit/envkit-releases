@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use crate::services::installer::NETWORK_HINT;
+
 fn version_of(name: &str) -> Option<String> {
     let v = name.strip_prefix('v').unwrap_or(name);
     let parts: Vec<&str> = v.split('.').collect();
@@ -429,21 +431,26 @@ pub fn github_installer_script(dest: &Path) -> String {
 /// The download tries each URL in turn (TLS 1.2, 120 s each) and keeps the first file whose
 /// sha256 is `sha256`. When none works it prints one line (the last URL and its reason) and
 /// exits 1, instead of Invoke-WebRequest's error record, which carries the whole response body.
+/// Its text is UTF-8: .NET's reasons are in Windows' language, and in the console's own code page
+/// `install_self` read them as garbage. When every URL failed on the connection itself (.NET's
+/// status, not the translated text) the line ends with [`NETWORK_HINT`].
 /// A file left by an earlier try is deleted first; when another program holds it (that try's setup
 /// still open, an antivirus scan) for more than about 3 s, the script says so and stops.
 fn installer_script(urls: &[&str], sha256: &str, dest: &Path) -> String {
     let d = dest.to_string_lossy().replace('\'', "''");
+    let hint = NETWORK_HINT.replace('\'', "''");
     let list = urls.iter().map(|u| format!("'{}'", u.replace('\'', "''"))).collect::<Vec<_>>().join(",");
     [
         "$ErrorActionPreference='Stop';".to_string(),
+        UTF8_OUTPUT.to_string(),
         "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;".to_string(),
         format!("for ($i = 0; [IO.File]::Exists('{d}'); $i++) {{ try {{ [IO.File]::Delete('{d}') }} catch {{ if ($i -ge 6) {{ [Console]::Error.WriteLine('{SETUP_FILE_IN_USE}'); exit 1 }}; Start-Sleep -Milliseconds 500 }} }};"),
-        "$ok = $false; $last = ''; $why = '';".to_string(),
+        "$ok = $false; $net = $true; $last = ''; $why = '';".to_string(),
         format!("foreach ($u in @({list})) {{ try {{ Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $u -OutFile '{d}';"),
         // .NET, not Get-FileHash: that is a module function that doesn't autoload everywhere.
         format!("if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes('{d}'))).Replace('-','') -ine '{sha256}') {{ throw 'the file is not the expected nvm-setup.exe (sha256 mismatch).' }}; $ok = $true; break }}"),
-        "catch { $last = $u; $why = $_.Exception.Message } };".to_string(),
-        format!("if (-not $ok) {{ try {{ [IO.File]::Delete('{d}') }} catch {{ }}; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why); exit 1 }};"),
+        format!("catch {{ $last = $u; $why = $_.Exception.Message; if (-not ({CONNECTION_FAILED})) {{ $net = $false }} }} }};"),
+        format!("if (-not $ok) {{ try {{ [IO.File]::Delete('{d}') }} catch {{ }}; $hint = ''; if ($net) {{ $why = $why.TrimEnd('.', [char]0x3002); $hint = '{hint}' }}; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why + $hint); exit 1 }};"),
         // A refused start prints one line, not PowerShell's error record (whose message line the
         // toast's tail cut off): UAC declined (ERROR_CANCELLED, 1223; Start-Process
         // keeps only its text, in the system's language) as UAC_DECLINED_MARK, anything else as its message.
@@ -452,6 +459,14 @@ fn installer_script(urls: &[&str], sha256: &str, dest: &Path) -> String {
     ]
     .join(" ")
 }
+
+/// Without a console of its own PowerShell can refuse this; the text is then as it was.
+const UTF8_OUTPUT: &str = "try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { };";
+
+/// Whether the caught error is the connection's, not something the server answered (a 404 is
+/// ProtocolError) or this computer's disk. A download cut in the middle is a plain IOException with
+/// .NET's general code (0x80131620); one about the file has Windows' own (0x8007....).
+const CONNECTION_FAILED: &str = "($_.Exception -is [Net.WebException] -and @('NameResolutionFailure','ProxyNameResolutionFailure','ConnectFailure','ConnectionClosed','KeepAliveFailure','ReceiveFailure','SendFailure','SecureChannelFailure','Timeout') -contains [string]$_.Exception.Status) -or ($_.Exception -is [IO.IOException] -and $_.Exception.HResult -eq -2146232800)";
 
 /// What the script prints when the setup file from an earlier try can't be deleted. Printed inside
 /// a single-quoted PowerShell string, so no apostrophes.
@@ -651,13 +666,14 @@ mod tests {
             github_installer_script(dest),
             [
                 "$ErrorActionPreference='Stop';",
+                UTF8_OUTPUT,
                 "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;",
                 &format!(r"for ($i = 0; [IO.File]::Exists('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe'); $i++) {{ try {{ [IO.File]::Delete('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe') }} catch {{ if ($i -ge 6) {{ [Console]::Error.WriteLine('{SETUP_FILE_IN_USE}'); exit 1 }}; Start-Sleep -Milliseconds 500 }} }};"),
-                "$ok = $false; $last = ''; $why = '';",
+                "$ok = $false; $net = $true; $last = ''; $why = '';",
                 r"foreach ($u in @('https://github.com/Env-Kit/envkit-releases/releases/download/services/nvm-setup-1.2.2.exe','https://github.com/coreybutler/nvm-windows/releases/download/1.2.2/nvm-setup.exe')) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $u -OutFile 'C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe';",
                 r"if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe'))).Replace('-','') -ine '2d5ad523aa6182205da77c0eb8210638aaa8792f4e6a4bc12e1ac854c5455a68') { throw 'the file is not the expected nvm-setup.exe (sha256 mismatch).' }; $ok = $true; break }",
-                "catch { $last = $u; $why = $_.Exception.Message } };",
-                r"if (-not $ok) { try { [IO.File]::Delete('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe') } catch { }; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why); exit 1 };",
+                &format!("catch {{ $last = $u; $why = $_.Exception.Message; if (-not ({CONNECTION_FAILED})) {{ $net = $false }} }} }};"),
+                &format!(r"if (-not $ok) {{ try {{ [IO.File]::Delete('C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe') }} catch {{ }}; $hint = ''; if ($net) {{ $why = $why.TrimEnd('.', [char]0x3002); $hint = '{NETWORK_HINT}' }}; [Console]::Error.WriteLine('Could not download the nvm-windows installer from ' + $last + ': ' + $why + $hint); exit 1 }};"),
                 r"try { $p = Start-Process -FilePath 'C:\Users\O''Neil\AppData\Local\Temp\envkit-nvm-setup.exe' -ArgumentList '/SILENT','/NORESTART','/SP-' -Verb RunAs -PassThru -Wait -ErrorAction Stop } catch { $x = $_.Exception; $c = 0; for ($e = $x; $e; $e = $e.InnerException) { if ($e -is [ComponentModel.Win32Exception]) { $c = $e.NativeErrorCode } }; if ($c -eq 1223 -or $x.Message.Contains((New-Object ComponentModel.Win32Exception 1223).Message)) { [Console]::Error.WriteLine('ENVKIT_UAC_DECLINED') } else { [Console]::Error.WriteLine('The nvm-windows installer did not start: ' + $x.Message) }; exit 1 };",
                 INSTALLER_EXIT_CHECK,
             ]
@@ -710,7 +726,78 @@ mod tests {
         assert_eq!(lines.len(), 1, "{err}");
         assert!(lines[0].starts_with("Could not download the nvm-windows installer from http://127.0.0.1:9/upstream/nvm-setup.exe: "), "{err}");
         assert!(!err.contains("FullyQualifiedErrorId"), "{err}");
+        assert!(lines[0].ends_with(NETWORK_HINT) && !lines[0].contains(".."), "{err}");
         assert!(!dest.exists());
+    }
+
+    /// Answers one request with `reply`, then closes the connection. `reset`: with the request left
+    /// unread, which makes Windows reset the connection instead of ending it.
+    #[cfg(windows)]
+    fn serve(reply: &'static [u8], reset: bool) -> (u16, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf[..if reset { 1 } else { 4096 }]);
+            let _ = s.write_all(reply);
+            if reset {
+                // The answer's first bytes arrive before the reset does.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        });
+        (port, server)
+    }
+
+    /// The network advice is for a connection that failed at every URL: a download cut in the
+    /// middle counts, a 404 or a wrong file at one of them doesn't.
+    #[cfg(windows)]
+    #[test]
+    fn only_a_connection_that_failed_everywhere_gets_the_network_advice() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("envkit-nvm-setup.exe");
+        let dead = "http://127.0.0.1:9/nvm-setup.exe";
+        let ask = |reply: &'static [u8], reset: bool| {
+            let (port, server) = serve(reply, reset);
+            let (code, err) = run_failing_download(&[&format!("http://127.0.0.1:{port}/nvm-setup.exe"), dead], &dest);
+            server.join().unwrap();
+            assert_eq!(code, Some(1), "{err}");
+            err
+        };
+        let cut = ask(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 5612296\r\nConnection: close\r\n\r\nMZ", true);
+        assert!(cut.trim_end().ends_with(NETWORK_HINT), "{cut}");
+        let gone = ask(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", false);
+        assert!(!gone.contains(NETWORK_HINT), "{gone}");
+        let wrong = ask(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello", false);
+        assert!(!wrong.contains(NETWORK_HINT), "{wrong}");
+    }
+
+    /// .NET's reasons come in Windows' language; the script's stderr was in the console's code page
+    /// and showed as replacement characters.
+    #[cfg(windows)]
+    #[test]
+    fn the_scripts_errors_are_utf8() {
+        let script = format!("[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(936); {UTF8_OUTPUT} [Console]::Error.WriteLine([string][char]0x65E0 + [char]0x6CD5)");
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script]).output().unwrap();
+        assert_eq!(String::from_utf8(out.stderr).unwrap().trim(), "无法");
+    }
+
+    /// No connection to GitHub at all, with winget's failure under it: the user's network, so it is
+    /// shown and not reported. The same line without the advice (a 404, a wrong file) still is.
+    #[tokio::test]
+    async fn no_connection_to_any_source_is_not_reported() {
+        let line = "Could not download the nvm-windows installer from https://github.com/coreybutler/nvm-windows/releases/download/1.2.2/nvm-setup.exe: 无法连接到远程服务器";
+        let winget = WingetRun::Exited { ok: false, output: "Downloading https://github.com/coreybutler/nvm-windows/releases/download/1.2.2/nvm-setup.exe\nAn unexpected error occurred while executing the command:\nInternetOpenUrl() failed.\n0x80072efd : unknown error".into() };
+        let shown = |e: String| format!("Error occurred in handler for 'envkit:node:nvmInstallSelf': Error: {e}");
+        let (r, _) = run_install(winget.clone(), Err(format!("{line}{NETWORK_HINT}\r\n")), false).await;
+        let e = r.unwrap_err();
+        assert!(e.contains(NETWORK_HINT) && e.ends_with("0x80072efd : unknown error"), "{e}");
+        assert!(crate::app::error_report::is_benign(&shown(e)));
+        for other in [line.to_string(), format!("Could not download the nvm-windows installer from {NVM_SETUP_URL}: the file is not the expected nvm-setup.exe (sha256 mismatch).")] {
+            let (r, _) = run_install(winget.clone(), Err(other), false).await;
+            assert!(!crate::app::error_report::is_benign(&shown(r.unwrap_err())));
+        }
     }
 
     /// The setup file was held by another program, and the

@@ -2,6 +2,8 @@
 //! apply (Electron's projectConfigFromSite in src/engine/project-config.ts and
 //! serializeProjectConfig in shared/project-config.ts). Plan and apply: `project_plan`, `project_apply`.
 
+use std::path::Path;
+
 use serde_json::{Map, Value};
 
 use crate::sites::project_services::{Service, SERVICES_SCHEMA};
@@ -85,6 +87,29 @@ fn without_id(v: &Value) -> Map<String, Value> {
     let mut o = v.as_object().cloned().unwrap_or_default();
     o.remove("id");
     o
+}
+
+/// Refuses an export into a project folder that is gone: the atomic write would make the folder
+/// again, with nothing but envkit.json in it.
+pub fn check_folder(root: &Path) -> Result<(), String> {
+    match std::fs::metadata(root) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("The project folder is missing: {}. Restore it, or point the site at its new place, then export again.", root.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Why envkit.json was not written: the file, the system's reason and what to do about it.
+/// Windows' controlled folder access refuses a new file with "cannot find the file specified"
+/// (2), not with "access denied", so the bare reason sends the user looking for a missing file.
+pub fn write_failed(file: &Path, e: &std::io::Error, windows: bool, macos: bool) -> String {
+    let note = if windows && e.raw_os_error() == Some(2) {
+        ". The folder is there, so a security program probably keeps EnvKit from writing in it. If Windows Security's controlled folder access is on, allow envkitd.exe under Ransomware protection → Allow an app through Controlled folder access, then try again."
+    } else {
+        crate::sites::site_env::mac_privacy_note(e, macos)
+    };
+    format!("Couldn't write {}: {e}{note}", file.display())
 }
 
 /// projectConfigFromSite + serializeProjectConfig: the envkit.json text for a site (fixed key
@@ -208,6 +233,33 @@ mod tests {
 
     fn site(v: Value) -> crate::settings::config::Site {
         crate::settings::config::site_from_json(&v).unwrap()
+    }
+
+    #[test]
+    fn a_failed_write_names_the_file_and_what_to_do() {
+        let file = Path::new("/home/me/shop/envkit.json");
+        let blocked = std::io::Error::from_raw_os_error(2);
+        let m = write_failed(file, &blocked, true, false);
+        assert!(m.starts_with(&format!("Couldn't write /home/me/shop/envkit.json: {blocked}. The folder is there")), "{m}");
+        assert!(m.contains("controlled folder access"), "{m}");
+        // As it was shown: "The system cannot find the file specified. (os error 2)", and nothing else.
+        assert_ne!(m, blocked.to_string());
+        // Any other reason, and any other system: no guess about a security program.
+        let full = std::io::Error::from_raw_os_error(112);
+        assert_eq!(write_failed(file, &full, true, false), format!("Couldn't write /home/me/shop/envkit.json: {full}"));
+        assert_eq!(write_failed(file, &blocked, false, false), format!("Couldn't write /home/me/shop/envkit.json: {blocked}"));
+        let denied = std::io::Error::from_raw_os_error(1);
+        assert!(write_failed(file, &denied, false, true).contains("Files and Folders"));
+    }
+
+    #[test]
+    fn a_missing_project_folder_is_refused_not_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(check_folder(tmp.path()), Ok(()));
+        let gone = tmp.path().join("shop");
+        let e = check_folder(&gone).unwrap_err();
+        assert!(e.starts_with(&format!("The project folder is missing: {}.", gone.display())), "{e}");
+        assert!(!gone.exists());
     }
 
     #[test]
