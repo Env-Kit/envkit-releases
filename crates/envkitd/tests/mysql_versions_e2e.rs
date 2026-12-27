@@ -15,6 +15,12 @@ fn service(st: &Value, id: &str) -> Value {
     st["services"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().clone()
 }
 
+/// The folder named `name` anywhere under `root` (the data folder's place differs per OS).
+fn walk_for(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let dirs: Vec<_> = std::fs::read_dir(root).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.iter().find(|p| p.file_name().is_some_and(|n| n == name)).cloned().or_else(|| dirs.iter().find_map(|d| walk_for(d, name)))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_offered_mysql_version_installs_initializes_and_starts() {
     let Ok(want) = std::env::var("ENVKIT_E2E_MYSQL_VERSIONS") else {
@@ -42,6 +48,18 @@ async fn every_offered_mysql_version_installs_initializes_and_starts() {
         c.call("db.create", json!({ "engine": "mariadb", "name": "parity_check" })).await.unwrap_or_else(|e| panic!("db.create on {v}: {}", e.message));
         let list = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap();
         assert!(list.as_array().unwrap().iter().any(|d| d == "parity_check"), "{v}: {list}");
+        // A file the server doesn't own keeps the database's folder (ERROR 1010): the drop names it and leaves it alone, and works once it is gone.
+        let dir = walk_for(&data, "parity_check").unwrap_or_else(|| panic!("{v}: no parity_check folder"));
+        std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+        let drop_db = || c.call("db.drop", json!({ "engine": "mariadb", "name": "parity_check" }));
+        let e = drop_db().await.unwrap_err();
+        eprintln!("{v}: {}", e.message);
+        assert!(e.message.contains("did not remove (notes.txt)") && e.message.contains("drop the database again"), "{v}: {}", e.message);
+        assert_eq!(std::fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine", "{v}: never deleted");
+        std::fs::remove_file(dir.join("notes.txt")).unwrap();
+        drop_db().await.unwrap_or_else(|e| panic!("second db.drop on {v}: {}", e.message));
+        let list = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap();
+        assert!(!list.as_array().unwrap().iter().any(|d| d == "parity_check"), "{v}: {list}");
         let stopped = c.call("services.stop", json!({ "id": "mariadb" })).await.unwrap_or_else(|e| panic!("stop {v}: {}", e.message));
         assert_eq!(stopped["state"], "stopped", "{v}: {stopped}");
         eprintln!("{v}: installed, initialized, started, queried and stopped in {:.1}s", t.elapsed().as_secs_f32());

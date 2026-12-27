@@ -554,7 +554,7 @@ pub fn run(data: &DataDir, ports: &Ports, engine: &str, action: &str, name: Opti
             if du::is_system_database(engine, n) {
                 return Err(system_drop_refusal(n));
             }
-            sql(data, ports, engine, None, &drop_statement(engine, n))?;
+            drop_database(data, ports, engine, n)?;
             Ok(json!({ "ok": true, "name": n }))
         }
         other => Err(format!("unknown database action {other:?}")),
@@ -570,6 +570,57 @@ pub(crate) fn system_drop_refusal(name: &str) -> String {
 /// drop database 'x'; database doesn't exist".
 fn drop_statement(engine: &str, n: &str) -> String {
     format!("DROP DATABASE IF EXISTS {}", names::ident(engine, n))
+}
+
+/// MariaDB/MySQL ER_DB_DROP_RMDIR: the tables are gone, the database's folder could not be
+/// removed. The code is the same in every language, the rest of the line is not.
+fn is_drop_folder_left(err: &str) -> bool {
+    err.contains("ERROR 1010 ")
+}
+
+/// Drops `n`. MySQL/MariaDB removes the files it knows and then the folder, and answers ERROR
+/// 1010 when something is still in it. On Windows
+/// that can be a table's file another program still has open for a moment, so the drop is tried
+/// again; for files that stay, the user is told which and where. EnvKit
+/// never deletes them: they can be the only copy of something.
+fn drop_database(data: &DataDir, ports: &Ports, engine: &str, n: &str) -> Result<(), String> {
+    let q = drop_statement(engine, n);
+    let mut last = match sql(data, ports, engine, None, &q) {
+        Err(e) if engine == "mariadb" && is_drop_folder_left(&e) => e,
+        r => return r.map(|_| ()),
+    };
+    for wait in [300, 1000] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        match sql(data, ports, engine, None, &q) {
+            Err(e) if is_drop_folder_left(&e) => last = e,
+            r => return r.map(|_| ()),
+        }
+    }
+    // Asked of the server: the data folder can be moved.
+    let folder = sql(data, ports, engine, None, "SELECT @@datadir").ok().map(|d| PathBuf::from(d.trim()).join(n));
+    Err(folder.and_then(|f| drop_folder_left_message(n, &f)).unwrap_or(last))
+}
+
+/// What a drop says when `folder` still holds files the server doesn't own (kept out of error
+/// telemetry, error_report::rust_benign). None when it can't be read or is empty: then the
+/// server's own error is all there is to say.
+pub(crate) fn drop_folder_left_message(name: &str, folder: &std::path::Path) -> Option<String> {
+    const SHOWN: usize = 5;
+    let mut files: Vec<String> = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    if files.is_empty() {
+        return None;
+    }
+    files.sort();
+    let more = files.len().saturating_sub(SHOWN);
+    files.truncate(SHOWN);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    // `@@datadir` uses the server's slashes; one kind reads better and pastes into Explorer.
+    let folder = folder.display().to_string();
+    let folder = if cfg!(windows) { folder.replace('/', "\\") } else { folder };
+    Some(format!(
+        "The database \"{name}\" could not be removed completely: its folder still has files the database server did not remove ({}{more}). Move or delete what is left in {folder}, then drop the database again.",
+        files.join(", ")
+    ))
 }
 
 // ---- Users (Databases → Users), db_users.rs holds the rules and the SQL ----
@@ -847,6 +898,32 @@ mod tests {
     /// A loopback port nothing listens on (bound, then let go).
     fn free_port() -> u16 {
         std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+
+    #[test]
+    fn a_drop_that_leaves_files_names_them_and_their_folder() {
+        // Two real messages.
+        for e in [
+            "ERROR 1010 (HY000) at line 1: Error dropping database (can't rmdir '.\\shop_db', errno: 41 \"Directory not empty\")",
+            "ERROR 1010 (HY000) at line 1: Error dropping database (can't rmdir '.\\blog_db', errno: 41 \"Directory not empty\")",
+        ] {
+            assert!(super::is_drop_folder_left(e), "{e}");
+        }
+        assert!(!super::is_drop_folder_left("ERROR 1008 (HY000) at line 1: Can't drop database 'x'; database doesn't exist"));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("shop_db");
+        assert_eq!(super::drop_folder_left_message("shop_db", &dir), None, "no folder to look in");
+        std::fs::create_dir(&dir).unwrap();
+        assert_eq!(super::drop_folder_left_message("shop_db", &dir), None, "nothing left to name");
+        std::fs::write(dir.join("orders.ibd"), "x").unwrap();
+        let one = super::drop_folder_left_message("shop_db", &dir).unwrap();
+        assert!(one.contains("(orders.ibd)") && one.contains(&format!("in {}, then", dir.display())), "{one}");
+        for i in 0..6 {
+            std::fs::write(dir.join(format!("a{i}.ibd")), "x").unwrap();
+        }
+        let many = super::drop_folder_left_message("shop_db", &dir).unwrap();
+        assert!(many.contains("(a0.ibd, a1.ibd, a2.ibd, a3.ibd, a4.ibd and 2 more)"), "{many}");
     }
 
     #[test]
