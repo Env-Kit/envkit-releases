@@ -1202,7 +1202,7 @@ fn share_fallback_block(cfg: &Config, engine: Engine, data: &DataDir, omit: &Omi
             cdn = cdn_header(),
             robots = crate::sharing::share_render::SHARE_ROBOTS
         ),
-        format!("handle {{\n\t\t{NOT_FOUND}\n\t}}"),
+        format!("handle {{\n\t\theader Content-Type \"text/html; charset=utf-8\"\n\t\trespond \"{}\" 404\n\t}}", crate::services::render::UNKNOWN_HOST_HTML),
     ];
     // An address a custom vhost already declares verbatim is left out (Caddy refuses an
     // address twice): that catch-all is the user's.
@@ -1766,7 +1766,7 @@ mod tests {
             assert!(fallback.contains("header X-Robots-Tag \"noindex, nofollow\""), "{fallback}");
             assert!(fallback.contains("@envkit_share_host host *.trycloudflare.com *.envkit.net") && fallback.contains("This site isn't shared right now.</p></body></html>\" 404"), "{fallback}");
             // Any other name: a 404, not Caddy's empty 200.
-            assert!(fallback.contains("\n\thandle {\n\t\trespond \"404 Not Found\" 404\n\t}"), "{fallback}");
+            assert!(fallback.contains(&format!("\n\thandle {{\n\t\theader Content-Type \"text/html; charset=utf-8\"\n\t\trespond \"{}\" 404\n\t}}", crate::services::render::UNKNOWN_HOST_HTML)), "{fallback}");
             assert!(out.trim_end().ends_with("https://:8443 {\n\timport envkit_share_fallback\n}\n\nhttp://:8080 {\n\timport envkit_share_fallback\n}"), "{out}");
         }
         // A login without its bcrypt hash: no guarded block, a 404 for its hosts.

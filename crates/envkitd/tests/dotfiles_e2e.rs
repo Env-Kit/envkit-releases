@@ -305,6 +305,9 @@ async fn secret_dot_files_are_never_served() {
                 broken.push(format!("{server} {host}{path}: {s} {:?}, not {status} {text:?}", &body[..body.floor_char_boundary(160)]));
             }
         };
+        // An address no site has, by IP as a phone would type it: a 404 that says how to open one.
+        want("192.0.2.10", "/", 404, "<b>Open on another device</b>");
+        want("192.0.2.10", "/shop/index.php", 404, "<b>Open on another device</b>");
         for s in &disk {
             want(&format!("{s}.test"), "/.well-known/acme-challenge/tok", 200, "tok.thumb");
             want(&format!("{s}.test"), "/.well-known/security.txt", 200, "Contact: me");
