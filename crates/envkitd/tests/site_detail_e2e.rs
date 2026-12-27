@@ -37,6 +37,51 @@ fn opener(home: &Path) -> std::path::PathBuf {
     }
 }
 
+/// envkit-releases#279: Node.js installed while EnvKit was running. The registry's Path had it, the
+/// daemon's own PATH (from its start) didn't, and Run on `dev` ended with "'npm' is not recognized
+/// as an internal or external command,\noperable program or batch file."
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_script_runs_on_the_node_installed_after_the_daemon_started() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, home) = base(tmp.path());
+    let root = home.join("Sites").join("shop");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("index.php"), "<?php echo 1;").unwrap();
+    std::fs::write(root.join("package.json"), r#"{"scripts":{"build":"vite build","dev":"vite"}}"#).unwrap();
+    let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    let none = home.join("no-nvm");
+    let (_d, c) = common::spawn_env(&data, &home, &[("PATH", &system), ("NVM_HOME", &none), ("NVM_SYMLINK", &none)]).await;
+    c.call("sites.add", json!({ "name": "shop", "root": root })).await.unwrap();
+    let run = json!({ "name": "shop", "script": "dev" });
+
+    // No Node anywhere: said before anything runs.
+    let e = c.call("sites.startScriptRun", run.clone()).await.unwrap_err();
+    assert_eq!(e.message, "No Node.js runtime found. Install one in Services → Node.js first.");
+
+    // Its installer adds the folder to the system Path (here ENVKIT_PATH_TARGET's stand-in).
+    let node = home.join("Program Files").join("nodejs");
+    std::fs::create_dir_all(&node).unwrap();
+    std::fs::write(node.join("node.exe"), "").unwrap();
+    std::fs::write(node.join("npm.cmd"), "@echo fake npm %*\r\n").unwrap();
+    let target = home.join("path-target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("machine.path"), format!("{};{}\\", system.display(), node.display())).unwrap();
+
+    c.call("sites.startScriptRun", run.clone()).await.unwrap();
+    let mut out = Value::Null;
+    for _ in 0..300 {
+        out = c.call("sites.scriptRunOutput", run.clone()).await.unwrap();
+        if out["info"]["state"] != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let text = out["text"].as_str().unwrap();
+    assert!(!text.contains("'npm' is not recognized as an internal or external command,\noperable program or batch file."), "{out}");
+    assert!(out["info"]["state"] == "exited" && text.contains("fake npm run dev"), "{out}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_config_tasks_stream_and_cancel() {
     let tmp = tempfile::tempdir().unwrap();

@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 use crate::engine::Engine;
 use crate::base::identity::{IDENTITY, OFFICIAL};
 use crate::base::paths::DataDir;
+pub use crate::base::user_path::redirect;
+use crate::base::user_path::scope_file;
 use crate::base::winpath::PathApi;
 
 const BRAND: &str = "envkit";
@@ -186,18 +188,6 @@ pub fn save_managed(data: &DataDir, paths: &[String]) -> Result<(), String> {
     std::fs::write(manifest_path(data), text).map_err(|e| format!("{}: {e}", manifest_path(data).display()))
 }
 
-/// The folder `ENVKIT_PATH_TARGET` names, when set (tests).
-/// In the dev sandbox (seams::dev_sandbox) it is `<data>/dev-sandbox-path` when not set: a dev
-/// instance never writes the real PATH.
-pub fn redirect() -> Option<PathBuf> {
-    let set = std::env::var_os("ENVKIT_PATH_TARGET").filter(|v| !v.is_empty()).map(PathBuf::from);
-    redirect_for(set, crate::base::seams::dev_sandbox(), || DataDir::from_env().root().to_path_buf())
-}
-
-fn redirect_for(set: Option<PathBuf>, sandbox: bool, data_root: impl FnOnce() -> PathBuf) -> Option<PathBuf> {
-    set.or_else(|| sandbox.then(|| data_root().join("dev-sandbox-path")))
-}
-
 // --- shell profiles (macOS / Linux)
 
 #[derive(Debug, Clone, PartialEq)]
@@ -346,10 +336,6 @@ fn run_powershell(script: &str, extra: &[(&str, &str)]) -> Result<String, String
         return Err(if err.is_empty() { format!("powershell.exe exited with {}", out.status) } else { err });
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn scope_file(dir: &Path, scope: &str) -> PathBuf {
-    dir.join(format!("{}.path", if scope == "machine" { "machine" } else { "user" }))
 }
 
 fn read_scope(scope: &str) -> Result<Vec<String>, String> {
@@ -987,6 +973,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::base::user_path::redirect_for;
 
     /// The fresh terminal's own launcher, with a program from the first folder on its PATH run in it.
     #[cfg(windows)]
