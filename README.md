@@ -27,7 +27,7 @@ Free and open source, on Windows, macOS and Linux. No Docker, no account.
 [Documentation](https://envkit.net/docs) ·
 [Changelog](https://envkit.net/changelog) ·
 [Build from source](#build-from-source) ·
-[Sponsors](#sponsors)
+[**Sponsor**](#sponsors)
 
 <sub>The download links count the click on our server, then lead to the file on [GitHub](https://github.com/Env-Kit/envkit/releases/latest).</sub>
 
@@ -97,6 +97,40 @@ different versions of PHP. With EnvKit both keep running, each at its own addres
 </table>
 
 <sub>Screenshots from macOS.</sub>
+
+## Sponsors
+
+EnvKit is free and open source, and three developers keep it moving: 216 releases between June and December 2026, more than
+one a day on average. Sponsors fund that pace, from the newest PHP and Node.js versions to signed releases tested on Windows,
+macOS and Linux.
+
+<div align="center">
+
+<!-- A sponsor's logo replaces the open spots:
+<a href="https://example.com"><picture><source media="(prefers-color-scheme: dark)" srcset="art/sponsors/name-dark.svg"><img alt="Name" src="art/sponsors/name-light.svg" height="56"></picture></a>
+-->
+<a href="https://github.com/sponsors/Env-Kit">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="art/sponsors/open-spots-dark.svg">
+    <img alt="The featured spots are open: your logo could be here" src="art/sponsors/open-spots-light.svg" width="880">
+  </picture>
+</a>
+
+<br>
+
+[![Sponsor EnvKit](https://img.shields.io/badge/Sponsor-EnvKit-0d9488?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Env-Kit)
+
+</div>
+
+| Monthly | What you get |
+|---|---|
+| **$5** Supporter | Extra themes and app icons in EnvKit, and the Supporter role on Discord. Also as a one-time sponsorship |
+| **$10** Backer | All of that, and your name with a link in [SPONSORS.md](SPONSORS.md) |
+| **$50** Featured sponsor | All of that, and your logo with a link right here |
+| **$150** Lead sponsor | All of that, with your logo first and larger |
+
+**Does your team build on EnvKit?** Companies can sponsor through GitHub too. What is free today stays free for everyone.
+How it works after you sponsor: [SPONSORS.md](SPONSORS.md#after-you-sponsor).
 
 ## Install
 
@@ -261,43 +295,6 @@ This writes an unsigned installer (Windows), app (macOS) or AppImage (Linux) to 
 **EnvKit Dev**: it has its own data folder and does not replace an EnvKit you have installed. The two share the ports and
 the hosts file, so quit one before you start the other. More in [docs/building.md](docs/building.md).
 
-## Sponsors
-
-Web development changes every week, and EnvKit moves with it: 216 releases between June and December 2026, more than one a
-day on average. Sponsors fund that pace, from the newest PHP and Node.js versions to signed releases tested on Windows,
-macOS and Linux. What is free today stays free for everyone. **[Become a sponsor](https://github.com/sponsors/Env-Kit)**
-
-### Featured sponsors
-
-<div align="center">
-
-<!-- A sponsor's logo replaces the open spots:
-<a href="https://example.com"><picture><source media="(prefers-color-scheme: dark)" srcset="art/sponsors/name-dark.svg"><img alt="Name" src="art/sponsors/name-light.svg" height="56"></picture></a>
--->
-<a href="https://github.com/sponsors/Env-Kit">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="art/sponsors/open-spots-dark.svg">
-    <img alt="The featured spots are open: your logo could be here" src="art/sponsors/open-spots-light.svg" width="880">
-  </picture>
-</a>
-
-<br>
-
-[![Sponsor EnvKit](https://img.shields.io/badge/Sponsor-EnvKit-0d9488?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Env-Kit)
-
-</div>
-
-### Thank you
-
-To everyone who gave on [Ko-fi](https://ko-fi.com/envkit) before GitHub Sponsors was open: you paid for the certificate that
-signs EnvKit on Windows. It was our first goal.
-
-To everyone who wrote out the steps to reproduce a bug, or showed EnvKit to the person at the next desk: this app is better
-because of you.
-
-All sponsors, and what each tier gets: [SPONSORS.md](SPONSORS.md). You can also star this repository or write a review
-on [AlternativeTo](https://alternativeto.net/software/envkit/about/).
-
 ## Help and contributing
 
 - **Questions:** [Discord](https://discord.gg/2ArBwMX8pV)
@@ -305,6 +302,14 @@ on [AlternativeTo](https://alternativeto.net/software/envkit/about/).
 - **Security problems:** not in an issue. See [SECURITY.md](SECURITY.md)
 - **Code:** [CONTRIBUTING.md](CONTRIBUTING.md). Pull requests from outside have to wait until our
   [contributor agreement](CLA.md) can be signed on GitHub.
+
+## Thank you
+
+To everyone who gave before GitHub Sponsors was open: you paid for the certificate that signs EnvKit on Windows. It was our
+first goal. And to everyone who wrote out the steps to reproduce a bug, or showed EnvKit to the person at the next desk: this
+app is better because of you.
+
+You can also star this repository or write a review on [AlternativeTo](https://alternativeto.net/software/envkit/about/).
 
 ## Team
 
