@@ -2437,7 +2437,7 @@ export default {
         installSelf: 'تثبيت nvm-windows',
         installingSelf: 'جارٍ التثبيت…',
         installSelfHint:
-          'يثبّت nvm-windows عبر winget (أو المثبّت الرسمي). سيطلب ويندوز إذن المسؤول. أعد تشغيل EnvKit عند الانتهاء.',
+          'يثبّت nvm-windows عبر winget (أو المثبّت الرسمي). سيطلب ويندوز إذن المسؤول. إذا كان Node.js مثبّتًا من قبل، فقد يسألك المثبّت هل يتولى nvm إدارته؛ أجب في نافذته ليكمل. أعد تشغيل EnvKit عند الانتهاء.',
         installed: 'الإصدارات المثبّتة',
         current: 'قيد الاستخدام',
         use: 'استخدام',

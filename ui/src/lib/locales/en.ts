@@ -2370,7 +2370,7 @@ export default {
         installSelf: 'Install nvm-windows',
         installingSelf: 'Installing…',
         installSelfHint:
-          'Installs nvm-windows via winget (or the official installer). Windows will ask for administrator permission. Restart EnvKit when it finishes.',
+          'Installs nvm-windows via winget (or the official installer). Windows will ask for administrator permission. If Node.js is already installed, the installer may ask whether nvm should control it: answer in its window so it can continue. Restart EnvKit when it finishes.',
         installed: 'Installed versions',
         current: 'in use',
         use: 'Use',
