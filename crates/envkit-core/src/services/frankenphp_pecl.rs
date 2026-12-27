@@ -4,7 +4,7 @@
 //! static binary with its extensions compiled in, and this build's Linux FrankenPHP is too.
 
 use crate::services::installer::Fetch;
-use crate::services::pecl::{dll_name, Package, PhpBuild};
+use crate::services::pecl::{dll_name, Attempt, NoRelease, Package, PhpBuild};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -92,7 +92,8 @@ fn verify_loads(binary: &Path, pkg: &Package, ext: &Path) -> Result<(), String> 
 }
 
 /// Electron's installFrankenphpPeclExtension: download the PECL zip for FrankenPHP's PHP build
-/// (when its DLL isn't there yet), place it, and prove it loads. Returns the DLL name.
+/// (when its DLL isn't there yet), place it, and prove it loads; a release that doesn't gives
+/// way to an older one. Returns the DLL name.
 pub fn install(fetch: &dyn Fetch, bases: &[String], binary: &Path, pecl_name: &str, scratch_root: &Path) -> Result<String, String> {
     if !cfg!(windows) {
         return Err(WINDOWS_ONLY.into());
@@ -103,33 +104,42 @@ pub fn install(fetch: &dyn Fetch, bases: &[String], binary: &Path, pecl_name: &s
     let build = detect_build(binary)?;
     let dll = dll_name(&pkg.ini);
     if !ext.join(&dll).exists() {
-        crate::services::pecl::remove_pecl_dlls(&ext, &pkg.ini);
-        let url = crate::services::pecl::resolve_pecl_zip_url(fetch, bases, pecl_name, &build)?;
-        let zip_name = url.rsplit('/').next().unwrap_or(&url).to_string();
-        let zip_php = crate::services::pecl::php_version_from_pecl_zip(&zip_name, pecl_name);
-        if zip_php.as_deref() != Some(build.major_minor.as_str()) {
-            return Err(format!("PECL zip {zip_name} targets PHP {}, but FrankenPHP embeds PHP {}.", zip_php.as_deref().unwrap_or("?"), build.version));
-        }
         std::fs::create_dir_all(scratch_root).map_err(|e| format!("{}: {e}", scratch_root.display()))?;
         let zip = scratch_root.join(format!("pecl-fp-{pecl_name}-php{}-{}.zip", build.version, build.variant_key()));
-        let _ = std::fs::remove_file(&zip);
-        let result = (|| {
-            {
-                use std::io::Write;
-                let mut out = std::io::BufWriter::new(std::fs::File::create(&zip).map_err(|e| e.to_string())?);
-                fetch.fetch(&url, &mut out).map_err(|e| format!("{url}: {e}"))?;
-                out.flush().map_err(|e| e.to_string())?;
+        let result = crate::services::pecl::newest_that_loads(fetch, bases, &pkg, &build, |url| {
+            let zip_name = url.rsplit('/').next().unwrap_or(url);
+            let zip_php = crate::services::pecl::php_version_from_pecl_zip(zip_name, pecl_name);
+            if zip_php.as_deref() != Some(build.major_minor.as_str()) {
+                return Err(format!("PECL zip {zip_name} targets PHP {}, but FrankenPHP embeds PHP {}.", zip_php.as_deref().unwrap_or("?"), build.version));
             }
-            if !crate::services::pecl::is_zip_file(&zip) {
-                return Err(format!("{url}: not a zip file"));
+            crate::services::pecl::remove_pecl_dlls(&ext, &pkg.ini);
+            let _ = std::fs::remove_file(&zip);
+            let placed = (|| {
+                {
+                    use std::io::Write;
+                    let mut out = std::io::BufWriter::new(std::fs::File::create(&zip).map_err(|e| e.to_string())?);
+                    fetch.fetch(url, &mut out).map_err(|e| format!("{url}: {e}"))?;
+                    out.flush().map_err(|e| e.to_string())?;
+                }
+                if !crate::services::pecl::is_zip_file(&zip) {
+                    return Err(format!("{url}: not a zip file"));
+                }
+                let runtime = binary.parent().unwrap_or(Path::new("."));
+                crate::services::pecl::place_pecl_dlls(&zip, &ext, runtime, &pkg.ini)
+            })();
+            let _ = std::fs::remove_file(&zip);
+            if !placed?.extension.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
+                return Err(format!("Downloaded {pecl_name} but {dll} was not in the archive"));
             }
-            let runtime = binary.parent().unwrap_or(Path::new("."));
-            crate::services::pecl::place_pecl_dlls(&zip, &ext, runtime, &pkg.ini)
-        })();
-        let _ = std::fs::remove_file(&zip);
-        if !result?.extension.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
-            return Err(format!("Downloaded {pecl_name} but {dll} was not in the archive"));
-        }
+            Ok(match verify_loads(binary, &pkg, &ext) {
+                Ok(()) => Attempt::Loaded,
+                Err(why) => Attempt::NotLoaded(why),
+            })
+        });
+        return match result {
+            Ok(()) => Ok(dll),
+            Err(NoRelease::Failed(e) | NoRelease::NoneLoads { why: e, .. }) => Err(e),
+        };
     }
     verify_loads(binary, &pkg, &ext)?;
     Ok(dll)
@@ -164,5 +174,18 @@ mod tests {
         let b = detect_build(&dir.join(format!("frankenphp{}", std::env::consts::EXE_SUFFIX))).unwrap();
         assert!(b.thread_safe && b.version.starts_with(&b.major_minor), "{b:?}");
         assert!(b.zend_module_api.len() == 8 && b.zend_module_api.bytes().all(|c| c.is_ascii_digit()), "{b:?}");
+    }
+
+    /// php.net's apcu and redis into a real Windows FrankenPHP: ENVKIT_TEST_FRANKENPHP_COPY=
+    /// <frankenphp.exe in a throwaway folder>, -- --ignored.
+    #[test]
+    #[ignore]
+    fn installs_releases_a_real_frankenphp_loads() {
+        let bin = PathBuf::from(std::env::var("ENVKIT_TEST_FRANKENPHP_COPY").unwrap());
+        let tmp = tempfile::tempdir().unwrap();
+        for p in ["apcu", "redis", "igbinary"] {
+            let dll = install(&crate::services::installer::HttpFetch, &crate::services::pecl::bases(), &bin, p, tmp.path()).unwrap();
+            assert!(ext_dir(&bin).join(dll).is_file(), "{p}");
+        }
     }
 }
