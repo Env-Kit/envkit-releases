@@ -596,8 +596,12 @@ body.ssh-dragging, body.ssh-dragging * { cursor: grabbing !important; user-selec
 /* The shared file list's columns (components/files/FileList.tsx, lib/file-columns.ts): one grid
    template for the header and every row, set on .fl; the list scrolls sideways under its minimum. */
 .fl { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow-x: auto; overflow-y: hidden; }
-.fl > .ssh-fhead, .fl > .ssh-flist > .ssh-frow { grid-template-columns: var(--fl-cols); min-width: var(--fl-min); }
-.fl > .ssh-flist { min-width: var(--fl-min); }
+.fl > .ssh-fhead, .fl > .ssh-flist > .ssh-frow { grid-template-columns: var(--fl-cols); min-width: calc(var(--fl-min) + var(--fl-pad, 0px)); }
+/* .fl is the only sideways scroller. The list always keeps the vertical scrollbar's 12px (globals.css;
+   the track is clear) on top of the row's minimum, else that bar eats into the row and the list gets a
+   second horizontal scrollbar of its own. The header keeps the same 12px, so the columns line up. */
+.fl > .ssh-flist { min-width: calc(var(--fl-min) + var(--fl-pad, 0px) + 12px); overflow-x: hidden; overflow-y: scroll; }
+.fl > .ssh-fhead { min-width: calc(var(--fl-min) + var(--fl-pad, 0px) + 12px); border-inline-end: 12px solid transparent; }
 .fl > .ssh-fhead { flex: none; position: relative; user-select: none; -webkit-user-select: none; }
 .fl-head { position: relative; display: flex; align-items: center; min-width: 0; height: 100%; }
 .fl-head.end { justify-content: flex-end; }
