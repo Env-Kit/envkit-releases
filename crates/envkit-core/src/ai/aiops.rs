@@ -1039,7 +1039,7 @@ pub fn open_worktree(engine: &Arc<Engine>, id: &str) -> Result<(), String> {
     let cfg = engine.config.get();
     let over = cfg.general.get("preferred_editor_overrides").and_then(|o| o.get(site.framework())).and_then(Value::as_str);
     let pref = cfg.general.get("preferred_editor").and_then(Value::as_str);
-    crate::os::editor::open_folder(Path::new(&wt), over, pref).map(|_| ())
+    crate::os::editor::open_folder(Path::new(&wt), over, pref, &engine.env_path_dirs()).map(|_| ())
 }
 
 pub async fn apply_action(engine: &Arc<Engine>, id: &str, action_id: &str) -> Result<RunRecord, String> {

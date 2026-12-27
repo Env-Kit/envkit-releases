@@ -12055,7 +12055,7 @@ impl Engine {
         let framework = site.framework();
         let over = cfg.general.get("preferred_editor_overrides").and_then(|o| o.get(&framework)).and_then(Value::as_str);
         let pref = cfg.general.get("preferred_editor").and_then(Value::as_str);
-        let editor = crate::os::editor::open_folder(&site.root, over, pref)?;
+        let editor = crate::os::editor::open_folder(&site.root, over, pref, &self.env_path_dirs())?;
         Ok(json!({ "opened": site.root, "editor": editor }))
     }
 
