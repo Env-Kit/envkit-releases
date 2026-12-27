@@ -18,6 +18,7 @@ import type { SftpFile, SftpStat } from '@shared/ssh';
 import { Icon } from '@/components/Icon';
 import { shortcutLabel } from '@/lib/app-shortcuts';
 import { Button, IconButton, Spinner } from '@/components/ui/primitives';
+import { editorSearch } from '@/lib/editor-search';
 import { envkit } from '@/lib/envkit';
 import { editorLang, type EditorLang } from '@/lib/file-icons';
 import { hasPreview, isByteViewer, viewerKind } from '@/lib/file-viewer';
@@ -219,6 +220,7 @@ export default function FileEditor({ tab, path, edit, onClose, onDownload, onSav
   saveRef.current = save;
   const extensions = useMemo(() => {
     const ex: Extension[] = [
+      editorSearch,
       EditorView.lineWrapping,
       Prec.highest(
         keymap.of([
