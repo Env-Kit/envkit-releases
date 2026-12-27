@@ -525,7 +525,8 @@ mod tests {
             assert_eq!((b(&windows), b(&windows.join("System32"))), (Some("system"), Some("system")));
         }
         #[cfg(not(windows))]
-        assert_eq!((b(Path::new("/etc")), b(Path::new("/usr/lib/x")), b(Path::new("/var"))), (Some("system"), Some("system"), Some("system")));
+        // Not /var: on macOS the temp folder with this test's home is in it, so it answers "home".
+        assert_eq!((b(Path::new("/etc")), b(Path::new("/usr/lib/x")), b(Path::new("/opt"))), (Some("system"), Some("system"), Some("system")));
         assert_eq!(b(&home.join(".ssh")), Some("system"));
         assert_eq!(b(&data.join("..").join("data")), Some("protected"));
         assert_eq!(b(&projects.join("blog")), None);
