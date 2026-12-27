@@ -70,6 +70,7 @@ export default {
         projectBody: "Proyecto {{kind}}. EnvKit instala lo que necesita y lo abre en <url>https://{{host}}</url>.",
         projectReadyBody: "Proyecto {{kind}}. Todo lo que necesita ya está instalado.",
         projectEmpty: "Esta carpeta está vacía. Elige la carpeta de tu proyecto o empieza algo nuevo abajo.",
+        projectFile: "{{name}} es un archivo, no una carpeta. Si está comprimido, extráelo primero y luego elige la carpeta de tu proyecto.",
         needFrom: "De {{file}}",
         needRunning: "Ya está en marcha en el puerto {{port}}",
         projectOpen: "Abrir proyecto",
