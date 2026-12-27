@@ -1403,7 +1403,7 @@ async fn send_signal(platform: &dyn Platform, spec: &LaunchSpec, pid: u32, sig: 
         cmd.current_dir(dir);
     }
     crate::base::process::own_group(&mut cmd);
-    let out = tokio::time::timeout(SIGNAL_COMMAND, cmd.output())
+    let out = tokio::time::timeout(signal_limit(sig), cmd.output())
         .await
         .map_err(|_| not_finished(spec, sig))?
         .map_err(|e| e.to_string())?;
@@ -1417,8 +1417,20 @@ async fn send_signal(platform: &dyn Platform, spec: &LaunchSpec, pid: u32, sig: 
 /// How long a signal's command may take.
 const SIGNAL_COMMAND: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
+/// A reload command reads the whole configuration before it signals (`nginx -s reload`, every
+/// site's vhost and certificate), so it gets as long as the web servers' config checks: at 10 s it
+/// was ended on a slow disk and the change was rolled back. A stop has the kill behind it.
+const RELOAD_COMMAND: Duration = Duration::from_secs(30);
+
+fn signal_limit(sig: Signal) -> Duration {
+    if sig == Signal::Hup { RELOAD_COMMAND } else { SIGNAL_COMMAND }
+}
+
 fn not_finished(spec: &LaunchSpec, sig: Signal) -> String {
-    format!("{} {} did not finish", spec.id, sig.name())
+    match sig {
+        Signal::Hup => format!("{} did not reload: its reload command was still running after {} s and was stopped. Try again; if it keeps happening, an antivirus or a slow disk may be holding it up.", spec.id, RELOAD_COMMAND.as_secs()),
+        _ => format!("{} {} did not finish", spec.id, sig.name()),
+    }
 }
 
 /// Whether the service was told to stop. A command that is still at it was: `rabbitmqctl stop`
@@ -2116,6 +2128,7 @@ pub(crate) mod fake {
     /// - `silent`: does nothing, for ever.
     /// - `tree:<file>`: starts a `silent` child, writes its pid to the file, then hangs.
     /// - `mkdir-hang:<dir>`: creates the folder, then hangs (a setup program that never ends).
+    /// - `exit-after:<ms>`: exits with code 0 after `ms` (a slow `nginx -s reload`).
     /// - `fail:<line>`: prints the line on stderr and exits with code 1 (a server refusing its
     ///   data folder, as PostgreSQL does with `FATAL:  lock file "postmaster.pid" already exists`).
     #[test]
@@ -2176,6 +2189,7 @@ pub(crate) mod fake {
                 std::fs::create_dir_all(rest).expect("mkdir");
                 hang()
             }
+            "exit-after" => std::thread::sleep(Duration::from_millis(rest.parse().expect("ms"))),
             "fail" => {
                 eprintln!("{rest}");
                 std::process::exit(1);
@@ -2267,6 +2281,29 @@ mod ready_tests {
             }
         }
         out
+    }
+
+    /// Starting a share failed with "Error occurred in
+    /// handler for 'envkit:share:start': Error: nginx HUP did not finish". The reload command
+    /// needed more than 10 s and was ended, although nothing was wrong with the configuration.
+    #[tokio::test]
+    async fn a_reload_command_slower_than_ten_seconds_is_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spec = spec(dir.path(), "silent", free_port(), ReadyWait::default(), false);
+        spec.signal_args.insert("HUP".into(), fake::args("exit-after:11000"));
+        let platform = envkit_platform::current();
+        // The pid is not used: the signal has a command.
+        assert_eq!(send_signal(&*platform, &spec, 0, Signal::Hup).await, Ok(()));
+    }
+
+    #[test]
+    fn a_reload_command_that_never_ends_says_so_in_plain_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spec = spec(dir.path(), "silent", free_port(), ReadyWait::default(), false);
+        spec.id = "nginx".into();
+        let msg = not_finished(&spec, Signal::Hup);
+        assert!(msg.starts_with("nginx did not reload: its reload command was still running after 30 s"), "{msg}");
+        assert_eq!(signal_limit(Signal::Quit), SIGNAL_COMMAND, "a stop is not made to wait longer");
     }
 
     /// The pid of the unit's child, also while it is starting.
