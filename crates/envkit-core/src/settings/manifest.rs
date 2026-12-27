@@ -834,6 +834,45 @@ fn denied_hint_for(label: &str, folder: &Path, data_root: &Path, envkit_can_writ
     }
 }
 
+const SYSTEM_MARIADB: &str = "On Linux, EnvKit runs your distribution's MariaDB. Install it with `sudo apt install mariadb-server` (Debian/Ubuntu), `sudo dnf install mariadb-server` (Fedora) or `sudo pacman -S mariadb` (Arch), then start MariaDB again.";
+
+/// Linux: what to do when MariaDB can't start because the distribution's package isn't there, or
+/// because MySQL is installed in its place: the manifest took
+/// MySQL's `/usr/sbin/mysqld`, which could not open the my.ini EnvKit had just written: Ubuntu's
+/// AppArmor profile for mysqld keeps it to its own folders. Only MySQL words it "Failed to open
+/// required defaults file"; MariaDB says "Could not open". Once it
+/// can read the file, MySQL stops on the data folder, which EnvKit sets up for MariaDB. The
+/// `[MY-nnnnnn]` codes are in MySQL 8+'s log lines only, never in MariaDB's.
+fn system_mariadb_hint(reason: &str) -> Option<String> {
+    if reason.contains(SYSTEM_MARIADB) {
+        return None;
+    }
+    if reason.starts_with("mariadb: no setup program found (looked for ") || reason.starts_with("mariadb: no binary found (looked for ") {
+        return Some(SYSTEM_MARIADB.into());
+    }
+    if !reason.starts_with("mariadb exited while starting") {
+        return None;
+    }
+    let why = if reason.contains("[ERROR] Failed to open required defaults file") {
+        "and it can't read EnvKit's settings file (usually Ubuntu's AppArmor profile for mysqld, which keeps it to its own folders)"
+    } else if reason.contains("] [MY-") {
+        "and it can't use the data folder EnvKit sets up for MariaDB"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "The database server installed here is MySQL, not MariaDB, {why}. {SYSTEM_MARIADB} On Debian and Ubuntu this removes the MySQL server package, so export the databases you keep in it first."
+    ))
+}
+
+/// A failed start's reason with [`system_mariadb_hint`] after it (Linux only).
+pub(crate) fn with_system_mariadb_hint(reason: String) -> String {
+    match cfg!(target_os = "linux").then(|| system_mariadb_hint(&reason)).flatten() {
+        Some(hint) => format!("{reason}\n\n{hint}"),
+        None => reason,
+    }
+}
+
 /// First `N.N` or `N.N.N` in `text`.
 pub fn first_version(text: &str) -> Option<String> {
     let b = text.as_bytes();
@@ -960,6 +999,40 @@ mod tests {
         let m: Manifest = toml::from_str(include_str!("../../manifests/macos/apache.toml")).unwrap();
         assert_eq!((m.id.as_str(), m.binaries.last().map(String::as_str)), ("apache", Some("{active:apache}/bin/httpd")));
         assert_eq!(m.args, ["-d", "{root}", "-f", "{root}/conf/httpd.conf", "-DFOREGROUND"]);
+    }
+
+    #[test]
+    fn linux_without_mariadb_or_with_mysql_in_its_place_says_what_to_install() {
+        // Two real reasons. A start quotes its log's errors without the program's name.
+        let mysql = "mariadb exited while starting (exit status: 1): mysqld: [ERROR] Failed to open required defaults file: ~/.local/share/envkit/conf/mariadb/my.ini | mysqld: [ERROR] Fatal error in defaults handling. Program aborted!";
+        let hint = system_mariadb_hint(mysql).expect("hint");
+        assert!(hint.contains("is MySQL, not MariaDB") && hint.contains("AppArmor") && hint.contains("export the databases"), "{hint}");
+        assert!(hint.contains("sudo apt install mariadb-server"), "{hint}");
+        assert_eq!(system_mariadb_hint(&format!("{mysql}\n\n{hint}")), None, "once only");
+        assert_eq!(system_mariadb_hint(&mysql.replace("mysqld: [ERROR]", "[ERROR]")).as_deref(), Some(hint.as_str()));
+        assert_eq!(system_mariadb_hint("mariadb exited while starting (exit status: 1): Could not open required defaults file: /x/my.ini"), None, "MariaDB's own words");
+        let datadir = "mariadb exited while starting (exit status: 1): 2026-12-24T19:58:53.122516Z 1 [ERROR] [MY-010334] [Server] Failed to initialize DD Storage Engine | 2026-12-24T19:58:53.122689Z 0 [ERROR] [MY-010020] [Server] Data Dictionary initialization failed. | 2026-12-24T19:58:53.122710Z 0 [ERROR] [MY-010119] [Server] Aborting | 2026-12-24T19:58:53.123557Z 0 [System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete (mysqld 8.4.13-0ubuntu0.26.04.1)  (Ubuntu). | 2026-12-24T19:58:53.123568Z 0 [System] [MY-015016] [Server] MySQL Server - end.";
+        let hint2 = system_mariadb_hint(datadir).expect("hint");
+        assert!(hint2.contains("is MySQL, not MariaDB") && hint2.contains("data folder") && !hint2.contains("AppArmor"), "{hint2}");
+        assert!(hint2.contains("sudo apt install mariadb-server") && hint2.contains("export the databases"), "{hint2}");
+        assert_eq!(system_mariadb_hint(&format!("{datadir}\n\n{hint2}")), None, "once only");
+        let quoted = "mariadb exited while starting (exit status: 1): [ERROR] [MY-010334] [Server] Failed to initialize DD Storage Engine | [ERROR] [MY-010020] [Server] Data Dictionary initialization failed.";
+        assert_eq!(system_mariadb_hint(quoted).as_deref(), Some(hint2.as_str()));
+        // Nothing installed: the setup's and the server's own "not found".
+        for m in [
+            "mariadb: no setup program found (looked for /usr/bin/mariadb-install-db, /usr/bin/mysql_install_db)",
+            "mariadb: no binary found (looked for /usr/sbin/mariadbd, /usr/sbin/mysqld, mariadbd)",
+        ] {
+            assert_eq!(system_mariadb_hint(m).as_deref(), Some(SYSTEM_MARIADB), "{m}");
+        }
+        for m in [
+            "redis: no binary found (looked for /usr/bin/redis-server)",
+            "mariadb exited while starting (exit status: 1): [ERROR] unknown variable 'foo=1'",
+            "mariadb exited while starting (exit status: 1): 2026-12-24 19:58:53 0 [ERROR] InnoDB: The data file './ibdata1' must be writable | 2026-12-24 19:58:53 0 [ERROR] Aborting",
+        ] {
+            assert_eq!(system_mariadb_hint(m), None, "{m}");
+        }
+        assert_eq!(with_system_mariadb_hint(mysql.into()).contains(&hint), cfg!(target_os = "linux"));
     }
 
     #[test]

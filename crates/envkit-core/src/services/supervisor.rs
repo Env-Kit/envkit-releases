@@ -759,7 +759,7 @@ impl Worker {
             match self.start(rx).await {
                 Ok(r) => break Started::Up(Box::new(r)),
                 Err(StartError::Failed(_)) if self.take_out_failed() => {}
-                Err(StartError::Failed(reason)) => break Started::Failed(reason),
+                Err(StartError::Failed(reason)) => break Started::Failed(crate::settings::manifest::with_system_mariadb_hint(reason)),
                 Err(StartError::Stopped) => break Started::Stopped,
                 Err(StartError::Closed) => break Started::Closed,
                 Err(StartError::Restart(reply)) => {
