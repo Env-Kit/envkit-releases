@@ -1,0 +1,39 @@
+name: Reviewed
+
+# Says on a commit whether the automatic review really ran. When CodeRabbit is over its limit, its
+# own check ends as "neutral", and GitHub lets a neutral check through. The rules of main ask for the
+# status "Reviewed" that this sets, so a commit without a review cannot be merged.
+#
+# This event always runs the file on main, never the one of a pull request, and nothing of the pull
+# request is checked out. Keep it that way: the token can write statuses.
+on:
+  check_run:
+    types: [completed]
+
+permissions:
+  statuses: write
+
+jobs:
+  reviewed:
+    name: Report the review
+    if: github.event.check_run.app.id == 347564 && github.event.check_run.name == 'CodeRabbit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Set the status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.check_run.head_sha }}
+          CONCLUSION: ${{ github.event.check_run.conclusion }}
+          URL: ${{ github.event.check_run.html_url }}
+        run: |
+          if [ "$CONCLUSION" = success ]; then
+            state=success
+            text="The automatic review ran"
+          else
+            state=failure
+            text="No review ($CONCLUSION). Comment: @coderabbitai review"
+          fi
+          gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context=Reviewed \
+            -f description="$text" -f target_url="$URL"
