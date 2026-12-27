@@ -136,7 +136,13 @@ pub(crate) fn strip_client_noise(stderr: &str) -> String {
 /// have explained instead of libpq's "fe_sendauth: no password supplied"
 /// (Databases list and Users).
 pub(crate) fn client_error(data: &DataDir, ports: &Ports, engine: &str, stderr: &str) -> String {
-    let text = redact(stderr.trim(), ports.mysql);
+    explained(data, ports, engine, stderr, redact(stderr.trim(), ports.mysql))
+}
+
+/// [`client_error`] with the password already taken out in `text`. PostgreSQL's fixed messages are
+/// looked for in `raw`: a saved password that is a word of theirs ("postgres") would hide them.
+/// `raw` itself is never shown.
+fn explained(data: &DataDir, ports: &Ports, engine: &str, raw: &str, text: String) -> String {
     if engine == "mariadb" {
         let text = strip_client_noise(&text);
         if loopback_host_refused(&text) {
@@ -149,12 +155,12 @@ pub(crate) fn client_error(data: &DataDir, ports: &Ports, engine: &str, stderr: 
         }
         return text;
     }
-    if pg_login_role_missing(&text) {
+    if pg_login_role_missing(raw) {
         let dir = pg_cluster_dir(data, ports);
         let own = dir.as_deref().and_then(|d| pg_cluster_answers(d, ports.postgres));
         return pg_role_message(ports.postgres, dir.as_deref(), own);
     }
-    if !is_pg_password_demand(&text) {
+    if !is_pg_password_demand(raw) {
         return text;
     }
     let hba = pg_cluster_dir(data, ports).map(|d| d.join("pg_hba.conf"));
@@ -1110,6 +1116,11 @@ b", "an unpaired marker is kept");
         let d = tempfile::tempdir().unwrap();
         let shown = client_error(&DataDir::new(d.path()), &Ports::default(), "postgres", raw);
         assert!(shown.starts_with("PostgreSQL has no role named postgres"), "{shown}");
+        // The saved MySQL root password is taken out of the text first; it may be that very word.
+        let shown = |raw: &str, password: &str| explained(&DataDir::new(d.path()), &Ports::default(), "postgres", raw, raw.replace(password, "***"));
+        assert!(shown(raw, "postgres").starts_with("PostgreSQL has no role named postgres"));
+        assert!(shown("fe_sendauth: no password supplied", "password").starts_with("PostgreSQL asked for a password"));
+        assert_eq!(shown("ERROR:  syntax error at \"hunter2\"", "hunter2"), "ERROR:  syntax error at \"***\"", "any other error stays without it");
         assert_eq!(client_error(&DataDir::new(d.path()), &Ports::default(), "mariadb", raw), raw);
     }
 
