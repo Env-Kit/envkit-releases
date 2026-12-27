@@ -6,7 +6,7 @@ contact_links:
     url: https://discord.gg/2ArBwMX8pV
     about: Ask on Discord. You usually get an answer sooner there.
   - name: Security problem
-    url: https://github.com/Env-Kit/envkit-releases/blob/main/SECURITY.md
+    url: https://github.com/Env-Kit/envkit/blob/main/SECURITY.md
     about: Please do not open a public issue. Use "Report a vulnerability" on the Security page, or write to info@envkit.net with "Security" in the subject.
   - name: Documentation
     url: https://envkit.net/docs

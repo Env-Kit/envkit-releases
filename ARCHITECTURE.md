@@ -59,8 +59,9 @@ envkit-helper -> envkit-platform
 | `docs/` | How to build, how to install a version that EnvKit does not list, and why things are as they are (`docs/decisions`) |
 | `art/`, `brand/` | Pictures for the README, and the logo. Not part of the app |
 
-The repository is called `envkit-releases`, and keeps that name, because installed apps, install scripts and package
-managers read releases and files from this address.
+This repository was called `envkit-releases` until December 2026. Installed apps, package managers and many addresses in
+the code still use that name, and GitHub sends them here. A new repository with the old name would break that, so never
+create one.
 
 `install.ps1`, `install.sh` and `support.json` are read from here by the website and by installed apps. Keep their names and their place.
 

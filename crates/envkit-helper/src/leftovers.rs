@@ -907,8 +907,11 @@ mod tests {
         }
         assert!(acl::read_security(&real).unwrap().protected);
         // For a user who does not own it (and is not an administrator): refused.
-        let e = repair_data_dir(&real, "S-1-5-21-9-9-9-9999").unwrap_err().to_string();
+        // An elevated administrator's folders belong to the Administrators group: allowed.
         let owner = acl::read_security(&real).unwrap().owner;
-        assert!(owner == acl::SID_ADMINS || e.contains("belongs to another account"), "{e}");
+        match repair_data_dir(&real, "S-1-5-21-9-9-9-9999") {
+            Ok(said) => assert_eq!(owner, acl::SID_ADMINS, "{said}"),
+            Err(e) => assert!(e.to_string().contains("belongs to another account"), "{e}"),
+        }
     }
 }

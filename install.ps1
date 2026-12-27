@@ -1,5 +1,5 @@
 <#
-  EnvKit installer (Windows) - https://github.com/Env-Kit/envkit-releases
+  EnvKit installer (Windows) - https://github.com/Env-Kit/envkit
 
   EnvKit is a desktop app. This downloads the latest installer
   (EnvKit-Setup-<ver>.exe), checks its Authenticode signature (must be Valid and
@@ -9,10 +9,10 @@
 
   Usage:
     Install / update:
-      irm https://raw.githubusercontent.com/Env-Kit/envkit-releases/main/install.ps1 | iex
+      irm https://raw.githubusercontent.com/Env-Kit/envkit/main/install.ps1 | iex
 
     Uninstall (pass args by recreating the script block):
-      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Env-Kit/envkit-releases/main/install.ps1))) -Uninstall
+      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Env-Kit/envkit/main/install.ps1))) -Uninstall
 
   The URL above is in documents, packages and other people's scripts: keep this file where it is.
 #>
@@ -25,8 +25,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # Fixed on purpose: no environment override (an ENVKIT_REPO in a profile or CI could
-# point the whole elevated install at someone else's repo; Env-Kit/envkit-releases#266).
-$Repo = 'Env-Kit/envkit-releases'
+# point the whole elevated install at someone else's repo; Env-Kit/envkit#266).
+$Repo = 'Env-Kit/envkit'
 
 # EnvKit's Windows signer: the Certum code-signing certificate of Ziad Nasef. The exact
 # subject AND a Certum code-signing issuer must match, so a renewed certificate (new
