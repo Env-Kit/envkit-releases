@@ -249,6 +249,25 @@ async fn mariadb_databases_of_any_name_and_scheduled_snapshots() {
     let raw = common::db_rounds::Raw { engine: "mariadb", client: exe(if oracle { "mysql" } else { "mariadb" }), port, data: data.clone() };
     common::db_rounds::nasty_names_round(&c, &raw, &data, oracle).await;
     common::db_rounds::snapshot_all_round(&c, &raw, &data, &home, &common::bin("envkit", env!("CARGO_BIN_EXE_envkit"))).await;
+
+    // A server that dies under an import: EnvKit had raised its limit to 1 GB, so the answer
+    // points at the server and its log, not at Max allowed packet.
+    let sql = tmp.path().join("goes away.sql");
+    std::fs::write(&sql, "SELECT SLEEP(60);\nSELECT 1;\n").unwrap();
+    let pid = service(&c.call("status", json!({})).await.unwrap(), "mariadb")["pid"].as_u64().unwrap().to_string();
+    let die = async {
+        let until = Instant::now() + std::time::Duration::from_secs(40);
+        while raw.sql(None, "SELECT COUNT(*) FROM information_schema.processlist WHERE info = 'SELECT SLEEP(60)'").trim() != "1" {
+            assert!(Instant::now() < until, "the import never reached the server");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let (kill, args) = if cfg!(windows) { ("taskkill", ["/F", "/PID"]) } else { ("kill", ["-9", "--"]) };
+        assert!(std::process::Command::new(kill).args(args).arg(&pid).status().unwrap().success());
+    };
+    let (e, ()) = tokio::join!(c.call("db.import", json!({ "engine": "mariadb", "name": "cut_off", "path": sql })), die);
+    let e = e.unwrap_err().message;
+    assert!(e.contains("ERROR 2013 ") || e.contains("ERROR 2006 "), "{e}");
+    assert!(e.contains("most likely stopped or restarted") && !e.contains("usually one statement"), "{e}");
     c.call("services.stop", json!({ "id": "mariadb" })).await.unwrap();
     c.call("daemon.stop", json!({})).await.unwrap();
 }

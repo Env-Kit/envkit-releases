@@ -1692,6 +1692,14 @@ fn read_tail(path: &std::path::Path, from: u64, lines: usize, reach: usize) -> S
     }
 }
 
+/// The `[ERROR]` lines a MySQL or MariaDB log got since byte `from`, as [`mysql_log_errors`] gives
+/// them. None when there are none.
+pub(crate) fn mysql_errors_since(path: &std::path::Path, from: u64, lines: usize) -> Option<String> {
+    let text = log_since(path, from);
+    let newest: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).collect();
+    mysql_log_errors(&newest, lines)
+}
+
 /// What a MySQL or MariaDB log says went wrong: its `[ERROR]` lines without the time and the
 /// program's folder, at most `lines` (the first ones, where the cause is, and the last two). The
 /// notes around them pushed the cause out of what the window shows. `newest` is newest first. None
