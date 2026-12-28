@@ -265,6 +265,14 @@ fn nginx_reload_refused(emerg: &str) -> String {
     msg
 }
 
+/// Why a reload left the old workers serving although the config was accepted: on Windows an nginx
+/// that cannot start its new worker says so with `[crit]` or `[alert]`, never `[emerg]`. Only the
+/// master's own lines count: a worker logs the same levels for a single request.
+fn nginx_worker_failure(log: &str, master: u32) -> Option<String> {
+    let by_master = [format!("[crit] {master}#"), format!("[alert] {master}#")];
+    log.lines().find(|l| by_master.iter().any(|m| l.contains(m.as_str()))).map(|l| l.trim().to_string())
+}
+
 fn read_from(path: &Path, from: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let mut out = Vec::new();
@@ -13039,11 +13047,18 @@ impl Engine {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             }
-            let reason = read_from(&log, since).lines().rev().find(|l| l.contains("[emerg]")).map(str::to_string);
+            let written = read_from(&log, since);
+            let reason = written.lines().rev().find(|l| l.contains("[emerg]")).map(str::to_string);
             match (attempt, reason) {
                 (0, None) => tracing::warn!("nginx reload: no new worker after 10 s, signalling again"),
                 (_, Some(r)) => return Err(nginx_reload_refused(&r)),
-                (_, None) => return Err("nginx did not apply the new configuration (no new worker after 20 s)".into()),
+                (_, None) => {
+                    let mut msg = "nginx did not apply the new configuration (no new worker after 20 s)".to_string();
+                    if let Some(why) = nginx_worker_failure(&written, master) {
+                        msg.push_str(&format!(": {why}"));
+                    }
+                    return Err(msg);
+                }
             }
         }
         Ok(())
@@ -18680,6 +18695,18 @@ mod hosts_sync_lock_tests {
 
 #[cfg(test)]
 mod nginx_reload_refused_tests {
+    #[test]
+    fn a_worker_that_could_not_start_is_named() {
+        let crit = "2026/12/28 13:04:10 [crit] 4120#5312: CreateProcess(\"C:\\envkit\\nginx\\nginx.exe\") failed (1455: The paging file is too small for this operation to complete)";
+        let log = format!(
+            "2026/12/28 13:04:09 [crit] 7788#9001: *12 CreateFile() \"C:/www/shop/a\" failed (5: Access is denied), client: 127.0.0.1\n{crit}\r\n2026/12/28 13:04:11 [warn] 4120#5312: conflicting server name\n"
+        );
+        assert_eq!(super::nginx_worker_failure(&log, 4120).as_deref(), Some(crit));
+        // A request that failed in a worker is not why the reload did.
+        assert_eq!(super::nginx_worker_failure(&log, 412), None);
+        assert_eq!(super::nginx_worker_failure("", 4120), None);
+    }
+
     #[test]
     fn out_of_open_files_says_to_restart_nginx() {
         // A real message.
