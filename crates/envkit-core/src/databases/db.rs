@@ -216,12 +216,13 @@ fn is_pg_password_demand(text: &str) -> bool {
 }
 
 /// The server knows no `postgres` role, the one EnvKit logs in as (`FATAL:  role "postgres" does
-/// not exist`). FATAL is a refused login; a statement naming a missing role is an ERROR, and one
-/// that raises this very text has its own severity in front of it.
+/// not exist`). FATAL is a refused login; a statement naming a missing role is an ERROR. The line
+/// must be the tool's own (`psql: `) or libpq's: a statement can raise this very text, behind its
+/// `ERROR:` or on a line of its own.
 fn pg_login_role_missing(text: &str) -> bool {
     text.lines()
         .filter_map(|l| l.trim_end().strip_suffix("FATAL:  role \"postgres\" does not exist"))
-        .any(|before| !["ERROR:", "WARNING:", "NOTICE:", "INFO:", "LOG:", "DEBUG:"].iter().any(|s| before.contains(s)))
+        .any(|before| ["psql: ", "pg_dump: ", "pg_restore: ", "connection to server "].iter().any(|own| before.starts_with(own)))
 }
 
 /// Whether the server listening on `port` is the one running the cluster in `dir`: the pid in its
@@ -1136,9 +1137,14 @@ b", "an unpaired marker is kept");
         // Another role, and a statement's own error, are not this.
         assert!(!pg_login_role_missing(&raw.replace("postgres", "shop")));
         assert!(!pg_login_role_missing("ERROR:  role \"postgres\" does not exist"));
-        let raised = "psql:<stdin>:3: ERROR:  FATAL:  role \"postgres\" does not exist";
-        assert!(!pg_login_role_missing(raised), "a statement that raises the same text");
-        assert_eq!(client_error(&DataDir::new("/d"), &Ports::default(), "postgres", raised), raised);
+        for raised in ["psql:<stdin>:3: ERROR:  FATAL:  role \"postgres\" does not exist", "ERROR:  FATAL:  role \"postgres\" does not exist", "ERROR:  import stopped\nFATAL:  role \"postgres\" does not exist"] {
+            assert!(!pg_login_role_missing(raised), "a statement that raises the same text: {raised}");
+            assert_eq!(client_error(&DataDir::new("/d"), &Ports::default(), "postgres", raised), raised);
+        }
+        // The socket's folder is in the message; older psql names no connection.
+        for login in ["psql: error: connection to server on socket \"/home/me/ERROR: x/.s.PGSQL.5432\" failed: FATAL:  role \"postgres\" does not exist", "psql: FATAL:  role \"postgres\" does not exist"] {
+            assert!(pg_login_role_missing(login), "{login}");
+        }
 
         let dir = std::path::Path::new("/d/pg/data");
         let sql = "CREATE ROLE postgres SUPERUSER LOGIN;";
