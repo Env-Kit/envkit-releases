@@ -136,7 +136,13 @@ pub(crate) fn strip_client_noise(stderr: &str) -> String {
 /// have explained instead of libpq's "fe_sendauth: no password supplied"
 /// (Databases list and Users).
 pub(crate) fn client_error(data: &DataDir, ports: &Ports, engine: &str, stderr: &str) -> String {
-    let text = redact(stderr.trim(), ports.mysql);
+    explained(data, ports, engine, stderr, redact(stderr.trim(), ports.mysql))
+}
+
+/// [`client_error`] with the password already taken out in `text`. PostgreSQL's fixed messages are
+/// looked for in `raw`: a saved password that is a word of theirs ("postgres") would hide them.
+/// `raw` itself is never shown.
+fn explained(data: &DataDir, ports: &Ports, engine: &str, raw: &str, text: String) -> String {
     if engine == "mariadb" {
         let text = strip_client_noise(&text);
         if loopback_host_refused(&text) {
@@ -149,7 +155,13 @@ pub(crate) fn client_error(data: &DataDir, ports: &Ports, engine: &str, stderr: 
         }
         return text;
     }
-    if !is_pg_password_demand(&text) {
+    if pg_login_role_missing(raw) {
+        let spec = pg_launch_spec(data, ports);
+        let dir = spec.as_ref().and_then(cluster_dir_of);
+        let own = spec.as_ref().zip(dir.as_deref()).and_then(|(s, d)| pg_cluster_answers(d, &s.pid_file, ports.postgres));
+        return pg_role_message(ports.postgres, dir.as_deref(), own);
+    }
+    if !is_pg_password_demand(raw) {
         return text;
     }
     let hba = pg_cluster_dir(data, ports).map(|d| d.join("pg_hba.conf"));
@@ -203,10 +215,78 @@ fn is_pg_password_demand(text: &str) -> bool {
     t.contains("fe_sendauth") || t.contains("no password supplied") || t.contains("password authentication failed") || t.contains("28p01")
 }
 
+/// The server knows no `postgres` role, the one EnvKit logs in as (`FATAL:  role "postgres" does
+/// not exist`). FATAL is a refused login; a statement naming a missing role is an ERROR. The line
+/// must be the tool's own (`psql: `) or libpq's: a statement can raise this very text, behind its
+/// `ERROR:` or on a line of its own.
+fn pg_login_role_missing(text: &str) -> bool {
+    text.lines()
+        .filter_map(|l| l.trim_end().strip_suffix("FATAL:  role \"postgres\" does not exist"))
+        .any(|before| ["psql: ", "pg_dump: ", "pg_restore: ", "connection to server "].iter().any(|own| before.starts_with(own)))
+}
+
+/// Whether the server listening on `port` is the one running the cluster in `dir`: the pid in its
+/// postmaster.pid holds the port, and is the process EnvKit started (`started`, its pid file). The
+/// first alone proves nothing: a server that crashed leaves the file, and its pid may be another
+/// PostgreSQL's by now. None when that can't be told.
+fn pg_cluster_answers(dir: &std::path::Path, started: &std::path::Path, port: u16) -> Option<bool> {
+    let platform = envkit_platform::current();
+    let listeners = platform.listeners().ok()?;
+    let holders: Vec<&[u32]> = listeners.iter().filter(|l| l.port == port).map(|l| l.pids.as_slice()).collect();
+    if holders.iter().all(|pids| pids.is_empty()) {
+        return None;
+    }
+    match std::fs::read_to_string(dir.join("postmaster.pid")) {
+        Ok(t) => {
+            let pid = t.lines().next()?.trim().parse().ok()?;
+            held_by(&holders, pid).filter(|held| !held || started_by_envkit(&*platform, started, pid))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// Whether `pid` is the process in EnvKit's pid file, by its creation time too, or that one's child
+/// (Windows: a restricted launcher starts the server).
+fn started_by_envkit(platform: &dyn envkit_platform::Platform, file: &std::path::Path, pid: u32) -> bool {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let Some((root, Some(at))) = crate::base::pid_file::parse(&text) else { return false };
+    platform.process_started(root) == Some(at) && (root == pid || platform.parent(pid) == Some(root))
+}
+
+/// Whether `pid` holds one of a port's listeners, each given by its pids. A listener without any has
+/// an owner EnvKit may not see (Linux): that one could be `pid`'s, so it is unknown, not "no".
+fn held_by(listeners: &[&[u32]], pid: u32) -> Option<bool> {
+    if listeners.iter().any(|pids| pids.contains(&pid)) {
+        return Some(true);
+    }
+    listeners.iter().all(|pids| !pids.is_empty()).then_some(false)
+}
+
+/// What the Databases page says for [`pg_login_role_missing`]. `own`: whether the server that
+/// answered runs EnvKit's cluster in `dir`. One EnvKit made has the role (initdb `-U postgres`);
+/// one made by another tool has the account name it was made under instead.
+fn pg_role_message(port: u16, dir: Option<&std::path::Path>, own: Option<bool>) -> String {
+    let lead = "PostgreSQL has no role named postgres, the one EnvKit connects as.";
+    let add = "Connect with the superuser it does have (often the name of the account that set it up) and run: CREATE ROLE postgres SUPERUSER LOGIN;";
+    let other = "Stop that server, or give EnvKit's PostgreSQL another port in Settings → Ports.";
+    match (own, dir) {
+        (Some(false), _) => format!("{lead} Another PostgreSQL is answering on port {port}. {other}"),
+        (Some(true), Some(d)) => format!("{lead} Its data folder ({}) was set up with another superuser. {add}", d.display()),
+        _ => format!("{lead} Either another PostgreSQL is answering on port {port}, or this data folder was set up with another superuser. In the first case: {other} In the second: {add}"),
+    }
+}
+
 /// The cluster folder EnvKit's PostgreSQL runs (`-D` of its launch spec).
 pub(crate) fn pg_cluster_dir(data: &DataDir, ports: &Ports) -> Option<PathBuf> {
-    let m = crate::settings::manifest::builtin().ok()?.into_iter().find(|m| m.id == "postgres")?;
-    let spec = m.launch_spec(data, ports).ok()?;
+    cluster_dir_of(&pg_launch_spec(data, ports)?)
+}
+
+fn pg_launch_spec(data: &DataDir, ports: &Ports) -> Option<crate::settings::manifest::LaunchSpec> {
+    crate::settings::manifest::builtin().ok()?.into_iter().find(|m| m.id == "postgres")?.launch_spec(data, ports).ok()
+}
+
+fn cluster_dir_of(spec: &crate::settings::manifest::LaunchSpec) -> Option<PathBuf> {
     let i = spec.args.iter().position(|a| a == "-D")?;
     spec.args.get(i + 1).map(PathBuf::from)
 }
@@ -1048,6 +1128,67 @@ b", "an unpaired marker is kept");
         let ports = Ports::default();
         assert!(client_error(&data, &ports, "postgres", raw).starts_with("PostgreSQL asked for a password"));
         assert_eq!(client_error(&data, &ports, "mariadb", "ERROR 1045 (28000): Access denied"), "ERROR 1045 (28000): Access denied");
+    }
+
+    #[test]
+    fn a_postgres_without_the_postgres_role_is_explained() {
+        let raw = "psql: error: connection to server at \"127.0.0.1\", port 5432 failed: FATAL:  role \"postgres\" does not exist";
+        assert!(pg_login_role_missing(raw));
+        // Another role, and a statement's own error, are not this.
+        assert!(!pg_login_role_missing(&raw.replace("postgres", "shop")));
+        assert!(!pg_login_role_missing("ERROR:  role \"postgres\" does not exist"));
+        for raised in ["psql:<stdin>:3: ERROR:  FATAL:  role \"postgres\" does not exist", "ERROR:  FATAL:  role \"postgres\" does not exist", "ERROR:  import stopped\nFATAL:  role \"postgres\" does not exist"] {
+            assert!(!pg_login_role_missing(raised), "a statement that raises the same text: {raised}");
+            assert_eq!(client_error(&DataDir::new("/d"), &Ports::default(), "postgres", raised), raised);
+        }
+        // The socket's folder is in the message; older psql names no connection.
+        for login in ["psql: error: connection to server on socket \"/home/me/ERROR: x/.s.PGSQL.5432\" failed: FATAL:  role \"postgres\" does not exist", "psql: FATAL:  role \"postgres\" does not exist"] {
+            assert!(pg_login_role_missing(login), "{login}");
+        }
+
+        let dir = std::path::Path::new("/d/pg/data");
+        let sql = "CREATE ROLE postgres SUPERUSER LOGIN;";
+        let own = pg_role_message(5432, Some(dir), Some(true));
+        assert!(own.contains("/d/pg/data") && own.contains(sql) && !own.contains("nother PostgreSQL"), "{own}");
+        let other = pg_role_message(5433, Some(dir), Some(false));
+        assert!(other.contains("Another PostgreSQL is answering on port 5433") && !other.contains(sql), "never a role for a server that isn't EnvKit's: {other}");
+        let unknown = pg_role_message(5432, None, None);
+        assert!(unknown.contains("another PostgreSQL is answering on port 5432") && unknown.contains(sql), "{unknown}");
+
+        let d = tempfile::tempdir().unwrap();
+        let shown = client_error(&DataDir::new(d.path()), &Ports::default(), "postgres", raw);
+        assert!(shown.starts_with("PostgreSQL has no role named postgres"), "{shown}");
+        // The saved MySQL root password is taken out of the text first; it may be that very word.
+        let shown = |raw: &str, password: &str| explained(&DataDir::new(d.path()), &Ports::default(), "postgres", raw, raw.replace(password, "***"));
+        assert!(shown(raw, "postgres").starts_with("PostgreSQL has no role named postgres"));
+        assert!(shown("fe_sendauth: no password supplied", "password").starts_with("PostgreSQL asked for a password"));
+        assert_eq!(shown("ERROR:  syntax error at \"hunter2\"", "hunter2"), "ERROR:  syntax error at \"***\"", "any other error stays without it");
+        assert_eq!(client_error(&DataDir::new(d.path()), &Ports::default(), "mariadb", raw), raw);
+    }
+
+    #[test]
+    fn the_cluster_that_answers_is_known_by_its_pid() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let d = tempfile::tempdir().unwrap();
+        let (me, started) = (std::process::id(), d.path().join("postgres.pid"));
+        let answers = || pg_cluster_answers(d.path(), &started, port);
+        assert_eq!(answers(), Some(false), "a stopped cluster doesn't answer");
+        std::fs::write(d.path().join("postmaster.pid"), format!("{me}\n/d/pg/data\n")).unwrap();
+        assert_eq!(answers(), None, "a pid EnvKit didn't record may be another server's by now");
+        let platform = envkit_platform::current();
+        crate::base::pid_file::write(&*platform, &started, me).unwrap();
+        assert_eq!(answers(), Some(true));
+        // Both files left by a server that crashed, their pid now this process's.
+        std::fs::write(&started, format!("{me} {}", platform.process_started(me).unwrap() - 1)).unwrap();
+        assert_eq!(answers(), None, "the same pid, another process");
+        std::fs::write(d.path().join("postmaster.pid"), "").unwrap();
+        assert_eq!(answers(), None, "an unreadable pid is unknown");
+
+        assert_eq!(held_by(&[&[7], &[8, 9]], 9), Some(true));
+        assert_eq!(held_by(&[&[7], &[8]], 9), Some(false));
+        assert_eq!(held_by(&[&[7], &[]], 9), None, "the listener with a hidden owner may be the cluster's");
+        assert_eq!(held_by(&[&[9], &[]], 9), Some(true));
     }
 
     #[test]
