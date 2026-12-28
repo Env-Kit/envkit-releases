@@ -10023,7 +10023,8 @@ impl Engine {
         match crate::sites::site_processes::restart_policy(p) {
             manifest::Restart::Always => false,
             // It gave up after crashes: that is a failure.
-            manifest::Restart::OnFailure => s.last_exit.is_none_or(|code| code == 0),
+            // So is a start that ended with an error, or in which the command never ran (no code).
+            manifest::Restart::OnFailure => s.last_exit == Some(0),
             manifest::Restart::Never => true,
         }
     }
@@ -10078,7 +10079,7 @@ impl Engine {
             }
         }
         let mut now = std::collections::BTreeMap::new();
-        for (unit, sig, prepare) in wanted {
+        for (unit, mut sig, prepare) in wanted {
             if start == SyncStart::OnlyUp && !current.contains_key(&unit) {
                 // Not started yet: the sync of whoever added it does that.
                 continue;
@@ -10088,6 +10089,11 @@ impl Engine {
                 self.supervisor.add(&unit, prepare);
                 if self.supervisor.run_cancelled() || (start == SyncStart::OnlyUp && !were_up.contains(&unit)) {
                     // Stop all meanwhile, or it was stopped before: registered and stopped.
+                    if let Some(old) = current.get(&unit).filter(|old| start == SyncStart::OnlyUp && !command_env::same_command(old, &sig)) {
+                        // Its command was changed too, by a save whose own sync comes after this one
+                        // and starts it: that sync has to see the change.
+                        sig = old.clone();
+                    }
                 } else if let Err(e) = self.supervisor.start_up(&unit).await {
                     tracing::warn!(site = name, unit = %unit, "could not start: {e}");
                     // One that is stopped now ended by itself or was stopped by the user.

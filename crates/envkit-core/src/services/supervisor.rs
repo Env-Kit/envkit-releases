@@ -41,7 +41,8 @@ pub struct ServiceStatus {
     pub ports: Vec<u16>,
     pub reason: Option<String>,
     pub restarts: u32,
-    /// Exit code of the last exit (None: never exited, or ended by a signal).
+    /// Exit code of the last exit (None: never exited, or ended by a signal). After a failed start
+    /// it is that start's own: None when no program ran, never the code of a run before it.
     pub last_exit: Option<i32>,
     /// Unix ms of the last state change.
     pub since: u64,
@@ -360,6 +361,7 @@ impl Supervisor {
             id: id.to_string(),
             start_watch: self.start_watch.clone(),
             log_from: NO_LOG,
+            start_exit: None,
         };
         tokio::spawn(worker.run(rx));
         units.insert(id.to_string(), Arc::new(Unit { tx, status, live, stop_ms, starts: AtomicU64::new(0), log }));
@@ -651,6 +653,8 @@ struct Worker {
     start_watch: Arc<std::sync::OnceLock<Arc<dyn StartWatch>>>,
     /// Where the last start's part of its log begins.
     log_from: u64,
+    /// The exit code of a program that ended while the last start waited for it.
+    start_exit: Option<i32>,
 }
 
 struct Running {
@@ -735,6 +739,15 @@ impl Worker {
         }
         let _ = self.events.send(Event::Service(snapshot.clone()));
         snapshot
+    }
+
+    /// Starting, from before the settings are read: whoever changes them after that sees a start under
+    /// way, not a stopped service that needs no restart. (The event follows, with the ports.)
+    fn begin(&self) {
+        let mut s = self.status.guard();
+        s.state = State::Starting;
+        s.reason = None;
+        s.since = now_ms();
     }
 
     /// A reason shown while the state stays Starting ("still recovering"); sent once per text.
@@ -832,7 +845,7 @@ impl Worker {
                     self.status.guard().restarts += 1;
                     match self.bring_up(&mut rx).await {
                         Started::Up(r) => running = Some(*r),
-                        Started::Failed(reason) => backoff_until = self.on_crash(reason, None),
+                        Started::Failed(reason) => backoff_until = self.on_crash(reason, self.start_exit),
                         Started::Stopped => {}
                         Started::Closed => return,
                     }
@@ -869,7 +882,7 @@ impl Worker {
                         self.set_full(State::Backoff, None, vec![], Some(reason), Some(code));
                         backoff_until = Some(Instant::now());
                     } else {
-                        backoff_until = self.on_crash(reason, Some(code));
+                        backoff_until = self.on_crash(reason, code);
                     }
                 }
                 Outcome::Cmd(None) => {
@@ -888,7 +901,7 @@ impl Worker {
                             match self.bring_up(&mut rx).await {
                                 Started::Up(r) => running = Some(*r),
                                 Started::Failed(reason) => {
-                                    self.set(State::Failed, None, vec![], Some(reason));
+                                    self.set_full(State::Failed, None, vec![], Some(reason), Some(self.start_exit));
                                 }
                                 Started::Stopped => {}
                                 Started::Closed => return,
@@ -916,7 +929,7 @@ impl Worker {
                         match self.bring_up(&mut rx).await {
                             Started::Up(r) => running = Some(*r),
                             Started::Failed(reason) => {
-                                self.set(State::Failed, None, vec![], Some(reason));
+                                self.set_full(State::Failed, None, vec![], Some(reason), Some(self.start_exit));
                             }
                             Started::Stopped => {}
                             Started::Closed => return,
@@ -938,7 +951,7 @@ impl Worker {
 
     /// Records a crash; returns when to retry, or None after too many crashes.
     /// `exit`: the crashed process's exit code, recorded with the Failed/Backoff state.
-    fn on_crash(&mut self, reason: String, exit: Option<Option<i32>>) -> Option<Instant> {
+    fn on_crash(&mut self, reason: String, exit: Option<i32>) -> Option<Instant> {
         let now = Instant::now();
         self.crashes.push_back(now);
         while self.crashes.front().is_some_and(|t| now.duration_since(*t) > self.tuning.crash_window) {
@@ -947,7 +960,7 @@ impl Worker {
         if self.crashes.len() >= self.tuning.max_crashes {
             let why = format!("{reason} (gave up after {} crashes)", self.crashes.len());
             tracing::warn!("{why}");
-            self.set_full(State::Failed, None, vec![], Some(why), exit);
+            self.set_full(State::Failed, None, vec![], Some(why), Some(exit));
             return None;
         }
         // The first crash of a run of them, and the giving up above: a service that came up and
@@ -957,7 +970,7 @@ impl Worker {
             tracing::warn!("{reason}; starting it again");
         }
         let i = (self.crashes.len() - 1).min(self.tuning.backoff.len() - 1);
-        self.set_full(State::Backoff, None, vec![], Some(reason), exit);
+        self.set_full(State::Backoff, None, vec![], Some(reason), Some(exit));
         Some(now + self.tuning.backoff[i])
     }
 
@@ -965,6 +978,8 @@ impl Worker {
     /// minutes), so a Stop is not left waiting for the readiness deadline.
     async fn start(&mut self, rx: &mut mpsc::Receiver<Cmd>) -> Result<Running, StartError> {
         self.log_from = NO_LOG;
+        self.start_exit = None;
+        self.begin();
         let spec = (self.prepare)()?;
         self.set(State::Starting, None, spec.ports.clone(), None);
         self.clear_stale_pid(&spec).await;
@@ -1037,6 +1052,7 @@ impl Worker {
                 status = child.wait() => {
                     let _ = std::fs::remove_file(&spec.pid_file);
                     let how = status.as_ref().map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
+                    self.start_exit = status.as_ref().ok().and_then(|s| s.code());
                     let r = Running { child, pid, spec, recovering: false };
                     self.reap_group(&r, false);
                     let crash = crate::os::crash_report::after_crash(&status, &r.spec.program, pid, spawned).await;
@@ -1072,6 +1088,7 @@ impl Worker {
                 Waited::Exited(status) => {
                     let _ = std::fs::remove_file(&spec.pid_file);
                     let how = status.as_ref().map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
+                    self.start_exit = status.as_ref().ok().and_then(|s| s.code());
                     let r = Running { child, pid, spec, recovering: false };
                     self.reap_group(&r, false);
                     let crash = crate::os::crash_report::after_crash(&status, &r.spec.program, pid, spawned).await;
@@ -2325,6 +2342,31 @@ mod ready_tests {
         out
     }
 
+    /// Settings saved while a start reads them: the unit is already Starting, so the save knows that it
+    /// has to start it again. It still said Stopped (or Failed), and the save left it on the old ones.
+    #[tokio::test]
+    async fn a_unit_is_starting_before_its_settings_are_read() {
+        let sup: Arc<std::sync::OnceLock<Supervisor>> = Default::default();
+        let seen: Arc<Mutex<Vec<State>>> = Default::default();
+        let (sup2, seen2) = (sup.clone(), seen.clone());
+        let f = fixture_with(tuning(20_000, 20_000, 20_000, 20_000), |dir| {
+            let mut spec = spec(dir, "silent", 0, ReadyWait::default(), false);
+            spec.ports = vec![];
+            Arc::new(move || {
+                seen2.guard().extend(sup2.get().and_then(|s| s.status("svc")).map(|s| s.state));
+                if seen2.guard().len() == 3 { Err("its folder is gone".into()) } else { Ok(spec.clone()) }
+            })
+        });
+        assert!(sup.set(f.sup.clone()).is_ok());
+        f.sup.start_up("svc").await.unwrap();
+        f.sup.restart_up("svc").await.unwrap();
+        let failed = f.sup.restart("svc").await.unwrap();
+        assert_eq!((failed.state, failed.reason.as_deref()), (State::Failed, Some("its folder is gone")));
+        f.sup.restart_up("svc").await.unwrap();
+        assert_eq!(*seen.guard(), [State::Starting; 4]);
+        f.sup.stop("svc").await.unwrap();
+    }
+
     /// Starting a share failed with "Error occurred in
     /// handler for 'envkit:share:start': Error: nginx HUP did not finish". The reload command
     /// needed more than 10 s and was ended, although nothing was wrong with the configuration.
@@ -2925,6 +2967,23 @@ mod group_tests {
         until("the unit never ended", 15, || u.sup.status("proc").is_some_and(|s| s.state == State::Stopped)).await;
         assert_eq!(u.sup.status("proc").unwrap().last_exit, Some(3));
         until("a child of the crashed service is still running", 5, || kids.iter().all(|k| !u.platform.is_alive(*k))).await;
+    }
+
+    /// A program that ends in its first moment is a failed start: the status has that exit's code, and
+    /// a later start that never got as far as the program does not keep it.
+    #[tokio::test]
+    async fn a_failed_start_has_its_own_exit_code() {
+        let u = unit("exit 3", Restart::OnFailure);
+        let s = u.sup.start("proc").await.unwrap();
+        assert_eq!((s.state, s.last_exit), (State::Failed, Some(3)), "{s:?}");
+        let u = unit("exit 0", Restart::OnFailure);
+        let s = u.sup.start("proc").await.unwrap();
+        assert_eq!((s.state, s.last_exit), (State::Failed, Some(0)), "{s:?}");
+        let log = u._dir.path().join("proc.log");
+        std::fs::remove_file(&log).unwrap();
+        std::fs::create_dir(&log).unwrap();
+        let s = u.sup.start("proc").await.unwrap();
+        assert_eq!((s.state, s.last_exit), (State::Failed, None), "{s:?}");
     }
 
     /// The exit code and the state change together: while the group of an exited process is

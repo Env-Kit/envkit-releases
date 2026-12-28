@@ -96,7 +96,17 @@ pub fn under(site: &Site, own: impl IntoIterator<Item = (String, String)>) -> Va
 /// A running unit's signature with the variables in it: it starts again when they change.
 pub fn signature(site: &Site, sig: String) -> String {
     let vars = vars(site);
-    if vars.is_empty() { sig } else { format!("{sig} env {}", Value::from_iter(vars)) }
+    if vars.is_empty() { sig } else { format!("{sig}{VARS}{}", Value::from_iter(vars)) }
+}
+
+/// Between a command's own signature and its site's variables. A signature is JSON text, which has
+/// no line break of its own.
+const VARS: &str = "\nenv ";
+
+/// Whether two signatures of a unit differ in the site's variables at most.
+pub fn same_command(a: &str, b: &str) -> bool {
+    let own = |sig: &str| sig.split_once(VARS).map_or(sig, |(own, _)| own).to_string();
+    own(a) == own(b)
 }
 
 #[cfg(test)]
@@ -169,5 +179,10 @@ mod tests {
         assert_eq!(signature(&Site::default(), "s".into()), "s");
         let (a, b) = (signature(&site(json!({ "A": "1" })), "s".into()), signature(&site(json!({ "A": "2" })), "s".into()));
         assert!(a != b && a != "s", "{a} {b}");
+        assert!(same_command(&a, &b) && same_command(&a, "s"));
+        // A command and a value may have the separator's words in them.
+        let own = |command: &str| json!({ "command": command }).to_string();
+        let with = |command: &str| signature(&site(json!({ "A": "\\nenv x" })), own(command));
+        assert!(same_command(&with("a\nenv 1"), &own("a\nenv 1")) && !same_command(&with("a\nenv 1"), &with("a\nenv 2")));
     }
 }

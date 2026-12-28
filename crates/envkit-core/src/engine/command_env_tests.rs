@@ -220,6 +220,58 @@ async fn a_save_does_not_run_an_ended_command_again() {
     let _ = e.supervisor.stop_all().await;
 }
 
+/// A command that is started again only after an error, and ended at once because a variable was
+/// missing, starts with the save that adds it. One that ended at once without an error is done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_starts_a_command_that_failed_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, root) = plain_shop(tmp.path());
+    let needs = if cfg!(windows) { format!("(if not defined EK_A exit 3)& {}", notes_and_stays("needs.txt")) } else { format!("[ -n \"$EK_A\" ] || exit 3; {}", notes_and_stays("needs.txt")) };
+    let quick = if cfg!(windows) { "echo x>> quick.txt" } else { "echo x >> quick.txt" };
+    let list = [json!({ "id": "needs", "label": "Needs", "enabled": true, "command": needs, "restart": "on-failure" }), json!({ "id": "quick", "label": "Quick", "enabled": true, "command": quick, "restart": "on-failure" })];
+    e.set_site_processes("shop", &list).await.unwrap();
+    let status = |id: &str| e.supervisor.status(&format!("process-shop-{id}")).map(|s| (s.state, s.last_exit));
+    assert_eq!((status("needs"), status("quick")), (Some((State::Failed, Some(3))), Some((State::Failed, Some(0)))));
+
+    e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
+    until("the command that failed", || lines(root.join("needs.txt")) == ["one"]).await;
+    assert_eq!(status("needs").map(|s| s.0), Some(State::Running));
+    assert_eq!(lines(root.join("quick.txt")), ["x"], "it was done");
+    let _ = e.supervisor.stop_all().await;
+}
+
+/// A changed command starts, also when variables are saved between the change and its own sync:
+/// that save leaves the stopped command stopped, and the sync still sees that it changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_leaves_a_changed_command_to_its_own_sync() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, root) = plain_shop(tmp.path());
+    let list = |command: String| vec![json!({ "id": "once", "label": "Once", "enabled": true, "command": command, "restart": "never" })];
+    e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
+    e.set_site_processes("shop", &list(if cfg!(windows) { "echo %EK_A%>> old.txt" } else { "echo $EK_A >> old.txt" }.into())).await.unwrap();
+    until("the first command", || lines(root.join("old.txt")) == ["one"]).await;
+
+    // set_site_processes up to its sync.
+    let next = list(notes_and_stays("new.txt"));
+    e.config
+        .update_site("shop", |s| {
+            s.processes = next.clone();
+            Ok(())
+        })
+        .unwrap();
+    for value in ["two", "three"] {
+        e.set_site_command_env("shop", &json!({ "EK_A": value })).await.unwrap();
+        assert_eq!(e.supervisor.status("process-shop-once").map(|s| s.state), Some(State::Stopped), "the save itself starts nothing");
+    }
+    e.sync_workers("shop").await;
+    until("the changed command", || lines(root.join("new.txt")) == ["three"]).await;
+    let pid = || e.supervisor.status("process-shop-once").and_then(|s| s.pid);
+    let running = pid();
+    e.sync_workers("shop").await;
+    assert_eq!((pid(), lines(root.join("old.txt"))), (running, vec!["one".to_string()]), "started once");
+    let _ = e.supervisor.stop_all().await;
+}
+
 /// Saves that overlap, with each other or with another change of the site's processes, leave
 /// everything on the variables that were saved last.
 #[tokio::test(flavor = "multi_thread")]
