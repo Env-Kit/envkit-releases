@@ -80,7 +80,7 @@ fn runs_on(e: &Engine) -> Vec<(&'static str, String)> {
         let what = if unit.starts_with("scheduler-") { "scheduler" } else { "queue worker" };
         out.push((what, version_in(&format!("{} {}", spec.program.display(), spec.args.join(" ")))));
     }
-    let spec = e.wanted_reverb(&site).unwrap().2().unwrap();
+    let spec = e.wanted_reverb(&site).unwrap().unwrap().2().unwrap();
     out.push(("Reverb", version_in(&spec.program.to_string_lossy())));
     let (_, _, prepare) = e.wanted_processes(&site).remove(0);
     out.push(("process", path(&prepare().unwrap().env)));
@@ -150,7 +150,7 @@ async fn a_missing_version_is_named_once_in_the_log() {
     for _ in 0..3 {
         e.wanted_workers(&shop(&e)).unwrap();
         e.wanted_processes(&shop(&e));
-        e.wanted_reverb(&shop(&e));
+        e.wanted_reverb(&shop(&e)).unwrap();
     }
     let logs = e.data.logs().join("sites").join("shop");
     for file in ["reverb.log", "queue-w1.log", "scheduler.log", "process-p1.log"] {
