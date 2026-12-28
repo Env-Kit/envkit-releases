@@ -58,7 +58,11 @@ fn server(dir: &Path, socket: &Path, port: u16) -> Server {
 
 #[test]
 fn the_account_an_app_logs_in_with_is_added_through_the_socket() {
-    if ["mariadbd", "mariadb-install-db", "mariadb"].iter().any(|p| run(p, "--version").is_err()) {
+    if ["mariadbd", "mariadb-install-db", "mariadb"].iter().any(|p| match run(p, "--version") {
+        Err(SetupError::Spawn(e)) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(e) => panic!("{p} --version: {e:?}"),
+        Ok(_) => false,
+    }) {
         eprintln!("skipped: no MariaDB on this system");
         return;
     }
@@ -98,10 +102,13 @@ fn the_account_an_app_logs_in_with_is_added_through_the_socket() {
     root_tcp::ensure(&data, &ports).unwrap_err();
     assert!(client(&tcp, None, "SELECT 1").unwrap_err().contains("1130"), "no account");
     client(&[&by_socket], None, "ALTER USER 'root'@'localhost' WITH MAX_QUERIES_PER_HOUR 0").unwrap();
+    client(&[&by_socket], None, "SET GLOBAL default_password_lifetime = 90").unwrap();
+    root_tcp::ensure(&data, &ports).unwrap_err();
+    client(&[&by_socket], None, "SET GLOBAL default_password_lifetime = 0").unwrap();
     root_tcp::ensure(&data, &ports).unwrap();
 
     // Root without full rights on localhost: nothing is added, and the user gets the steps.
-    client(&[&by_socket], None, &format!("{drop_tcp}; CREATE USER keeper@localhost; GRANT ALL ON *.* TO keeper@localhost WITH GRANT OPTION; REVOKE GRANT OPTION ON *.* FROM 'root'@'localhost'")).unwrap();
+    client(&[&by_socket], None, &format!("{drop_tcp}; REVOKE GRANT OPTION ON *.* FROM 'root'@'localhost'")).unwrap();
     let e = root_tcp::ensure(&data, &ports).unwrap_err();
     assert!(e.contains("CREATE USER 'root'@'127.0.0.1'") && e.contains("1130"), "{e}");
     assert!(client(&tcp, None, "SELECT 1").unwrap_err().contains("1130"), "still no account");
