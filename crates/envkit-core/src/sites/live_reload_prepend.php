@@ -14,14 +14,17 @@ if (!is_array($__envkitLiveSites) || !$__envkitLiveSites) {
 $__envkitLiveFile = isset($_SERVER['SCRIPT_FILENAME']) ? str_replace('\\', '/', (string) $_SERVER['SCRIPT_FILENAME']) : '';
 $__envkitLiveSite = null;
 $__envkitLivePath = '';
+$__envkitLiveLength = -1;
 foreach ($__envkitLiveSites as $__envkitLiveRoot => $__envkitLiveName) {
-    if ($__envkitLiveFile !== '' && stripos($__envkitLiveFile, rtrim((string) $__envkitLiveRoot, '/') . '/') === 0) {
+    $__envkitLiveRoot = rtrim((string) $__envkitLiveRoot, '/');
+    // The longest one: a site's folder can be inside another site's.
+    if ($__envkitLiveFile !== '' && strlen($__envkitLiveRoot) > $__envkitLiveLength && stripos($__envkitLiveFile, $__envkitLiveRoot . '/') === 0) {
+        $__envkitLiveLength = strlen($__envkitLiveRoot);
         $__envkitLiveSite = (string) $__envkitLiveName;
-        $__envkitLivePath = substr($__envkitLiveFile, strlen(rtrim((string) $__envkitLiveRoot, '/')));
-        break;
+        $__envkitLivePath = substr($__envkitLiveFile, $__envkitLiveLength);
     }
 }
-unset($__envkitLiveSites, $__envkitLiveFile, $__envkitLiveRoot, $__envkitLiveName);
+unset($__envkitLiveSites, $__envkitLiveFile, $__envkitLiveRoot, $__envkitLiveName, $__envkitLiveLength);
 if ($__envkitLiveSite === null) {
     unset($__envkitLiveSite, $__envkitLivePath);
     return;

@@ -266,3 +266,29 @@ fn a_wordpress_dashboard_can_be_left_alone() {
         assert!(own.contains(SCRIPT) && own.contains("return;}catch(x){return;}") == skip_admin, "{folder}, {skip_admin}: {own}");
     }
 }
+
+/// The first site whose folder holds the file won, so a WordPress inside another site's folder got
+/// that site's settings.
+#[test]
+fn a_site_inside_another_sites_folder_keeps_its_own_settings() {
+    let Some(php) = Php::new() else { return };
+    let site = |name: &str, root: PathBuf, skip_admin| Site { name: name.into(), root, live_reload: Some(Setting { enabled: true, database: false, skip_admin }), ..Default::default() };
+    let (outer, inner) = (php.root().join("outer"), php.root().join("outer").join("blog"));
+    std::fs::create_dir_all(inner.join("wp-admin")).unwrap();
+    let html = "<html><head></head><body>home</body></html>";
+    for skip_inner in [true, false] {
+        let mut sites = vec![site("outer", outer.clone(), !skip_inner), site("blog", inner.clone(), skip_inner)];
+        for order in ["outer first", "inner first"] {
+            std::fs::write(php.root().join("sites.php"), sites_php(&sites)).unwrap();
+            std::fs::write(php.root().join("skip-admin.php"), skip_admin_php(&sites)).unwrap();
+            let page = |file: PathBuf| {
+                std::fs::write(&file, html).unwrap();
+                String::from_utf8_lossy(&php.answer(true, html, &[], &[("SCRIPT_FILENAME", &file.to_string_lossy())])).into_owned()
+            };
+            assert_eq!(page(inner.join("wp-admin").join("post.php")).contains(SCRIPT), !skip_inner, "{order}, {skip_inner}");
+            assert!(page(inner.join("index.php")).contains("encodeURIComponent(\"blog\")"), "{order}, {skip_inner}");
+            assert!(page(outer.join("index.php")).contains("encodeURIComponent(\"outer\")"), "{order}, {skip_inner}");
+            sites.reverse();
+        }
+    }
+}
