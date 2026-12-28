@@ -1182,6 +1182,7 @@ then something broke"));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(missing, Ok(None));
         let unreadable = unreadable.unwrap_err();
+        assert!(unreadable.contains("permissions") && unreadable.contains("UTF-8"), "{unreadable}");
         assert!(!e("create_worktree_site", &unreadable) && !e("sites:createWorktree", &unreadable), "{unreadable}");
         assert!(!e("create_worktree_site", "fatal: not a git repository"));
     }

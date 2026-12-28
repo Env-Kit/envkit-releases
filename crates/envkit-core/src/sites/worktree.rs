@@ -354,7 +354,7 @@ pub fn read_env(root: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(root.join(".env")) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("The site's .env could not be read, so EnvKit can't tell which database it uses: {e}")),
+        Err(e) => Err(format!("The site's .env could not be read, so EnvKit can't tell which database it uses: {e}. Check the file's permissions and that it is saved as UTF-8, then try again.")),
     }
 }
 
