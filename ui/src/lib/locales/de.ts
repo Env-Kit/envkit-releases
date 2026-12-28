@@ -3020,7 +3020,8 @@ export default {
         saveRestart: 'Speichern & neu starten',
         port: 'Port',
         script: 'Skript',
-        portHint: 'Port leer lassen, um einen freien zu wählen (5170–5199). Das Skript ist standardmäßig dev.',
+        portHint: 'Port leer lassen, um einen freien zu wählen (5170–5199), oder den Port eingeben, den das Skript selbst festlegt (1024–65535). Das Skript ist standardmäßig dev.',
+        portInvalid: 'Geben Sie einen Port zwischen 1024 und 65535 ein oder lassen Sie das Feld für einen freien leer.',
       },
       nav: {
         label: 'Bereiche der Site',
@@ -4163,6 +4164,7 @@ export default {
       statusPid: " (PID {{pid}})",
       state: {
         running: "läuft",
+        starting: "startet",
         stopped: "gestoppt",
         error: "fehlgeschlagen — läuft nicht",
       },
@@ -4178,7 +4180,7 @@ export default {
       devServerFailed:
         "Der Dev-Server konnte nicht starten (er läuft nicht). Öffnen Sie „Ausgabe anzeigen“ oder „Im Terminal ausführen“, um den Fehler zu sehen.",
       saveDevServer: "Dev-Server speichern",
-      portLabel: "Port (5170–5199, leer = automatisch)",
+      portLabel: "Port (1024–65535, leer = automatisch)",
       npmScriptLabel: "npm-Skript (leer = dev)",
       devRuntimeLabel: 'Laufzeit',
       devRuntimeNode: 'Node.js (npm / pnpm / yarn)',

@@ -2522,7 +2522,11 @@ fn clone_note(code: &str, message: &str) -> Value {
 
 fn dev_port_problem(cfg: &Config, name: &str, p: u16) -> Option<String> {
     let taken = crate::settings::config::Ports::NAMES.iter().filter_map(|n| cfg.ports.by_name(n)).chain(cfg.php_ports.values().copied()).chain(cfg.sites.iter().filter(|s| s.name != name).filter_map(|s| s.proxy_port)).any(|t| t == p);
-    (p < 1024 || taken).then(|| format!("port {p} can't be used for a dev server (below 1024, or used by EnvKit or another site)"))
+    (p < DEV_PORT_MIN || taken).then(|| dev_port_taken(p))
+}
+
+fn dev_port_taken(p: u16) -> String {
+    format!("port {p} can't be used for a dev server (below {DEV_PORT_MIN}, or used by EnvKit or another site)")
 }
 
 /// A database or Mailpit client's error for a server it couldn't reach or lost mid-query:
@@ -2634,15 +2638,18 @@ pub(crate) fn dev_args_port(args: &[String]) -> Result<Option<u16>, String> {
     Ok(None)
 }
 
-/// classic's DEV_SERVER_PORT_MIN..MAX (node-dev-ports.ts): the range its validateDevServerPort
-/// accepts, so a dev server in classic's shape stays editable after switching back.
+/// classic's DEV_SERVER_PORT_MIN..MAX (node-dev-ports.ts): the ports EnvKit picks a dev server's
+/// from, so one nobody set by hand stays editable in classic after switching back.
 const CLASSIC_DEV_PORTS: std::ops::RangeInclusive<u16> = 5170..=5199;
 
-/// The refusal of a port outside [`CLASSIC_DEV_PORTS`]: the user's input, so the window shows it
+/// The lowest port a user may set for a dev server by hand; the ones below need an administrator.
+const DEV_PORT_MIN: u16 = 1024;
+
+/// The refusal of a port below [`DEV_PORT_MIN`]: the user's input, so the window shows it
 /// without "our team has been notified" (environment-errors.ts) and error telemetry skips it
 /// (error_report.rs `dev_port_refusal`).
 pub(crate) fn dev_port_out_of_range(port: u16) -> String {
-    format!("Port {port} is outside the range for a dev server. Enter a port from {} to {}, or leave it empty for a free one.", CLASSIC_DEV_PORTS.start(), CLASSIC_DEV_PORTS.end())
+    format!("Port {port} is outside the range for a dev server. Enter a port from {DEV_PORT_MIN} to {}, or leave it empty for a free one.", u16::MAX)
 }
 
 /// How a dev server launches: its command line, a folder to put on PATH (a standalone pnpm or
@@ -11692,11 +11699,10 @@ impl Engine {
         let new_port = turn_on.then(|| {
             let cfg = self.config.get();
             match port {
-                // classic's validateDevServerPort: a dev server in classic's shape moves only
-                // into its range, or classic refuses every later edit after switching back. The
-                // port the site already has (Site → Run resends it with every save; an older
-                // build's dev server on 3000) stays as it is.
-                Some(Some(p)) if !keep_own && !CLASSIC_DEV_PORTS.contains(&p) && ![site.proxy_port, site.classic_dev.as_ref().and_then(|cd| cd.port), site.saved_dev.as_ref().and_then(|sd| sd.port)].contains(&Some(p)) => Err(dev_port_out_of_range(p)),
+                // A new port: any free one, as a project's own script may listen on a port of its
+                // choice (Next.js on 3000). The port the site already has (Site → Run resends it
+                // with every save) is only checked as before.
+                Some(Some(p)) if ![site.proxy_port, site.classic_dev.as_ref().and_then(|cd| cd.port), site.saved_dev.as_ref().and_then(|sd| sd.port)].contains(&Some(p)) => self.new_dev_port_problem(&cfg, name, p).map_or(Ok(p), Err),
                 Some(Some(p)) => dev_port_problem(&cfg, name, p).map_or(Ok(p), Err),
                 Some(None) => self.free_dev_port_for(name, !keep_own),
                 None => match site.proxy_port.filter(|_| running).or(saved_port.filter(|p| dev_port_problem(&cfg, name, *p).is_none() && !crate::base::process::port_in_use(*p))) {
@@ -14252,6 +14258,40 @@ impl Engine {
             return CLASSIC_DEV_PORTS.clone().find(free).ok_or_else(|| format!("No free dev-server port between {} and {}", CLASSIC_DEV_PORTS.start(), CLASSIC_DEV_PORTS.end()));
         }
         Ok((3000..u16::MAX).find(free).unwrap_or(3000))
+    }
+
+    /// Why `name`'s dev server can't be set to `p` by hand, a port it doesn't have yet: besides
+    /// [`dev_port_problem`]'s, the ports of the installed services that are kept only in
+    /// config.toml, of what runs now, and the other ports sites have.
+    fn new_dev_port_problem(&self, cfg: &Config, name: &str, p: u16) -> Option<String> {
+        if p < DEV_PORT_MIN {
+            return Some(dev_port_out_of_range(p));
+        }
+        let sites = cfg.sites.iter().any(|s| s.lan_port == Some(p) || (s.name != name && [s.prod_port, crate::sites::octane::port(s), crate::sites::reverb::port(s)].contains(&Some(p))));
+        let extras = || {
+            EXTRA_UNITS.iter().any(|(id, ..)| {
+                let section = self.config.raw_section(&["services", id]).unwrap_or_default();
+                let mut ports = extra_ports(&section, id);
+                if *id == "rabbitmq" {
+                    ports.extend(ports.first().copied().and_then(crate::services::rabbitmq::dist_port));
+                }
+                ports.contains(&p) && extra_binary(&self.data, Some(&section), id).is_some()
+            })
+        };
+        // MinIO and SILO are in neither list, and each has two ports.
+        let s3 = || {
+            [("minio", self.config.raw_section(MINIO_KEYS).or_else(|| Some(crate::services::silo::pristine_minio())), crate::services::silo::minio_ports as fn(&serde_json::Map<String, Value>) -> (u16, u16)), ("silo", self.config.raw_section(SILO_KEYS), crate::services::silo::silo_ports)]
+                .into_iter()
+                .filter_map(|(id, section, ports)| section.map(|s| (id, ports(&s), s)))
+                .any(|(id, (port, console), s)| [port, console].contains(&p) && s3_binary(&self.data, Some(&s), id).is_some())
+        };
+        let ftp = || {
+            let f = self.ftp_settings_now();
+            f.enabled && (f.port == p || (f.passive_start..=f.passive_end).contains(&p))
+        };
+        let own = dev_unit(name);
+        let runs = || self.supervisor.all().iter().any(|s| s.id != own && !matches!(s.state, State::Stopped | State::Failed) && s.ports.contains(&p));
+        dev_port_problem(cfg, name, p).or_else(|| (sites || cfg.mysql_instances.values().any(|i| i.port == p) || extras() || s3() || ftp() || runs()).then(|| dev_port_taken(p)))
     }
 
     pub(crate) fn free_dev_port(&self) -> u16 {
@@ -20016,6 +20056,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod dev_port_tests;
 #[cfg(test)]
 #[path = "site_php_tests.rs"]
 mod site_php_tests;

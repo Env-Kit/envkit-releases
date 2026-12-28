@@ -485,7 +485,7 @@ async fn batch1_tools_by_their_electron_names() {
         let me = call("set_dev_server", json!({ "name": "nodesite", "patch": { "output_dir": "", "prod_port": null } })).await;
         assert_eq!((me["outputDir"].clone(), me["prodPort"].clone(), me["buildScript"].clone()), (Value::Null, Value::Null, json!("compile")), "{me}");
         // Refusals. A refused port saves nothing, production fields included.
-        assert_eq!(err("set_dev_server", json!({ "name": "nodesite", "patch": { "port": 80, "build_script": "other" } })).await, "Port 80 is outside the range for a dev server. Enter a port from 5170 to 5199, or leave it empty for a free one.");
+        assert_eq!(err("set_dev_server", json!({ "name": "nodesite", "patch": { "port": 80, "build_script": "other" } })).await, "Port 80 is outside the range for a dev server. Enter a port from 1024 to 65535, or leave it empty for a free one.");
         assert_eq!(call("set_dev_server", json!({ "name": "nodesite", "patch": {} })).await["buildScript"], "compile");
         assert_eq!(err("set_dev_server", json!({ "name": "nodesite", "patch": { "runtime": "rust" } })).await, "Unknown dev-server runtime \"rust\" — use node, bun or deno");
         assert_eq!(err("set_dev_server", json!({ "name": "nodesite", "patch": { "script": "dev; rm -rf /" } })).await, "script \"dev; rm -rf /\" is not a package.json script name");

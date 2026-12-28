@@ -71,7 +71,7 @@ pub fn param_schema(tool: &str, param: &str) -> Option<Value> {
             "properties": {
                 "enabled": { "type": "boolean", "description": "true starts the dev server, false stops it" },
                 "runtime": { "type": "string", "enum": ["node", "bun", "deno"] },
-                "port": nint("dev-server port (5170-5199), null = pick a free one"),
+                "port": nint("dev-server port, 1024-65535 and not used by EnvKit or another site; null = pick a free one (5170-5199)"),
                 "script": s("package.json script name, e.g. dev"),
                 "mode": { "type": "string", "enum": ["dev", "prod"] },
                 "build_script": s("package.json script that builds the site (empty clears)"),

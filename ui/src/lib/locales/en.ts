@@ -3021,7 +3021,8 @@ export default {
         saveRestart: 'Save & restart',
         port: 'Port',
         script: 'Script',
-        portHint: 'Leave the port empty to pick a free one (5170–5199). The script defaults to dev.',
+        portHint: 'Leave the port empty to pick a free one (5170–5199), or enter the one the script sets itself (1024–65535). The script defaults to dev.',
+        portInvalid: 'Enter a port between 1024 and 65535, or leave it empty for a free one.',
       },
       nav: {
         label: 'Site sections',
@@ -4164,6 +4165,7 @@ export default {
       statusPid: ' (pid {{pid}})',
       state: {
         running: 'running',
+        starting: 'starting',
         stopped: 'stopped',
         error: 'failed — not running',
       },
@@ -4179,7 +4181,7 @@ export default {
       devServerFailed:
         'The dev server failed to start (it’s not running). Open “View output” or “Run in terminal” to see the error.',
       saveDevServer: 'Save dev server',
-      portLabel: 'Port (5170–5199, blank = auto)',
+      portLabel: 'Port (1024–65535, blank = auto)',
       npmScriptLabel: 'npm script (blank = dev)',
       devRuntimeLabel: 'Runtime',
       devRuntimeNode: 'Node.js (npm / pnpm / yarn)',

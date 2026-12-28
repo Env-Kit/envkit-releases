@@ -176,7 +176,7 @@ fn own_port_refusal(text: &str) -> bool {
     R.get_or_init(|| regex::Regex::new(r"^Error occurred in handler for 'envkit:ports:set': Error: [^\n:]+ port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+ in Settings → Ports\.$").ok()).as_ref().is_some_and(|r| r.is_match(text))
 }
 
-/// Site → Run refusing a dev server port outside its range (`engine::dev_port_out_of_range`).
+/// Site → Run refusing a dev server port below 1024 (`engine::dev_port_out_of_range`).
 fn dev_port_refusal(text: &str) -> bool {
     static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
     R.get_or_init(|| regex::Regex::new(r"^(?:Error occurred in handler for '[^'\n]*': Error: )?Port \d+ is outside the range for a dev server\. ").ok()).as_ref().is_some_and(|r| r.is_match(text))
@@ -1213,8 +1213,8 @@ then something broke"));
 
     #[test]
     fn a_dev_server_port_out_of_range_is_benign() {
-        let m = crate::engine::dev_port_out_of_range(3999);
-        assert!(m.contains("3999") && m.contains("5170 to 5199"), "{m}");
+        let m = crate::engine::dev_port_out_of_range(80);
+        assert!(m.contains("Port 80 ") && m.contains("1024 to 65535"), "{m}");
         assert!(is_benign(&m));
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:setDevServer': Error: {m}")));
         assert!(!is_benign("Error occurred in handler for 'envkit:sites:setDevServer': Error: npm exited while starting"));

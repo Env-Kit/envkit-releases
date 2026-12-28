@@ -6,7 +6,7 @@ import { Trans, useTranslation } from 'react-i18next';
 // CodeMirror is ~800 KB — keep it out of the SiteDetail route chunk so opening
 // a site's Overview tab doesn't parse an editor it never shows.
 const TinkerEditor = lazy(() => import('@/components/editors/TinkerEditor'));
-import { Badge, Button, Callout, Empty, Field, Hint, IconButton, Input, NewDot, Panel, Section, SegmentedControl, StatusPill, FieldError, Textarea, Toggle, type StatusState } from '@/components/ui/primitives';
+import { Badge, Button, Callout, Empty, Field, Hint, IconButton, Input, NewDot, Panel, Section, SegmentedControl, StatusPill, FieldError, Textarea, Toggle } from '@/components/ui/primitives';
 import { Dropdown, type DropdownOption } from '@/components/ui/Dropdown';
 import { ActionBar } from '@/components/ui/ActionBar';
 import { OverflowMenu } from '@/components/ui/OverflowMenu';
@@ -72,6 +72,7 @@ import { GitSection } from './site-detail/GitSection';
 import { OverviewLogs } from './site-detail/OverviewLogs';
 import { HydeSection } from './site-detail/HydeSection';
 import { ServingSection } from './site-detail/ServingSection';
+import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone } from './site-detail/DevServerStatus';
 import { SslSection } from './site-detail/SslSection';
 import { BackupsSection } from './site-detail/BackupsSection';
 import { ProjectConfigSection } from './site-detail/ProjectConfigSection';
@@ -373,6 +374,13 @@ function SiteDetailPage({ name }: { name: string }) {
     void load();
   }, [load]);
 
+  // A dev server on its way up (its start can take minutes) is read again until it runs or failed.
+  const devStarting = devServerStarting(name, isBusy);
+  const devSettling = devStarting || isBusy(devSaveKey(name, false)) || detail?.devServerStatus?.state === 'starting';
+  useVisibilityPausedInterval(() => {
+    if (devSettling) void load();
+  }, 2000);
+
   // Site Node picker: nvm's versions + EnvKit's own (Services → Node.js), the
   // Default labelled with the Node that actually runs without a pin.
   const nodePicker = useMemo(() => {
@@ -513,7 +521,7 @@ function SiteDetailPage({ name }: { name: string }) {
     }
     return null;
   })();
-  const dsState = detail.devServerStatus?.state ?? 'stopped';
+  const dsState = devServerState(detail.devServerStatus, devStarting);
   // An extension's sections: none for a proxy site, nor for a folder that can't be a site.
   const extraSections = isProxy || detail.not_ready === 'refused' ? [] : extensions.siteSections.filter((s) => s.available());
   const activeTab: TabId =
@@ -554,7 +562,7 @@ function SiteDetailPage({ name }: { name: string }) {
             ) : notStarted ? (
               <StatusPill state="muted">{t('sites.notReady.start')}</StatusPill>
             ) : (
-              <StatusPill state={dsState === 'running' ? 'running' : dsState === 'error' ? 'error' : 'stopped'}>
+              <StatusPill state={devServerTone(dsState)}>
                 {t(`siteDetail.state.${dsState}`)}
               </StatusPill>
             ),
@@ -872,7 +880,7 @@ function SiteDetailPage({ name }: { name: string }) {
             ) : notStarted ? (
               <StatusPill state="muted">{t('sites.notReady.start')}</StatusPill>
             ) : isNode ? (
-              <StatusPill state={dsState === 'running' ? 'running' : dsState === 'error' ? 'error' : 'stopped'}>
+              <StatusPill state={devServerTone(dsState)}>
                 {t(`siteDetail.state.${dsState}`)}
               </StatusPill>
             ) : (
@@ -2193,7 +2201,8 @@ export function DevServerSection({
   const toast = useToast();
   const ds = detail.devServer;
   const enabled = Boolean(ds?.enabled);
-  const status = detail.devServerStatus?.state ?? 'stopped';
+  const starting = devServerStarting(name, isBusy);
+  const status = devServerState(detail.devServerStatus, starting);
   const [port, setPort, portStored] = useSavedDraft(String(ds?.port ?? ''));
   const [script, setScript, scriptStored] = useSavedDraft(ds?.script ?? '');
   type DevRuntime = 'node' | 'bun' | 'deno';
@@ -2206,9 +2215,11 @@ export function DevServerSection({
       run: () => envkit.site.devTerminal(name),
     });
 
-  const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) =>
-    runAction({
-      key: `site-devserver-${name}`,
+  const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) => {
+    // One save at a time, though the two kinds have keys of their own.
+    if (isBusy(devSaveKey(name, true)) || isBusy(devSaveKey(name, false))) return undefined;
+    return runAction({
+      key: devSaveKey(name, Boolean(patch.enabled)),
       label: t('siteDetail.saveDevServer'),
       global: true,
       run: async () => {
@@ -2218,6 +2229,7 @@ export function DevServerSection({
         await onSaved();
       },
     });
+  };
 
   const dirty =
     port.trim() !== String(ds?.port ?? '') || script.trim() !== (ds?.script ?? '') || runtime !== (ds?.runtime ?? 'node');
@@ -2230,16 +2242,15 @@ export function DevServerSection({
   };
   const save = (on: true | undefined = enabled || undefined) => {
     // Empty is "pick one for me"; anything else that is no port is a typo, not that.
-    if (port.trim() && !portBoxValid(port)) {
-      toast.error(t('sites.proxyPortInvalid'), { reported: false });
+    if (port.trim() && !portBoxValid(port, 1024)) {
+      toast.error(t('siteDetail.ds.portInvalid'), { reported: false });
       return;
     }
     void apply({ enabled: on, port: port.trim() ? Number(port.trim()) : null, script: script.trim(), runtime }, stored);
   };
   const command = `${runner} ${script.trim() || 'dev'}`;
-  const tone: StatusState = status === 'running' ? 'running' : status === 'error' ? 'error' : 'stopped';
-  const devAction = (key: string, label: string, run: () => Promise<unknown>) =>
-    runAction({ key: `devserver-${key}-${name}`, label, successToast: false, run: async () => { await run(); await onSaved(); } });
+  const devAction = (key: 'restart' | 'stop', label: string, run: () => Promise<unknown>) =>
+    runAction({ key: key === 'restart' ? devRestartKey(name) : `devserver-stop-${name}`, label, successToast: false, run: async () => { await run(); await onSaved(); } });
 
   return (
     <Panel flush className="@container">
@@ -2251,7 +2262,7 @@ export function DevServerSection({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-foreground">{t('siteDetail.ds.title')}</h2>
-            <StatusPill state={tone}>
+            <StatusPill state={devServerTone(status)}>
               {t(`siteDetail.state.${status}`)}
               {detail.devServerStatus?.pid ? ` · ${detail.devServerStatus.pid}` : ''}
             </StatusPill>
@@ -2280,6 +2291,7 @@ export function DevServerSection({
           <Button
             size="sm"
             variant="primary"
+            busy={starting}
             onClick={() =>
               enabled
                 ? void devAction('restart', t('siteDetail.restartDevServer'), () => envkit.site.restartDevServer(name))
@@ -2317,11 +2329,7 @@ export function DevServerSection({
         </code>
       </div>
 
-      {status === 'error' && (
-        <Callout tone="danger" flush role="alert">
-          {t('siteDetail.devServerFailed')}
-        </Callout>
-      )}
+      <DevServerFailure status={detail.devServerStatus} state={status} />
 
       {/* Settings: port, script, runtime. Save appears only when something changed. */}
       <div className="grid gap-3 border-t border-border/60 p-4 @xl:grid-cols-[8rem_10rem_minmax(0,1fr)]">

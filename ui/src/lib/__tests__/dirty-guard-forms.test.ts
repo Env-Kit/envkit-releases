@@ -514,10 +514,10 @@ describe('the site page', () => {
       { url: 'https://shop.test', devServer: { enabled: true, port: 3000, script: 'dev', runtime: 'node' } },
       (patch: object) => ({ devServer: { enabled: true, ...patch } }),
     );
-    for (const wrong of ['abc', '70000', '0', '3000.5']) {
+    for (const wrong of ['abc', '70000', '0', '80', '3000.5']) {
       await type(0, wrong);
       await click('siteDetail.ds.saveRestart');
-      expect([wrong, h.errors.pop()]).toEqual([wrong, 'sites.proxyPortInvalid']);
+      expect([wrong, h.errors.pop()]).toEqual([wrong, 'siteDetail.ds.portInvalid']);
       expect([text(0), hasUnsavedEdits()]).toEqual([wrong, true]);
     }
     expect(site.send).not.toHaveBeenCalled();
