@@ -269,8 +269,13 @@ fn nginx_reload_refused(emerg: &str) -> String {
 /// that cannot start its new worker says so with `[crit]` or `[alert]`, never `[emerg]`. Only the
 /// master's own lines count: a worker logs the same levels for a single request.
 fn nginx_worker_failure(log: &str, master: u32) -> Option<String> {
-    let by_master = [format!("[crit] {master}#"), format!("[alert] {master}#")];
-    log.lines().find(|l| by_master.iter().any(|m| l.contains(m.as_str()))).map(|l| l.trim().to_string())
+    let master = format!("{master}#");
+    // `date time [level] pid#tid: text`: the text can quote what a visitor sent, so it is not searched.
+    let by_master = |l: &&str| {
+        let mut head = l.split_whitespace().skip(2);
+        matches!(head.next(), Some("[crit]" | "[alert]")) && head.next().is_some_and(|p| p.starts_with(&master))
+    };
+    log.lines().find(by_master).map(|l| l.trim().to_string())
 }
 
 fn read_from(path: &Path, from: u64) -> String {
@@ -18699,7 +18704,7 @@ mod nginx_reload_refused_tests {
     fn a_worker_that_could_not_start_is_named() {
         let crit = "2026/12/28 13:04:10 [crit] 4120#5312: CreateProcess(\"C:\\envkit\\nginx\\nginx.exe\") failed (1455: The paging file is too small for this operation to complete)";
         let log = format!(
-            "2026/12/28 13:04:09 [crit] 7788#9001: *12 CreateFile() \"C:/www/shop/a\" failed (5: Access is denied), client: 127.0.0.1\n{crit}\r\n2026/12/28 13:04:11 [warn] 4120#5312: conflicting server name\n"
+            "2026/12/28 13:04:09 [crit] 7788#9001: *12 CreateFile() \"C:/www/shop/a\" failed (5: Access is denied), client: 127.0.0.1, referrer: \"[crit] 4120#\"\n{crit}\r\n2026/12/28 13:04:11 [warn] 4120#5312: conflicting server name\n"
         );
         assert_eq!(super::nginx_worker_failure(&log, 4120).as_deref(), Some(crit));
         // A request that failed in a worker is not why the reload did.
