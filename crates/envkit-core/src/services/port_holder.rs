@@ -252,6 +252,8 @@ pub fn close(platform: &dyn Platform, data: &Path, port: u16, exe: &str, pid: Op
             roots.push((t.root, t.how, platform.process_started(t.root)));
         }
     }
+    // Every process asked to stop, with its start time.
+    let mut asked: Vec<_> = roots.iter().map(|(root, _, started)| (*root, *started)).collect();
     let database = roots.iter().any(|(_, h, _)| *h == How::Database);
     for (root, how, _) in &roots {
         if *how == How::Database {
@@ -262,14 +264,15 @@ pub fn close(platform: &dyn Platform, data: &Path, port: u16, exe: &str, pid: Op
                 return Err(format!("The database on port {port} didn't accept a clean shutdown, and EnvKit won't force it (that can damage its data). Close it yourself, then try again."));
             }
         } else if cfg!(windows) {
-            for p in tree(platform, data, *root) {
+            let all = tree(platform, data, *root);
+            asked.extend(all.iter().filter(|p| *p != root).map(|p| (*p, platform.process_started(*p))));
+            for p in all {
                 let _ = platform.signal(p, Signal::Kill);
             }
         } else {
             let _ = platform.signal(*root, Signal::Term);
         }
     }
-    let asked: Vec<_> = roots.iter().map(|(root, _, started)| (*root, *started)).collect();
     if !wait_free(platform, port, Duration::from_secs(if database { 20 } else { 5 })) {
         if started_again(platform, port, &report.holders, &asked) {
             return Err(took_it_back(port));
@@ -386,6 +389,7 @@ mod tests {
         /// Holds the port as soon as anything was signalled: a manager's new process.
         successor: Option<u32>,
         ignores_term: bool,
+        unkillable: Vec<u32>,
         /// Every process's start time.
         started: Option<u64>,
     }
@@ -423,7 +427,7 @@ mod tests {
             self.started
         }
         fn signal(&self, pid: u32, sig: Signal) -> Result<(), envkit_platform::ProbeError> {
-            if !(self.ignores_term && matches!(sig, Signal::Term)) {
+            if !(self.ignores_term && matches!(sig, Signal::Term)) && !self.unkillable.contains(&pid) {
                 self.ended.lock().unwrap().push(pid);
             }
             Ok(())
@@ -434,7 +438,7 @@ mod tests {
     }
 
     fn fake(procs: &[(u32, u32, &'static str)], holders: &[u32]) -> Fake {
-        Fake { procs: procs.to_vec(), holders: holders.to_vec(), ended: Default::default(), protected: vec![], groups: vec![], successor: None, ignores_term: false, started: None }
+        Fake { procs: procs.to_vec(), holders: holders.to_vec(), ended: Default::default(), protected: vec![], groups: vec![], successor: None, ignores_term: false, unkillable: vec![], started: None }
     }
 
     #[test]
@@ -486,6 +490,18 @@ mod tests {
         f.started = Some(1);
         let e = close(&f, Path::new("/no/data"), 80, NGINX, Some(900_090)).unwrap_err();
         assert!(e.starts_with("It closed, but started again"), "{e}");
+    }
+
+    /// A worker that was asked to stop too and stays is no restart.
+    #[cfg(windows)]
+    #[test]
+    fn a_child_that_survives_is_not_a_restart() {
+        const NODE: &str = "/x/node";
+        let mut f = fake(&[(900_090, 1, NODE), (900_091, 900_090, NODE)], &[900_090]);
+        f.successor = Some(900_091);
+        f.unkillable = vec![900_091];
+        let e = close(&f, Path::new("/no/data"), 80, NODE, Some(900_090)).unwrap_err();
+        assert_eq!(e, "Port 80 is still in use. Close the program yourself, then try again.");
     }
 
     #[test]
