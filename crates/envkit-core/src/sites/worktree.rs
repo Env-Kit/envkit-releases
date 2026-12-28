@@ -136,14 +136,13 @@ pub fn explain_add_error(out: &str) -> String {
 
 /// Git for Windows refuses a path over 260 characters until `core.longpaths` is on, and says so
 /// between dozens of progress lines. The file it names and the setting that allows it; None for
-/// any other failure. EnvKit doesn't set it: it is the user's repository, and a checkout made with
+/// any other failure (a hook's own "Filename too long" too). EnvKit doesn't set it: it is the user's repository, and a checkout made with
 /// the setting only on EnvKit's own command line shows those files as deleted in the user's git.
 /// (macOS and Linux word theirs "File name too long", and no setting helps there.)
 pub fn explain_long_path(out: &str) -> Option<String> {
-    const REFUSED: &str = ": Filename too long";
-    let line = out.split(['\r', '\n']).find(|l| l.trim_end().ends_with(REFUSED))?;
-    let file = Regex::new(r"^(?:error: unable to create file (.+)|fatal: cannot create directory at '(.+)'): Filename too long\s*$").ok()?.captures(line).and_then(|c| c.get(1).or(c.get(2))).map(|m| format!(": {}", m.as_str())).unwrap_or_default();
-    Some(format!("Git could not check out this branch: with the worktree's folder in front, a path in it is longer than Git for Windows allows by default{file}\nTo allow long paths in this repository, run this in the site's folder, then try again: git config core.longpaths true"))
+    let refused = Regex::new(r"^(?:error: unable to create file (.+)|fatal: cannot create directory at '(.+)'): Filename too long\s*$").ok()?;
+    let file = out.split(['\r', '\n']).find_map(|l| refused.captures(l).and_then(|c| c.get(1).or(c.get(2))))?.as_str();
+    Some(format!("Git could not check out this branch: with the worktree's folder in front, a path in it is longer than Git for Windows allows by default: {file}\nTo allow long paths in this repository, run this in the site's folder, then try again: git config core.longpaths true"))
 }
 
 fn line_re(key: &str) -> Option<Regex> {
@@ -694,7 +693,7 @@ mod tests {
         for channel in ["sites:createWorktree", "create_worktree_site"] {
             assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:{channel}': Error: {told}")), "{channel}");
         }
-        for other in ["fatal: 'f' is already used by worktree at 'C:/x'", "error: unable to create file a.txt: Permission denied", "error: unable to create file a.txt: File name too long"] {
+        for other in ["fatal: 'f' is already used by worktree at 'C:/x'", "error: unable to create file a.txt: Permission denied", "error: unable to create file a.txt: File name too long", "Preparing worktree (new branch 'f')\nhook: Filename too long"] {
             assert_eq!(explain_long_path(other), None);
         }
     }
