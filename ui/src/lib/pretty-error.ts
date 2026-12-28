@@ -56,7 +56,10 @@ function shorten(text: string): string {
   const chars = Array.from(text); // never half of a surrogate pair
   if (chars.length <= MAX_CHARS) return text;
   const start = chars.slice(0, KEPT_START).join('').replace(/\s+\S{0,20}$/, '').trimEnd();
-  const end = chars.slice(KEPT_START + 3 - MAX_CHARS).join('').replace(/^[^\s\\/]{0,40}(?=[\s\\/])/, '').trimStart();
+  const from = chars.length - (MAX_CHARS - KEPT_START - 3);
+  const tail = chars.slice(from).join('');
+  // A cut right behind a space or a separator leaves a whole word: only a piece of one is dropped.
+  const end = (/[\s\\/]/.test(chars[from - 1]) ? tail : tail.replace(/^[^\s\\/]{0,40}(?=[\s\\/])/, '')).trimStart();
   return `${start} … ${end}`;
 }
 

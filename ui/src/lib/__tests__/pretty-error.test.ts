@@ -268,6 +268,14 @@ describe('a message longer than a toast', () => {
     expect(shown.length).toBeLessThanOrEqual(300);
   });
 
+  it('keeps a command whole when the cut falls right before it', () => {
+    const command = `git -C /${'a'.repeat(162)} config core.longpaths true`;
+    expect(command).toHaveLength(197);
+    const shown = prettifyError(`Checkout failed: ${'p'.repeat(220)}\n${command}`);
+    expect(shown.endsWith(` … ${command}`)).toBe(true);
+    expect(shown.length).toBeLessThanOrEqual(300);
+  });
+
   it('still caps a long stderr dump', () => {
     const dump = `error: ${'compiler output '.repeat(400)}\n${'more output '.repeat(400)}\n${'even more\n'.repeat(400)}`;
     const shown = prettifyError(dump);
