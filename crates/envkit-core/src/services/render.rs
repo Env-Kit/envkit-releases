@@ -144,7 +144,12 @@ pub fn nginx_main(cfg: &Config, data: &DataDir) -> Result<String, RenderError> {
     }
     // A disabled site has no vhost (Electron's `enabled !== false` filter); a Custom config
     // site's vhost is its own file, included below.
-    let sub_filter = crate::sharing::share_render::nginx_has_sub_filter(crate::sharing::share_render::nginx_binary(data).as_deref());
+    // Asked once for the whole file, and only when a site is shared: an nginx that doesn't answer
+    // is not remembered, and every question waits for it again.
+    let can = std::cell::LazyCell::new(|| NginxCan {
+        sub_filter: crate::sharing::share_render::nginx_has_sub_filter(crate::sharing::share_render::nginx_binary(data).as_deref()),
+        absolute_redirect: crate::sharing::share_render::nginx_has_absolute_redirect(data),
+    });
     for site in cfg.sites.iter().filter(|s| !s.disabled && !s.custom_config) {
         // A shared site's public hosts get blocks of their own (share-split.ts): the local
         // chain, the share password, the public origin for the app and the link rewrite. Never
@@ -162,7 +167,7 @@ pub fn nginx_main(cfg: &Config, data: &DataDir) -> Result<String, RenderError> {
             out.push_str(&nginx_site_le(cfg, data, site, &hosts, &split)?);
         }
         for share in &shares {
-            out.push_str(&nginx_site_share(cfg, data, site, &hosts, share, sub_filter)?);
+            out.push_str(&nginx_site_share(cfg, data, site, &hosts, share, *can)?);
         }
         if shares.is_empty() && crate::services::not_ready_page::is_held(site) && !public_share_hosts(site).is_empty() {
             // The share host of an asleep site (or one not ready yet): the fallback page with a 503, on the site's own
@@ -639,14 +644,21 @@ pub(crate) fn test_loopback_ip() -> Option<std::net::Ipv4Addr> {
 
 pub use crate::sharing::share_render::{public_share_hosts, share_blocks, ShareBlock};
 
-/// What one share block of nginx_site adds: the block, and whether this nginx has sub_filter.
-struct ShareCtx<'a> {
-    block: &'a ShareBlock,
+/// What the nginx the file is for knows of the directives a share block uses.
+#[derive(Clone, Copy)]
+struct NginxCan {
     sub_filter: bool,
+    absolute_redirect: bool,
 }
 
-fn nginx_site_share(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], block: &ShareBlock, sub_filter: bool) -> Result<String, RenderError> {
-    nginx_site_ctx(cfg, data, site, hosts, None, Some(&ShareCtx { block, sub_filter }), false)
+/// What one share block of nginx_site adds: the block, and what this nginx can do for it.
+struct ShareCtx<'a> {
+    block: &'a ShareBlock,
+    can: NginxCan,
+}
+
+fn nginx_site_share(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], block: &ShareBlock, can: NginxCan) -> Result<String, RenderError> {
+    nginx_site_ctx(cfg, data, site, hosts, None, Some(&ShareCtx { block, can }), false)
 }
 
 /// viteProxyLocations: a PHP site's own Vite dev server, routed through a share block so the
@@ -720,7 +732,7 @@ fn share_fallback_block(cfg: &Config, data: &DataDir, hosts: &[&str], names: &st
 }
 
 fn nginx_site(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan_port: Option<u16>, share: Option<&ShareBlock>) -> Result<String, RenderError> {
-    nginx_site_ctx(cfg, data, site, hosts, lan_port, share.map(|block| ShareCtx { block, sub_filter: false }).as_ref(), false)
+    nginx_site_ctx(cfg, data, site, hosts, lan_port, share.map(|block| ShareCtx { block, can: NginxCan { sub_filter: false, absolute_redirect: true } }).as_ref(), false)
 }
 
 /// The block for a local-primary site's real-domain aliases, on their Let's Encrypt certificate
@@ -797,7 +809,7 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
     // A share host's own block rewrites links to the .test address (share-rewrite.ts): the
     // redirects always, the body only when this nginx has the sub module (an unknown directive
     // would stop it).
-    let rewrite = share_ctx.filter(|c| c.sub_filter && held.is_none()).map(|c| crate::sharing::share_render::nginx_rewrite_directives(&c.block.local_hosts, cfg.ports.http, cfg.ports.https)).filter(|d| !d.is_empty());
+    let rewrite = share_ctx.filter(|c| c.can.sub_filter && held.is_none()).map(|c| crate::sharing::share_render::nginx_rewrite_directives(&c.block.local_hosts, cfg.ports.http, cfg.ports.https)).filter(|d| !d.is_empty());
     let redirect = share.filter(|_| held.is_none()).and_then(|b| crate::sharing::share_render::nginx_proxy_redirect(&b.local_hosts));
     if let Some(r) = &redirect {
         share_auth.push_str(&format!("        {r}\n"));
@@ -843,7 +855,10 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
         Some(Kind::Static(Some(dir))) => dir.clone(),
         _ => site.served_dir(),
     };
-    let relative = |body: String| if share.is_some() { crate::sharing::share_render::nginx_relative_redirects(&body) } else { body };
+    let relative = |body: String| match share_ctx {
+        Some(c) => crate::sharing::share_render::nginx_relative_redirects(&body, c.can.absolute_redirect),
+        None => body,
+    };
     Ok(format!(
         r#"{upstream}
     # site {name}{lan_note}
@@ -1290,8 +1305,8 @@ mod tests {
         let blocks = share_blocks(&site, &cfg.tld);
         assert_eq!(blocks.len(), 2);
         let hosts = listen_hosts(&cfg);
-        let open = nginx_site_share(&cfg, &data, &site, &hosts, &blocks[0], true).unwrap();
-        let protected = nginx_site_share(&cfg, &data, &site, &hosts, &blocks[1], false).unwrap();
+        let open = nginx_site_share(&cfg, &data, &site, &hosts, &blocks[0], NginxCan { sub_filter: true, absolute_redirect: true }).unwrap();
+        let protected = nginx_site_share(&cfg, &data, &site, &hosts, &blocks[1], NginxCan { sub_filter: false, absolute_redirect: false }).unwrap();
         assert!(open.contains("server_name fuzzy-cats.trycloudflare.com;") && !open.contains("auth_basic"), "{open}");
         assert!(protected.contains("server_name demo.example.com;") && protected.contains("auth_basic \"EnvKit share\";"), "{protected}");
         for b in [&open, &protected] {
@@ -1308,6 +1323,9 @@ mod tests {
         assert!(open.contains("sub_filter 'https://hello.test:8443' 'https://$host';") && open.contains("fastcgi_param HTTP_ACCEPT_ENCODING \"\";"), "{open}");
         assert!(open.contains("proxy_pass https://127.0.0.1:5173;\n            proxy_set_header Accept-Encoding \"\";"), "{open}");
         assert!(!protected.contains("sub_filter") && !protected.contains("HTTP_ACCEPT_ENCODING"), "{protected}");
+        // What the caller found out about nginx is used as it is: no block asks nginx again.
+        assert!(open.contains("            absolute_redirect off;\n") && !open.contains("port_in_redirect"), "{open}");
+        assert!(protected.contains("            port_in_redirect off;\n") && !protected.contains("absolute_redirect"), "{protected}");
         // The whole file: one Location map per site at http level, before the share blocks; the
         // .test block untouched.
         cfg.sites[0] = site.clone();
@@ -1353,8 +1371,10 @@ mod tests {
         // The port nginx listens on here is nothing a visitor can reach: not in its own redirects,
         // and PHP gets the public one (the last line of a name counts).
         assert!(share.rfind("fastcgi_param SERVER_PORT \"443\";").unwrap() > share.rfind("fastcgi_param SERVER_PORT $server_port;").unwrap(), "{share}");
-        assert!(share.contains("        location / {\n            absolute_redirect off;\n"), "{share}");
-        assert!(!local.contains("absolute_redirect") && !local.contains("SERVER_PORT \"443\""), "{local}");
+        // An old nginx of this computer (Linux: the system's) gets the other directive.
+        let directive = if crate::sharing::share_render::nginx_has_absolute_redirect(&data) { "absolute_redirect" } else { "port_in_redirect" };
+        assert!(share.contains(&format!("        location / {{\n            {directive} off;\n")), "{share}");
+        assert!(!local.contains(directive) && !local.contains("SERVER_PORT \"443\""), "{local}");
         assert!(!local.contains("_dusk") && !local.contains("ENVKIT_VISITOR") && !local.contains("X_ORIGINAL_URL") && local.contains("live-reload"), "{local}");
         // Above the locations, so an Octane site and a proxied site have it too.
         for change in [|s: &mut Site| s.octane = Some(serde_json::json!({ "enabled": true, "port": 8001 })), |s: &mut Site| s.proxy_port = Some(3000)] {
@@ -1367,11 +1387,37 @@ mod tests {
             let passes = share.matches("proxy_pass ").count();
             assert!(passes > 0);
             let site = share.split("# share catch-all").next().unwrap();
-            assert_eq!(site.matches("            absolute_redirect off;\n").count(), site.matches("        location ").count() - 1, "all but the tools' own 404: {share}");
+            assert_eq!(site.matches(&format!("            {directive} off;\n")).count(), site.matches("        location ").count() - 1, "all but the tools' own 404: {share}");
             for h in ["X-Original-URL", "X-Rewrite-URL"] {
                 assert_eq!(share.matches(&format!("proxy_set_header {h} \"\";")).count(), passes, "{share}");
                 assert!(!conf.split("# site shop (share host)").next().unwrap().contains(h), "the site's own address: {conf}");
             }
+        }
+    }
+
+    /// `unknown directive "absolute_redirect"`: one shared site stopped the whole web server.
+    /// Not on Linux: there the nginx is the system's, never an install folder.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_share_on_an_nginx_before_1_11_8_has_no_absolute_redirect() {
+        for (version, old) in [("1.10.3", true), ("1.11.7", true), ("1.11.8", false), ("1.28.0", false)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let data = DataDir::new(tmp.path().join("data"));
+            let bin = crate::services::installer::install_dir(&data, "nginx", version).join(if cfg!(windows) { "nginx.exe" } else { "sbin/nginx" });
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            std::fs::write(&bin, "").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            crate::services::installer::set_active(&data, "nginx", version).unwrap();
+            assert_eq!(crate::sharing::share_render::nginx_binary(&data).as_deref(), Some(bin.as_path()));
+            let mut cfg = cfg_with_site("/srv/hello");
+            cfg.sites[0].share_quick_host = Some("fuzzy-cats.trycloudflare.com".into());
+            let conf = nginx_main(&cfg, &data).unwrap();
+            assert_eq!(conf.contains("absolute_redirect"), !old, "{version}: {conf}");
+            assert_eq!(conf.contains("            port_in_redirect off;\n"), old, "{version}: {conf}");
         }
     }
 
