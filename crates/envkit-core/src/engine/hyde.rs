@@ -4,7 +4,15 @@
 use serde_json::{json, Value};
 
 use super::Engine;
+use crate::services::supervisor::QueuedStart;
 use crate::sites::hyde;
+
+/// Waits for a preview's restart; its page shows how it ended.
+pub(super) async fn restart_ended(site: String, start: QueuedStart) {
+    if let Err(e) = start.ended().await.and_then(|s| s.started()) {
+        tracing::warn!(site, "hyde preview not restarted on its new PHP: {e}");
+    }
+}
 
 impl Engine {
     /// `composer create-project hyde/hyde`, linked and shown live (`php hyde serve`). PHP,
@@ -104,13 +112,19 @@ impl Engine {
     /// A Hyde site's live preview is a PHP process: after its PHP changed it starts again on the
     /// new one. Best-effort; other sites and one whose preview isn't running are left alone.
     pub async fn hyde_follow_php(&self, name: &str) {
-        let Ok(site) = self.site_record(name) else { return };
-        if site.framework() != "hyde" || !self.supervisor.status(&super::dev_unit(name)).is_some_and(|s| s.pid.is_some()) {
-            return;
+        if let Some(start) = self.queue_hyde_restart(name).await {
+            restart_ended(name.to_string(), start).await;
         }
-        if let Err(e) = self.restart_dev_server(name).await {
-            tracing::warn!(site = name, "hyde preview not restarted on its new PHP: {e}");
+    }
+
+    /// [`Self::hyde_follow_php`] up to the restart's place in the preview's queue. Takes no lock.
+    pub(super) async fn queue_hyde_restart(&self, name: &str) -> Option<QueuedStart> {
+        let site = self.site_record(name).ok()?;
+        let unit = super::dev_unit(name);
+        if site.framework() != "hyde" || !self.supervisor.status(&unit).is_some_and(|s| s.pid.is_some()) {
+            return None;
         }
+        self.supervisor.queue_restart(&unit).await.inspect_err(|e| tracing::warn!(site = name, "hyde preview not restarted on its new PHP: {e}")).ok()
     }
 
     /// `php hyde build` on the site's PHP into `_site/`, its output appended to `log`.

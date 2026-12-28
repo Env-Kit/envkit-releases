@@ -71,7 +71,7 @@ import { GitSection } from './site-detail/GitSection';
 import { OverviewLogs } from './site-detail/OverviewLogs';
 import { HydeSection } from './site-detail/HydeSection';
 import { ServingSection } from './site-detail/ServingSection';
-import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone } from './site-detail/DevServerStatus';
+import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, freeDevSaveKey, devServerState, devServerTone } from './site-detail/DevServerStatus';
 import { SslSection } from './site-detail/SslSection';
 import { BackupsSection } from './site-detail/BackupsSection';
 import { ProjectConfigSection } from './site-detail/ProjectConfigSection';
@@ -2219,10 +2219,10 @@ export function DevServerSection({
     });
 
   const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) => {
-    // One save at a time, though the two kinds have keys of their own.
-    if (isBusy(devSaveKey(name, true)) || isBusy(devSaveKey(name, false))) return undefined;
+    const key = freeDevSaveKey(name, Boolean(patch.enabled), isBusy);
+    if (!key) return undefined;
     return runAction({
-      key: devSaveKey(name, Boolean(patch.enabled)),
+      key,
       label: t('siteDetail.saveDevServer'),
       global: true,
       run: async () => {
@@ -2305,6 +2305,12 @@ export function DevServerSection({
             {t('siteDetail.ds.start')}
           </Button>
         )}
+        {status === 'starting' && (
+          <Button size="sm" variant="danger" busy={isBusy(`devserver-stop-${name}`)} onClick={() => void devAction('stop', t('siteDetail.stopDevServer'), () => envkit.site.stopDevServer(name))}>
+            <Icon name="stop" size={13} />
+            {t('siteDetail.stop')}
+          </Button>
+        )}
         <Button
           busy={isBusy(`devserver-output-${name}`)}
           size="sm"
@@ -2361,7 +2367,7 @@ export function DevServerSection({
         <p className="text-xs text-text-muted @xl:col-span-3">{t('siteDetail.ds.portHint')}</p>
         {dirty && (
           <div className="flex items-center gap-2 @xl:col-span-3">
-            <Button size="sm" variant="primary" onClick={() => save()}>
+            <Button size="sm" variant="primary" busy={freeDevSaveKey(name, enabled, isBusy) === null} onClick={() => save()}>
               {enabled ? t('siteDetail.ds.saveRestart') : t('siteDetail.ds.save')}
             </Button>
             <Button

@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   store: { status: null as unknown, config: null as unknown },
   errors: [] as string[],
   confirm: (async () => false) as () => Promise<boolean>,
+  /** The running actions' keys, for a test that needs them; the others see nothing busy. */
+  busy: null as Set<string> | null,
 }));
 
 installMiniDom();
@@ -24,10 +26,13 @@ vi.mock('react-i18next', async (original) => {
 vi.mock('@/lib/envkit', () => ({ envkit: h.envkit }));
 vi.mock('@/lib/action', () => ({
   useAction: () => ({
-    runAction: async (o: { run: () => Promise<unknown> }) => {
+    runAction: async (o: { key: string; run: () => Promise<unknown> }) => {
+      if (h.busy?.has(o.key)) return;
+      h.busy?.add(o.key);
       await o.run().catch((e: unknown) => h.errors.push(String(e)));
+      h.busy?.delete(o.key);
     },
-    isBusy: () => false,
+    isBusy: (key: string) => h.busy?.has(key) ?? false,
   }),
 }));
 vi.mock('@/lib/toast', () => {
@@ -91,6 +96,7 @@ const merged = (s: object, patch: object) => ({ ...s, ...patch });
 
 beforeEach(() => {
   h.errors.length = 0;
+  h.busy = null;
   h.store.status = null;
   page = new MiniElement('div');
   root = createRoot(page as unknown as HTMLElement);
@@ -534,5 +540,28 @@ describe('the site page', () => {
     expect(site.send).toHaveBeenLastCalledWith('shop', { enabled: true, port: null, script: 'dev', runtime: 'node' });
     expect(hasUnsavedEdits()).toBe(false);
     expect(h.errors).toEqual([]);
+  });
+
+  it('dev server: while it starts, Stop is there and another Save & restart goes to the engine', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    const site = await open(
+      DevServerSection as ComponentType<never>,
+      'setDevServer',
+      { url: 'https://shop.test', devServer: { enabled: true, port: 3000, script: 'dev', runtime: 'node' }, devServerStatus: { name: 'site-shop', state: 'stopped' } },
+      (patch: object) => ({ devServer: { enabled: true, ...patch } }),
+    );
+    h.busy = new Set();
+    const stop = vi.fn(async () => ({}));
+    h.envkit.site = { stopDevServer: stop };
+    expect(() => button('siteDetail.stop')).toThrow();
+    await type(0, '4000');
+    await click('siteDetail.ds.saveRestart');
+    await site.poll();
+    await type(0, '4001');
+    await click('siteDetail.ds.saveRestart');
+    expect(site.send.mock.calls.map(([, patch]) => (patch as { port: number }).port)).toEqual([4000, 4001]);
+    await site.poll();
+    await click('siteDetail.stop');
+    expect(stop).toHaveBeenCalledWith('shop');
   });
 });

@@ -10,7 +10,7 @@ vi.mock('@/components/ui/primitives', () => ({
   Callout: ({ title, children }: { title?: ReactNode; children?: ReactNode }) => createElement('div', { role: 'alert' }, title, children),
 }));
 
-const { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone } = await import('../DevServerStatus');
+const { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone, freeDevSaveKey } = await import('../DevServerStatus');
 const { portBoxValid } = await import('@/lib/port-text');
 
 const failed = {
@@ -42,6 +42,21 @@ describe('Site → Run → Dev server', () => {
     expect(during(devSaveKey('shop', true))).toBe(true);
     expect(during(devSaveKey('shop', false))).toBe(false);
     expect(during(devSaveKey('other', true))).toBe(false);
+  });
+
+  it('lets one more save through while a start is under way, and none beside a save that only stores', () => {
+    const busy = new Set<string>();
+    const free = (starts: boolean) => freeDevSaveKey('shop', starts, (k) => busy.has(k));
+    const first = free(true)!;
+    busy.add(first);
+    const second = free(true)!;
+    expect(second).not.toBe(first);
+    expect(free(false)).toBe(devSaveKey('shop', false));
+    busy.add(second);
+    expect(free(true)).toBe(null);
+    busy.delete(first);
+    expect([free(true), devServerStarting('shop', (k) => busy.has(k))]).toEqual([first, true]);
+    expect([freeDevSaveKey('shop', true, (k) => k === devSaveKey('shop', false)), freeDevSaveKey('shop', false, (k) => k === devSaveKey('shop', false))]).toEqual([null, null]);
   });
 
   it('takes the port the engine tells the user to set', () => {
