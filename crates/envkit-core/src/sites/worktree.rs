@@ -558,10 +558,13 @@ mod tests {
         } else {
             format!("#!/bin/sh\ngit -C '{r}' worktree add -q -f '{d}' a\necho A=1 > '{d}/.env'\nexec git \"$@\"\n")
         };
+        #[cfg(windows)]
         std::fs::write(&slow, text).unwrap();
+        // Written by a child `sh`, not by this process: on Linux the script fails to start ("Text
+        // file busy") when another test thread forked while this process still had it open.
         #[cfg(unix)]
-        std::fs::set_permissions(&slow, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let _ = forget(&slow, &root, &dir);
+        assert!(std::process::Command::new("/bin/sh").args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh", &text]).arg(&slow).status().unwrap().success());
+        forget(&slow, &root, &dir).unwrap();
         assert!(std::fs::read_to_string(dir.join(".env")).is_ok_and(|t| t.starts_with("A=1")), "the new checkout is still there");
         sh(&git, &dir, &["status"]);
         assert!(sh(&git, &root, &["worktree", "list"]).contains("wt-a"));
