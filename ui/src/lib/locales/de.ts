@@ -3611,7 +3611,7 @@ export default {
       },
       commandEnv: {
         title: 'Umgebungsvariablen für Befehle',
-        intro: 'Jeder Befehl, den EnvKit für diese Site startet, bekommt diese Variablen: Worker, Scheduler, Prozesse, Reverb, Octane, Dev-Server, Skripte, Cronjobs, artisan und das Terminal. Nur composer install läuft ohne sie, wenn EnvKit ein Projekt vorbereitet.',
+        intro: 'Jeder Befehl, den EnvKit für diese Site startet, bekommt diese Variablen: Worker, Scheduler, Prozesse, Reverb, Octane, Dev-Server, Skripte, Cronjobs, artisan und das Terminal. Ohne sie läuft nur, womit EnvKit ein Projekt vorbereitet: composer install und bei Laravel artisan key:generate, migrate und storage:link.',
         webNote: 'Webanfragen bekommen sie nicht. Von PHP ausgelieferte Seiten lesen weiterhin die .env-Datei des Projekts, daher können die Site und ihre Worker mit verschiedenen Einstellungen laufen. Nur Octane und die Live-Vorschau von HydePHP, die selbst Befehle sind, beantworten auch Anfragen damit.',
         empty: 'Noch keine Variablen. Füge eine hinzu, zum Beispiel APP_ENV=local: Damit lesen die Befehle von Laravel die Datei .env.local.',
         add: 'Variable hinzufügen',
@@ -3621,7 +3621,7 @@ export default {
         saved: 'Variablen gespeichert.',
         hint: 'Beim Speichern starten laufende Worker, Prozesse und der Dev-Server neu. Offene Terminals und laufende Skripte bekommen die Änderung beim nächsten Start. Die eigenen Variablen eines Prozesses haben Vorrang. Die Werte bleiben auf diesem Computer und werden nicht in envkit.json geschrieben.',
         errors: {
-          name: 'Nur Buchstaben ohne Umlaute, Ziffern und Unterstriche verwenden, höchstens 128 Zeichen, und nicht mit einer Ziffer beginnen.',
+          name: 'Nur die Buchstaben A–Z und a–z, Ziffern und Unterstriche verwenden, höchstens 128 Zeichen, und nicht mit einer Ziffer beginnen.',
           reserved: 'Diese Variable setzt EnvKit selbst: Befehle brauchen sie, um PHP, Node.js und andere Programme zu finden.',
           duplicate: 'Diese Variable steht schon in der Liste.',
           value: 'Der Wert muss eine einzelne Zeile mit höchstens 4000 Zeichen sein.',

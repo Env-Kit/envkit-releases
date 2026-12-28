@@ -11,6 +11,7 @@ export function siteDetailLoader<D, N>(
   show: { detail: (d: D) => void; notFound: () => void; failed: (reason: string) => void; node: (n: N) => void },
 ): () => Promise<void> {
   let asked = 0;
+  let askedNode = 0;
   let shownDetail = 0;
   let shownNode = 0;
   return async () => {
@@ -32,10 +33,13 @@ export function siteDetailLoader<D, N>(
         } else show.failed(reason);
       }
     }
+    // In the order the Node reads begin: that of an older load can be the newer one, when its
+    // detail took longer.
+    const mineNode = ++askedNode;
     try {
       const n = await read.node();
-      if (mine > shownNode) {
-        shownNode = mine;
+      if (mineNode > shownNode) {
+        shownNode = mineNode;
         show.node(n);
       }
     } catch {

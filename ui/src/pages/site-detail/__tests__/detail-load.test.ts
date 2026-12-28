@@ -71,4 +71,20 @@ describe('the reads of a site page', () => {
     await reads[0];
     expect(shown).toEqual(['24']);
   });
+
+  it('counts a Node read from when it began, not from when its load did', async () => {
+    const details: (() => void)[] = [];
+    const versions = ['22', '24'];
+    const shown: string[] = [];
+    const load = siteDetailLoader(
+      { detail: () => new Promise<string>((ok) => details.push(() => ok('d'))), node: async () => versions.shift()! },
+      { detail: () => {}, notFound: () => {}, failed: () => {}, node: (n) => shown.push(n) },
+    );
+    const reads = [load(), load()];
+    details[1]();
+    await reads[1];
+    details[0]();
+    await reads[0];
+    expect(shown).toEqual(['22', '24']);
+  });
 });
