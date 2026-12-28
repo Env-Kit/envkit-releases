@@ -242,6 +242,14 @@ fn site_owning_line(conf: &str, line: usize) -> Option<String> {
     None
 }
 
+/// The file nginx names as not there. `open() "f" failed (2: ...)`; on Windows it calls
+/// `CreateFile()`, which answers 3 when the folder is missing too. (3 means something else in the
+/// other systems' `open()`.)
+fn missing_file(what: &str) -> Option<&str> {
+    let after = |call: &str, code: &str| what.split_once(call)?.1.split_once(code).map(|(f, _)| f);
+    after("open() \"", "\" failed (2:").or_else(|| after("CreateFile() \"", "\" failed (2:")).or_else(|| after("CreateFile() \"", "\" failed (3:"))
+}
+
 /// What to add to an `nginx -t` refusal whose line is in a site's extra directives: that site and
 /// where to edit them. The check covers every site, so without it adding a site failed on another
 /// site's line and the error named only nginx.conf. `conf` is the
@@ -251,7 +259,7 @@ pub fn refusal_hint(error: &str, conf_path: &str, conf: &str) -> Option<String> 
     let emerg = error.lines().find(|l| l.contains("[emerg]"))?.replace('\\', "/");
     let (what, line) = emerg.to_ascii_lowercase().rfind(&at).and_then(|i| Some((emerg.get(..i)?.to_string(), emerg.get(i + at.len()..)?.trim().parse().ok()?)))?;
     let site = site_owning_line(conf, line)?;
-    let missing = what.split_once("open() \"").and_then(|(_, r)| r.split_once("\" failed (2:")).map(|(f, _)| f);
+    let missing = missing_file(&what);
     let fix = match missing {
         Some(f) => format!("They include {f}, which doesn't exist (moved, renamed, or on a drive that isn't connected). Put the file back, or fix or remove that line"),
         None => "Fix or remove that line".to_string(),
@@ -296,6 +304,23 @@ mod tests {
         // Shown to the user with the fix: not an EnvKit fault to report.
         assert!(!crate::app::error_report::is_benign(GONE_INCLUDE));
         assert!(crate::app::error_report::is_benign(&format!("site shop was not added: {GONE_INCLUDE}\n\n{h}")));
+    }
+
+    /// nginx on Windows names its own call, and tells a missing file from a missing folder.
+    #[test]
+    fn a_missing_include_on_windows_names_the_file_too() {
+        let conf = "C:\\ProgramData\\envkit\\conf\\nginx\\nginx.conf";
+        let refused = |call: &str| format!("nginx: [emerg] {call} in C:\\ProgramData\\envkit\\conf\\nginx/nginx.conf:112\nnginx: configuration file C:\\ProgramData\\envkit\\conf\\nginx/nginx.conf test failed");
+        for gone in [
+            "CreateFile() \"C:/sites/blog/security.conf\" failed (2: The system cannot find the file specified)",
+            "CreateFile() \"C:/sites/blog/security.conf\" failed (3: The system cannot find the path specified)",
+        ] {
+            let h = refusal_hint(&refused(gone), conf, &blog_conf()).unwrap();
+            assert!(h.contains("site \"blog\"") && h.contains("They include C:/sites/blog/security.conf, which doesn't exist"), "{gone}: {h}");
+        }
+        // A file that is there but can't be opened is not a missing one.
+        let h = refusal_hint(&refused("CreateFile() \"C:/sites/blog/security.conf\" failed (5: Access is denied)"), conf, &blog_conf()).unwrap();
+        assert!(h.contains("site \"blog\"") && !h.contains("doesn't exist"), "{h}");
     }
 
     #[test]
