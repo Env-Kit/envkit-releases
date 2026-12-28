@@ -979,7 +979,9 @@ mod tests {
     fn a_refused_loopback_login_says_how_to_let_root_in() {
         // MySQL's wording, and MariaDB 12.3.3's (a server with root@localhost only and
         // skip-name-resolve).
-        let data = DataDir::new("/d");
+        // Without a run folder no note can be left for the next start: the steps.
+        let d = tempfile::tempdir().unwrap();
+        let data = DataDir::new(d.path());
         let ports = Ports::default();
         for e in [
             "ERROR 1130 (HY000): Host '127.0.0.1' is not allowed to connect to this MySQL server",

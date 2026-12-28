@@ -21,9 +21,13 @@ fn root_of(data: &Path, version: &str) -> PathBuf {
 }
 
 fn sql(root: &Path, port: u16, password: Option<&str>, sql: &str) -> Result<String, String> {
+    sql_as("root", root, port, password, sql)
+}
+
+fn sql_as(user: &str, root: &Path, port: u16, password: Option<&str>, sql: &str) -> Result<String, String> {
     let client = ["mariadb.exe", "mysql.exe"].iter().map(|n| root.join("bin").join(n)).find(|p| p.is_file()).unwrap();
     let mut cmd = Command::new(client);
-    cmd.args(["--no-defaults", "-u", "root", "--protocol=TCP", "-h", "127.0.0.1", "-P", &port.to_string(), "-N", "-B", "-e", sql]).env_remove("MYSQL_PWD");
+    cmd.args(["--no-defaults", "-u", user, "--protocol=TCP", "-h", "127.0.0.1", "-P", &port.to_string(), "-N", "-B", "-e", sql]).env_remove("MYSQL_PWD");
     if let Some(pw) = password {
         cmd.env("MYSQL_PWD", pw);
     }
@@ -46,6 +50,68 @@ async fn round(c: &envkitd::client::Client, root: &Path, port: u16, password: Op
     assert_eq!(sql(root, port, password, "SELECT CURRENT_USER()").unwrap(), "root@127.0.0.1");
     let hosts = sql(root, port, password, HOSTS).unwrap();
     assert!(hosts.contains("127.0.0.1") && hosts.contains("::1") && !hosts.contains('%'), "{hosts}");
+}
+
+/// Runs statements as an administrator who is gone again afterwards, with the service stopped: root
+/// may be locked out, and any account for 127.0.0.1 changes what the server says to a refused root.
+async fn offline(c: &envkitd::client::Client, root: &Path, port: u16, text: &str) -> String {
+    struct Server(std::process::Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    c.call("services.stop", json!({ "id": "mariadb" })).await.unwrap();
+    let init = root.join("test-helper.sql");
+    std::fs::write(&init, "DROP USER IF EXISTS 'helper'@'127.0.0.1';\nCREATE USER 'helper'@'127.0.0.1' IDENTIFIED BY 'h3lper';\nGRANT ALL PRIVILEGES ON *.* TO 'helper'@'127.0.0.1' WITH GRANT OPTION;\n").unwrap();
+    let program = ["mariadbd.exe", "mysqld.exe"].iter().map(|n| root.join("bin").join(n)).find(|p| p.is_file()).unwrap();
+    let mut server = Server(Command::new(program).arg(format!("--defaults-file={}", root.join("my.ini").display())).arg(format!("--init-file={}", init.display())).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while let Err(e) = sql_as("helper", root, port, Some("h3lper"), "SELECT 1") {
+        assert!(std::time::Instant::now() < until, "no answer from the server on its own: {e}");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let said = sql_as("helper", root, port, Some("h3lper"), &format!("{text}; DROP USER 'helper'@'127.0.0.1'; SHUTDOWN")).unwrap();
+    while server.0.try_wait().unwrap().is_none() {
+        assert!(std::time::Instant::now() < until, "the server on its own did not stop");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    std::fs::remove_file(&init).unwrap();
+    said
+}
+
+/// One restriction of root@localhost at a time, each in a folder that still has its try: the start
+/// with the repair adds no account, and the user gets the steps.
+async fn restricted(c: &envkitd::client::Client, data: &Path, root: &Path, port: u16, password: &str) {
+    let refused = async |said: &str, when: &str| {
+        let e = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap_err().message;
+        assert!(e.contains(said) && e.contains("1130"), "{when}: {e}");
+    };
+    let untried = || {
+        for note in [format!("mysql-root-tcp-{port}"), "mysql-root-tcp-tried".into()] {
+            let _ = std::fs::remove_file(data.join("run").join(note));
+        }
+    };
+    let again = format!("IDENTIFIED BY '{password}'");
+    for (set, lift) in [("ACCOUNT LOCK", "ACCOUNT UNLOCK"), ("REQUIRE SSL", "REQUIRE NONE"), ("PASSWORD EXPIRE", again.as_str())] {
+        offline(c, root, port, &format!("ALTER USER 'root'@'localhost' {set}; DROP USER IF EXISTS 'root'@'::1', 'root'@'127.0.0.1'")).await;
+        untried();
+        assert_eq!(c.call("services.start", json!({ "id": "mariadb" })).await.unwrap()["state"], "running", "{set}");
+        refused("Restart MySQL in Services", set).await;
+        assert_eq!(c.call("services.restart", json!({ "id": "mariadb" })).await.unwrap()["state"], "running", "{set}");
+        // The steps, not the same promise again.
+        refused("Open my.ini", set).await;
+        // (MariaDB's own setup also makes one for the computer's name.)
+        let hosts = offline(c, root, port, &format!("{HOSTS}; ALTER USER 'root'@'localhost' {lift}")).await;
+        assert!(hosts.contains("localhost") && !hosts.contains("127.0.0.1") && !hosts.contains("::1"), "{set}: no copy: {hosts}");
+    }
+    // With all of them lifted the same start does add it: it was the restriction that held it back.
+    untried();
+    assert_eq!(c.call("services.start", json!({ "id": "mariadb" })).await.unwrap()["state"], "running");
+    refused("Restart MySQL in Services", "lifted").await;
+    assert_eq!(c.call("services.restart", json!({ "id": "mariadb" })).await.unwrap()["state"], "running");
+    assert_eq!(sql(root, port, Some(password), "SELECT CURRENT_USER()").unwrap(), "root@127.0.0.1");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -80,17 +146,13 @@ async fn a_restart_gives_root_its_tcp_account_back() {
     assert_eq!(rights("127.0.0.1"), rights("localhost"));
     assert!(rights("localhost").contains("DROP") && !rights("localhost").split(',').any(|r| r == "FILE"));
 
-    // A locked root@localhost gets no unlocked copy, also in a folder that still has its try.
-    for note in [format!("mysql-root-tcp-{port}"), "mysql-root-tcp-tried".into()] {
-        let _ = std::fs::remove_file(data.join("run").join(note));
-    }
-    sql(&oracle, port, Some("s3cret"), "ALTER USER 'root'@'localhost' ACCOUNT LOCK; DROP USER 'root'@'::1', 'root'@'127.0.0.1'").unwrap();
-    let e = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap_err().message;
-    assert!(e.contains("Restart MySQL in Services"), "{e}");
-    assert_eq!(c.call("services.restart", json!({ "id": "mariadb" })).await.unwrap()["state"], "running");
-    assert!(sql(&oracle, port, Some("s3cret"), "SELECT 1").unwrap_err().contains("1130"), "no copy of a locked account");
-    let e = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap_err().message;
-    assert!(e.contains("Open my.ini"), "the steps, not the same promise again: {e}");
+    // A restricted root@localhost gets no unrestricted copy.
+    restricted(&c, &data, &oracle, port, "s3cret").await;
+    let st = c.call("services.setActive", json!({ "id": "mariadb", "version": MARIADB })).await.unwrap_or_else(|e| panic!("setActive: {}", e.message));
+    assert_eq!(active(&st), MARIADB);
+    let mariadb = root_of(&data, MARIADB);
+    sql(&mariadb, port, None, "ALTER USER 'root'@'localhost' IDENTIFIED BY 's3cret'; ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY 's3cret'").unwrap();
+    restricted(&c, &data, &mariadb, port, "s3cret").await;
 
     c.call("daemon.stop", json!({})).await.unwrap();
     drop(c);

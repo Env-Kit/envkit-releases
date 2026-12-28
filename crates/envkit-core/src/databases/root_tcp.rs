@@ -146,7 +146,7 @@ enum Login {
     Refused(String),
     /// Any other answer.
     Other(String),
-    /// None in time, or the client could not run.
+    /// None: no connection, none in time, or the client could not run.
     Unknown(String),
 }
 
@@ -163,7 +163,7 @@ pub fn ensure(data: &DataDir, ports: &Ports) -> Result<(), String> {
         Login::Unknown(why) => return Err(format!("EnvKit couldn't check that root can log in to MySQL from 127.0.0.1, which is how the app logs in: {why}. Try again, or restart MySQL in Services first.")),
     };
     // The socket's server must be the one that answered on 127.0.0.1.
-    let listens = by_socket(data, ports, "SELECT @@port, @@skip_networking, IFNULL(@@bind_address, '*')")?;
+    let listens = by_socket(data, ports, "SELECT @@port, @@skip_networking, IFNULL(@@bind_address, '*'), VERSION()")?;
     if !answers_loopback(&listens, ports.mysql) {
         return Err(still_refused(&said));
     }
@@ -177,13 +177,19 @@ pub fn ensure(data: &DataDir, ports: &Ports) -> Result<(), String> {
     }
 }
 
-/// Whether a server that says this (port, skip_networking, bind_address) is the one on
-/// 127.0.0.1:`port`. MySQL 8 takes a list of addresses.
+/// Whether a server that says this (port, skip_networking, bind_address, version) is the one on
+/// 127.0.0.1:`port`. MySQL 8 takes a list of addresses, and its `::` is IPv4 too; MariaDB's is not.
 fn answers_loopback(listens: &str, port: u16) -> bool {
-    let mut f = listens.trim_end_matches(['\r', '\n']).split('\t');
-    f.next() == Some(port.to_string().as_str())
-        && f.next() == Some("0")
-        && f.next().is_some_and(|b| b.split(',').any(|a| matches!(a.trim(), "" | "*" | "0.0.0.0" | "::" | "127.0.0.1" | "localhost")))
+    let f: Vec<&str> = listens.trim_end_matches(['\r', '\n']).split('\t').collect();
+    let [on, "0", bind, version] = f[..] else { return false };
+    let mariadb = version.to_ascii_lowercase().contains("mariadb");
+    on == port.to_string() && bind.split(',').any(|a| matches!(a.trim(), "" | "*" | "0.0.0.0" | "127.0.0.1" | "localhost") || (a.trim() == "::" && !mariadb))
+}
+
+/// The client's own errors for a connection it didn't get or lost (its `--connect-timeout` too),
+/// as opposed to a server's answer.
+fn no_connection(said: &str) -> bool {
+    ["2002", "2003", "2005", "2006", "2013", "2055"].iter().any(|n| said.lines().any(|l| l.starts_with(&format!("ERROR {n} "))))
 }
 
 /// Runs the client with `args` for at most `limit`. Outer error: it gave no answer; inner: what it
@@ -216,6 +222,7 @@ fn login(data: &DataDir, ports: &Ports) -> Login {
     match client(data, ports, &args, Duration::from_secs(15)) {
         Ok(Ok(_)) => Login::Works,
         Ok(Err(said)) if db::loopback_host_refused(&said) => Login::Refused(said),
+        Ok(Err(said)) if no_connection(&said) => Login::Unknown(said),
         Ok(Err(said)) => Login::Other(said),
         Err(why) => Login::Unknown(why),
     }
@@ -285,10 +292,23 @@ mod tests {
     #[test]
     fn only_the_server_that_answers_on_loopback_is_repaired() {
         for bind in ["*", "", "0.0.0.0", "::", "127.0.0.1", "localhost", "192.168.1.5,127.0.0.1"] {
-            assert!(answers_loopback(&format!("3306\t0\t{bind}\n"), 3306), "{bind}");
+            assert!(answers_loopback(&format!("3306\t0\t{bind}\t8.4.3\n"), 3306), "{bind}");
         }
-        for said in ["3307\t0\t*\n", "3306\t1\t*\n", "3306\t0\t192.168.1.5\n", "3306\t0\t::1\n", "3306\n", ""] {
+        for said in ["3307\t0\t*\t8.4.3\n", "3306\t1\t*\t8.4.3\n", "3306\t0\t192.168.1.5\t8.4.3\n", "3306\t0\t::1\t8.4.3\n", "3306\n", ""] {
             assert!(!answers_loopback(said, 3306), "{said:?}");
+        }
+        // MariaDB 10.6 and 11.8 with bind-address=:: refuse 127.0.0.1.
+        assert!(!answers_loopback("3306\t0\t::\t11.8.10-MariaDB\n", 3306));
+        assert!(answers_loopback("3306\t0\t*\t11.8.10-MariaDB\n", 3306));
+    }
+
+    #[test]
+    fn a_connection_that_failed_is_not_an_answer() {
+        for said in ["ERROR 2003 (HY000): Can't connect to MySQL server on '127.0.0.1:3306' (110)", "ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (115)", "ERROR 2013 (HY000): Lost connection to MySQL server at 'reading initial communication packet', system error: 110"] {
+            assert!(no_connection(said), "{said}");
+        }
+        for said in ["ERROR 1045 (28000): Access denied for user 'root'@'127.0.0.1' (using password: NO)", "ERROR 1130 (HY000): Host '127.0.0.1' is not allowed to connect to this MySQL server", "ERROR 2059 (HY000): Authentication plugin 'x' cannot be loaded"] {
+            assert!(!no_connection(said), "{said}");
         }
     }
 
