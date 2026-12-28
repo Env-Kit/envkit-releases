@@ -258,6 +258,7 @@ export default {
         restoreLeftEmpty: "Pemulihan gagal, dan salinan data sebelumnya tidak disimpan, jadi “{{name}}” sekarang kosong atau tidak lengkap. Alasan: {{reason}}",
         dbVersionNotSetUp: "{{server}} belum disiapkan di EnvKit. Pilih versi lain.",
         savedAsUtf16: "EnvKit tidak mengubah {{file}} karena disimpan sebagai UTF-16. Simpan sebagai UTF-8 di editor Anda, lalu coba lagi.",
+        writeDenied: "EnvKit tidak dapat menulis {{file}}: izin ditolak. Pastikan file tidak hanya-baca dan tidak diblokir program lain atau antivirus, lalu coba lagi.",
         phpVersionMissing: "PHP {{version}} belum terinstal, padahal {{site}} diatur untuk memakainya. Instal dari Layanan → PHP, atau pilih versi PHP lain untuk situs ini.",
         uninstallDataBeside: "{{service}} tidak dihapus: database-nya ada di {{folder}}, dan EnvKit tidak akan menghapusnya dari sana. Hapus instalan tanpa menghapus datanya. Tidak ada yang dihapus.",
         uninstallInUse: "{{service}} tidak dihapus: {{folder}} tidak dapat dipindahkan ({{reason}}). Hentikan server, tutup semua yang memakai filenya, lalu coba lagi. Tidak ada yang dihapus.",

@@ -258,6 +258,7 @@ export default {
         restoreLeftEmpty: "La restauración ha fallado y no se guardó una copia de los datos anteriores, así que «{{name}}» está ahora vacía o incompleta. Motivo: {{reason}}",
         dbVersionNotSetUp: "{{server}} no está configurado en EnvKit. Elige otra versión.",
         savedAsUtf16: "EnvKit no tocó {{file}} porque está guardado como UTF-16. Guárdalo como UTF-8 en tu editor y vuelve a intentarlo.",
+        writeDenied: "EnvKit no pudo escribir {{file}}: permiso denegado. Comprueba que el archivo no sea de solo lectura y que ningún otro programa o antivirus lo bloquee, y vuelve a intentarlo.",
         phpVersionMissing: "PHP {{version}} no está instalado y {{site}} lo tiene elegido. Instálalo desde Servicios → PHP o elige otra versión de PHP para el sitio.",
         uninstallDataBeside: "No se desinstaló {{service}}: sus bases de datos están en {{folder}} y EnvKit no las borra de ahí. Desinstálalo sin eliminar los datos. No se ha eliminado nada.",
         uninstallInUse: "No se desinstaló {{service}}: no se pudo mover {{folder}} ({{reason}}). Detén el servidor, cierra todo lo que use sus archivos y vuelve a intentarlo. No se ha eliminado nada.",

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge, Button, Hint, NewDot, Section, type BadgeTone } from '@/components/ui/primitives';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { Modal } from '@/components/ui/Modal';
 import { Icon } from '@/components/Icon';
 import { useAction } from '@/lib/action';
@@ -479,28 +480,23 @@ export function ProjectConfigSection({
           void applyChanges([item.key], [confirmed]);
         }}
       />
-      <Modal
-        open={confirmOverwrite}
-        onClose={() => setConfirmOverwrite(false)}
-        title={t('siteDetail.projectConfig.exportOverwriteTitle')}
-      >
-        <p className="mb-4 text-sm text-muted-foreground">{t('siteDetail.projectConfig.exportOverwriteConfirm')}</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onClick={() => setConfirmOverwrite(false)}>
-            {t('siteDetail.projectConfig.cancel')}
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              setConfirmOverwrite(false);
-              void exportFile(true);
-            }}
-          >
-            {t('siteDetail.projectConfig.overwrite')}
-          </Button>
-        </div>
-      </Modal>
+      <ExportOverwriteModal open={confirmOverwrite} onClose={() => setConfirmOverwrite(false)} onConfirm={() => void exportFile(true)} />
     </>
+  );
+}
+
+/** "Replace envkit.json?": the app's own confirm, which opens on Cancel, so Enter replaces nothing. */
+export function ExportOverwriteModal({ open, onClose, onConfirm }: { open: boolean; onClose: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <ConfirmModal
+      open={open}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      title={t('siteDetail.projectConfig.exportOverwriteTitle')}
+      message={t('siteDetail.projectConfig.exportOverwriteConfirm')}
+      confirmLabel={t('siteDetail.projectConfig.overwrite')}
+    />
   );
 }
 
@@ -540,7 +536,7 @@ export function CommandConfirmModal({
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" onClick={onClose} autoFocus>
           {t('siteDetail.projectConfig.cancel')}
         </Button>
         <Button
