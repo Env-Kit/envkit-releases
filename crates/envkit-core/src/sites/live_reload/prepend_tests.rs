@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::{sites_php, Setting, PREPEND_PHP};
+use super::{sites_php, skip_admin_php, Setting, PREPEND_PHP};
 use crate::settings::config::Site;
 
 /// What a browser sends for a page.
@@ -26,7 +26,7 @@ impl Php {
         let exe = crate::test_engine::php_cgi()?;
         let dir = tempfile::tempdir().unwrap();
         let php = Php { exe, dir };
-        let site = Site { name: "shop".into(), root: php.root(), live_reload: Some(Setting { enabled: true, database: false }), ..Default::default() };
+        let site = Site { name: "shop".into(), root: php.root(), live_reload: Some(Setting { enabled: true, database: false, ..Default::default() }), ..Default::default() };
         std::fs::write(php.root().join("prepend.php"), PREPEND_PHP).unwrap();
         std::fs::write(php.root().join("sites.php"), sites_php(&[site])).unwrap();
         Some(php)
@@ -240,5 +240,28 @@ fn a_download_bigger_than_the_memory_limit_is_whole() {
         let code = format!("<?php header('Content-Type: {kind}'); for ($i = 0; $i < 200; $i++) {{ echo str_repeat('x', 1 << 20); }}");
         let got = php.answer(true, &code, &[""], &[]);
         assert_eq!(got.iter().filter(|b| **b == b'x').count() / (1 << 20), 200, "{kind}: {}", String::from_utf8_lossy(&got[got.len().saturating_sub(300)..]));
+    }
+}
+
+/// WordPress: a save in the editor of the theme reloaded a dashboard tab with unsaved changes in it.
+#[test]
+fn a_wordpress_dashboard_can_be_left_alone() {
+    let Some(php) = Php::new() else { return };
+    let home = "<html><head></head><body>home</body></html>";
+    let admin = php.root().join("wp-admin").join("post.php");
+    std::fs::create_dir_all(admin.parent().unwrap()).unwrap();
+    std::fs::write(&admin, home).unwrap();
+    let admin = admin.to_string_lossy().into_owned();
+    let has = |env: &[(&str, &str)]| String::from_utf8_lossy(&php.answer(true, home, &[], env)).contains(SCRIPT);
+    let dashboard = [("SCRIPT_FILENAME", admin.as_str())];
+    let referer = ("HTTP_REFERER", "https://shop.test/wp-admin/post.php?post=5&action=edit");
+    let frame = [("HTTP_SEC_FETCH_DEST", "iframe"), referer];
+    let link = [("HTTP_SEC_FETCH_DEST", "document"), referer];
+    let other_frame = [("HTTP_SEC_FETCH_DEST", "iframe"), ("HTTP_REFERER", "https://shop.test/?back=/wp-admin/")];
+    for skip_admin in [false, true] {
+        let site = Site { name: "shop".into(), root: php.root(), live_reload: Some(Setting { enabled: true, database: false, skip_admin }), ..Default::default() };
+        std::fs::write(php.root().join("skip-admin.php"), skip_admin_php(&[site])).unwrap();
+        assert_eq!((has(&dashboard), has(&frame)), (!skip_admin, !skip_admin), "the dashboard and what it frames, {skip_admin}");
+        assert!(has(&[]) && has(&link) && has(&other_frame), "the site itself, {skip_admin}");
     }
 }

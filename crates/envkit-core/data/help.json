@@ -528,6 +528,7 @@
    "Open a PHP site → Overview and turn on \"Auto-refresh browser\".",
    "The first site you enable (and the last you disable) restarts PHP once, so a few requests may briefly fail.",
    "Reload the site tab once; from then on every saved .php, .blade.php, .css, .js, image or template file reloads it (vendor/, node_modules/, storage/ and uploads are ignored).",
+   "WordPress: \"Don't reload the WordPress dashboard\" keeps the dashboard's tabs as they are, so unsaved changes there are not lost (MCP: skipAdmin).",
    "It is off for visitors while the site is shared.",
    "While a Laravel Vite dev server runs (`npm run dev`), Vite keeps handling reloads itself and EnvKit stays out of the way. Not available for Node/proxy sites, sites with Custom config, or sites served by Laravel Octane (use Octane's own --watch).",
    "Optional \"Also reload on database changes\" (MCP: set_site_live_reload with database: true): after a save in the site's dashboard (WordPress admin, Laravel/Filament) the site's OTHER open tabs reload; the tab you saved in is left alone. Background requests (WordPress heartbeat, cron, autosave, Livewire polling, login) are ignored. Changes made outside the site (phpMyAdmin, artisan, tinker) do not trigger it."

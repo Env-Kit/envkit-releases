@@ -42,6 +42,9 @@ pub struct Setting {
     pub enabled: bool,
     #[serde(default)]
     pub database: bool,
+    /// WordPress: the dashboard's tabs are left alone (an unsaved post would be lost).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_admin: bool,
 }
 
 /// Whether the site's kind can have auto-refresh: PHP sites served from disk. Node sites have
@@ -103,6 +106,12 @@ pub fn sites_php(sites: &[Site]) -> String {
     format!("<?php\n// EnvKit browser auto-refresh: site roots → site names. Generated, do not edit.\nreturn {body};\n")
 }
 
+/// The sites whose WordPress dashboard doesn't reload.
+pub fn skip_admin_php(sites: &[Site]) -> String {
+    let list: String = sites.iter().filter(|s| wanted(s) && s.live_reload.as_ref().is_some_and(|l| l.skip_admin)).map(|s| format!("    {} => true,\n", php_quoted(&s.name))).collect();
+    format!("<?php\n// EnvKit browser auto-refresh: sites whose WordPress dashboard is left alone. Generated, do not edit.\nreturn [\n{list}];\n")
+}
+
 /// The sites that also reload on database changes, and how to reach EnvKit.
 pub fn db_php(sites: &[Site], token: &str, port: u16) -> String {
     let entries: Vec<String> = sites.iter().filter(|s| db_wanted(s)).map(|s| format!("        {} => true,", php_quoted(&s.name))).collect();
@@ -125,7 +134,7 @@ pub fn token(data: &DataDir) -> String {
     t
 }
 
-/// prepend.php + sites.php + db.php, on EVERY apply: prepend.php must exist whenever a php.ini
+/// prepend.php + sites.php + skip-admin.php + db.php, on EVERY apply: prepend.php must exist whenever a php.ini
 /// could still name it (an empty map makes it a no-op).
 pub fn write_files(data: &DataDir, sites: &[Site]) -> Result<(), String> {
     let d = dir(data);
@@ -139,6 +148,7 @@ pub fn write_files(data: &DataDir, sites: &[Site]) -> Result<(), String> {
     };
     write("prepend.php", PREPEND_PHP)?;
     write("sites.php", &sites_php(sites))?;
+    write("skip-admin.php", &skip_admin_php(sites))?;
     let token = if sites.iter().any(db_wanted) { token(data) } else { String::new() };
     write("db.php", &db_php(sites, &token, port()))
 }
@@ -757,7 +767,7 @@ mod tests {
 
     #[test]
     fn generated_php() {
-        let site = Site { name: "o'brien".into(), root: PathBuf::from("/srv/a"), live_reload: Some(Setting { enabled: true, database: true }), ..Default::default() };
+        let site = Site { name: "o'brien".into(), root: PathBuf::from("/srv/a"), live_reload: Some(Setting { enabled: true, database: true, ..Default::default() }), ..Default::default() };
         let off = Site { name: "b".into(), root: PathBuf::from("/srv/b"), ..Default::default() };
         let s = sites_php(&[site.clone(), off.clone()]);
         assert!(s.contains("'/srv/a' => 'o\\'brien',") && !s.contains("/srv/b"), "{s}");
@@ -777,7 +787,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().canonicalize().unwrap();
         let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
-        let site = Site { name: "shop".into(), root: root.clone(), live_reload: Some(Setting { enabled: true, database: false }), ..Default::default() };
+        let site = Site { name: "shop".into(), root: root.clone(), live_reload: Some(Setting { enabled: true, database: false, ..Default::default() }), ..Default::default() };
         let (prepend, page) = (root.join("prepend.php"), root.join("index.php"));
         std::fs::write(&prepend, PREPEND_PHP).unwrap();
         std::fs::write(root.join("sites.php"), sites_php(&[site])).unwrap();
@@ -863,7 +873,7 @@ mod tests {
         let data = DataDir::new(d.path().join("data"));
         let root = d.path().join("site");
         std::fs::create_dir_all(&root).unwrap();
-        let site = Site { name: "wp".into(), root, live_reload: Some(Setting { enabled: true, database: true }), ..Default::default() };
+        let site = Site { name: "wp".into(), root, live_reload: Some(Setting { enabled: true, database: true, ..Default::default() }), ..Default::default() };
         write_files(&data, std::slice::from_ref(&site)).unwrap();
         let tok = token(&data);
         assert!(std::fs::read_to_string(dir(&data).join("db.php")).unwrap().contains(&tok));
@@ -879,7 +889,7 @@ mod tests {
         assert!(got.contains(r#"event: db-change
 data: {"pages":["https://wp.test/wp-admin/post.php"],"site":"wp"}"#) || got.contains(r#"data: {"site":"wp","pages":["https://wp.test/wp-admin/post.php"]}"#), "{got}");
         // Off: the same save reloads nothing.
-        let off = Site { live_reload: Some(Setting { enabled: true, database: false }), ..site };
+        let off = Site { live_reload: Some(Setting { enabled: true, database: false, ..Default::default() }), ..site };
         m.sync(std::slice::from_ref(&off)).unwrap();
         post(port, &tok, body).await;
         assert!(!read_until(&mut tab, "event: db-change", 2).await.contains("db-change"));
@@ -891,7 +901,7 @@ data: {"pages":["https://wp.test/wp-admin/post.php"],"site":"wp"}"#) || got.cont
         let d = tempfile::tempdir().unwrap();
         let root = d.path().to_path_buf();
         std::fs::create_dir_all(root.join("vendor")).unwrap();
-        let site = Site { name: "app".into(), root: root.clone(), live_reload: Some(Setting { enabled: true, database: false }), ..Default::default() };
+        let site = Site { name: "app".into(), root: root.clone(), live_reload: Some(Setting { enabled: true, database: false, ..Default::default() }), ..Default::default() };
         let (m, port) = started(&DataDir::new(root.join(".envkit-test-data")), &site);
         assert_eq!(m.status(&site), "watching");
         let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();

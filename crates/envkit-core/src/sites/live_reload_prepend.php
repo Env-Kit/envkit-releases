@@ -91,9 +91,19 @@ if (in_array($__envkitLiveMethod, ['POST', 'PUT', 'PATCH', 'DELETE'], true) && f
     }
     unset($__envkitLiveDb);
 }
+// "Don't reload the WordPress dashboard": its pages, and a page of the site that one of them shows
+// in a frame (a page builder's canvas), get no script, so nothing unsaved there is lost.
+$__envkitLiveAdmin = isset($_SERVER['SCRIPT_FILENAME']) && stripos(str_replace('\\', '/', (string) $_SERVER['SCRIPT_FILENAME']), '/wp-admin/') !== false
+    || isset($_SERVER['HTTP_SEC_FETCH_DEST'], $_SERVER['HTTP_REFERER']) && $_SERVER['HTTP_SEC_FETCH_DEST'] === 'iframe'
+        && stripos((string) parse_url((string) $_SERVER['HTTP_REFERER'], PHP_URL_PATH), '/wp-admin/') !== false;
+if ($__envkitLiveAdmin) {
+    $__envkitLiveSkip = @include __DIR__ . '/skip-admin.php';
+    $__envkitLiveAdmin = is_array($__envkitLiveSkip) && !empty($__envkitLiveSkip[$__envkitLiveSite]);
+    unset($__envkitLiveSkip);
+}
 // The reload script goes into a page the browser shows. Browsers ask for one with `text/html`; a
 // piece of a page that htmx, Livewire, Inertia, Turbo or jQuery puts into an open one is left alone.
-if ($__envkitLiveMethod !== 'HEAD'
+if (!$__envkitLiveAdmin && $__envkitLiveMethod !== 'HEAD'
     && stripos(isset($_SERVER['HTTP_ACCEPT']) ? (string) $_SERVER['HTTP_ACCEPT'] : '', 'text/html') !== false
     && !array_intersect_key($_SERVER, ['HTTP_HX_REQUEST' => 1, 'HTTP_X_LIVEWIRE' => 1, 'HTTP_X_INERTIA' => 1, 'HTTP_X_PJAX' => 1, 'HTTP_TURBO_FRAME' => 1])
     && strcasecmp(isset($_SERVER['HTTP_X_REQUESTED_WITH']) ? (string) $_SERVER['HTTP_X_REQUESTED_WITH'] : '', 'XMLHttpRequest') !== 0
@@ -184,4 +194,4 @@ if ($__envkitLiveMethod !== 'HEAD'
     }
     unset($__envkitLiveSize, $__envkitLiveOver, $__envkitLiveOb);
 }
-unset($__envkitLiveMethod, $__envkitLiveSite);
+unset($__envkitLiveMethod, $__envkitLiveSite, $__envkitLiveAdmin);

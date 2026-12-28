@@ -2982,6 +2982,14 @@ pub async fn live_reload_round(c: &Client, data: &Path, site: &str, curl: &[&str
     let sites = c.call("sites.setLiveReload", json!({ "name": site, "database": true })).await.unwrap();
     let me = sites.as_array().unwrap().iter().find(|s| s["name"] == site).unwrap().clone();
     assert_eq!(me["liveReload"], json!({ "enabled": true, "database": true }), "{me}");
+    // The WordPress dashboard left alone: kept next to the other two, and gone again.
+    for on in [true, false] {
+        let sites = c.call("sites.setLiveReload", json!({ "name": site, "skipAdmin": on })).await.unwrap();
+        let me = sites.as_array().unwrap().iter().find(|s| s["name"] == site).unwrap().clone();
+        let want = if on { json!({ "enabled": true, "database": true, "skip_admin": true }) } else { json!({ "enabled": true, "database": true }) };
+        assert_eq!(me["liveReload"], want);
+        assert_eq!(std::fs::read_to_string(data.join("generated/live-reload/skip-admin.php")).unwrap().contains(&format!("'{site}'")), on);
+    }
     let open_stream = || {
         Command::new(curl[0])
             .args(&curl[1..])
