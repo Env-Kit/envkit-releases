@@ -142,7 +142,7 @@ pub fn explain_add_error(out: &str) -> String {
 pub fn explain_long_path(out: &str) -> Option<String> {
     const REFUSED: &str = ": Filename too long";
     let line = out.split(['\r', '\n']).find(|l| l.trim_end().ends_with(REFUSED))?;
-    let file = Regex::new(r"^(?:error: unable to create file |fatal: cannot create directory at ')(.+?)'?: Filename too long\s*$").ok()?.captures(line).map(|c| format!(": {}", &c[1])).unwrap_or_default();
+    let file = Regex::new(r"^(?:error: unable to create file (.+)|fatal: cannot create directory at '(.+)'): Filename too long\s*$").ok()?.captures(line).and_then(|c| c.get(1).or(c.get(2))).map(|m| format!(": {}", m.as_str())).unwrap_or_default();
     Some(format!("Git could not check out this branch: with the worktree's folder in front, a path in it is longer than Git for Windows allows by default{file}\nTo allow long paths in this repository, run this in the site's folder, then try again: git config core.longpaths true"))
 }
 
@@ -686,6 +686,11 @@ mod tests {
         let told = explain_long_path(out).unwrap();
         assert!(told.contains(": app/tests/Отчёт за год.json\n") && told.ends_with(": git config core.longpaths true"), "{told}");
         assert!(!told.contains("Updating files"), "{told}");
+        // git quotes a folder and not a file: an apostrophe at the end of a file is its own.
+        for (line, name) in [("error: unable to create file docs/the users'", "docs/the users'"), ("fatal: cannot create directory at 'docs/the users'", "docs/the users")] {
+            let told = explain_long_path(&format!("{line}: Filename too long")).unwrap();
+            assert!(told.contains(&format!(": {name}\n")), "{told}");
+        }
         for channel in ["sites:createWorktree", "create_worktree_site"] {
             assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:{channel}': Error: {told}")), "{channel}");
         }
