@@ -258,6 +258,7 @@ export default {
         restoreLeftEmpty: "The restore failed, and no copy of the data from before was kept, so “{{name}}” is now empty or incomplete. Reason: {{reason}}",
         dbVersionNotSetUp: "{{server}} is not set up in EnvKit. Choose another version.",
         savedAsUtf16: "EnvKit left {{file}} alone, because it is saved as UTF-16. Save it as UTF-8 in your editor, then try again.",
+        writeDenied: "EnvKit couldn’t write {{file}}: permission denied. Check that the file isn’t read-only and that no other program or antivirus blocks it, then try again.",
         phpVersionMissing: "PHP {{version}} is not installed, and {{site}} is set to it. Install it from Services → PHP, or pick another PHP version for the site.",
         uninstallDataBeside: "{{service}} was not uninstalled: its databases are in {{folder}}, and EnvKit won’t delete them there. Uninstall it without deleting the data. Nothing was removed.",
         uninstallInUse: "{{service}} was not uninstalled: {{folder}} could not be moved ({{reason}}). Stop the server, close anything that uses its files, then try again. Nothing was removed.",

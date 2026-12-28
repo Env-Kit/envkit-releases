@@ -10,7 +10,7 @@ vi.mock('@/components/ui/Modal', () => ({
 }));
 vi.mock('@/lib/envkit', () => ({ envkit: { projectConfig: {}, sitesActions: {} } }));
 
-const { CommandConfirmModal, commandConfirmText } = await import('../ProjectConfigSection');
+const { CommandConfirmModal, ExportOverwriteModal, commandConfirmText } = await import('../ProjectConfigSection');
 
 const item = (extra: Partial<ProjectConfigPlanItem>): ProjectConfigPlanItem => ({
   kind: 'process',
@@ -47,5 +47,19 @@ describe('process command confirm (#265)', () => {
     // The engine's own text wins when it sends one.
     expect(commandConfirmText(item({ env: { A: '1' }, confirm: 'npm run dev\nenv: A=1' }))).toBe('npm run dev\nenv: A=1');
     expect(commandConfirmText(item({ command: undefined }))).toBeNull();
+  });
+});
+
+// Without a focused button, focus sat on the dialog's X, and Enter closed the question without a word.
+describe('the questions of Project config open on Cancel', () => {
+  const buttons = (html: string) => [...html.matchAll(/<button([^>]*)>/g)].map((m) => /autofocus/i.test(m[1]!));
+  const noop = () => {};
+
+  it('Replace envkit.json?', () => {
+    expect(buttons(renderToStaticMarkup(createElement(ExportOverwriteModal, { open: true, onClose: noop, onConfirm: noop })))).toEqual([true, false]);
+  });
+
+  it('a process command', () => {
+    expect(buttons(renderToStaticMarkup(createElement(CommandConfirmModal, { item: item({}), onClose: noop, onConfirm: noop })))).toEqual([true, false]);
   });
 });

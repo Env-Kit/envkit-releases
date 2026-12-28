@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { prettifyError } from '../pretty-error';
 import { localeLoaders, resources } from '../locales';
 
-/** What the engine says (db_server.rs, db_snapshots.rs, atomic.rs, site_php.rs, installer.rs), and what the window must keep of it. */
+/** What the engine says (db_server.rs, db_snapshots.rs, atomic.rs, project_config.rs, site_php.rs, installer.rs), and what the window must keep of it. */
 const REFUSALS: [key: string, said: string, keeps: string[]][] = [
   ['ux.error.snapshotFailed', 'The snapshot failed, so nothing was dropped: mariadb-dump.exe: Got error: 1356: "View \'shop.v\' references invalid table(s)" when using LOCK TABLES', ["View 'shop.v' references invalid table(s)"]],
   ['ux.error.snapshotFailed', 'The snapshot failed, so nothing was dropped: D:\\x: Access is denied. (os error 5)', ['Access is denied']],
@@ -11,6 +11,8 @@ const REFUSALS: [key: string, said: string, keeps: string[]][] = [
   ['ux.error.restoreLeftEmpty', 'Failed to restore "shop" from 20261224-101500: ERROR 1064 (42000) at line 3: You have an error\nnear \'x\'\nat line 1 The database was emptied for the restore and no copy of it was kept, so it is now empty or incomplete.', ['shop', 'ERROR 1064 (42000) at line 3']],
   ['ux.error.dbVersionNotSetUp', 'MySQL 9.9 is not set up in EnvKit.', ['MySQL 9.9']],
   ['ux.error.savedAsUtf16', 'C:\\data\\php.ini: it is saved as UTF-16, so EnvKit left it alone. Save it as UTF-8 in your editor', ['C:\\data\\php.ini', 'UTF-8']],
+  ['ux.error.writeDenied', "Couldn't write C:\\sites\\my shop\\envkit.json: Access is denied. (os error 5)", ['C:\\sites\\my shop\\envkit.json']],
+  ['ux.error.writeDenied', "Couldn't write /home/me/shop/envkit.json: Permission denied (os error 13)", ['/home/me/shop/envkit.json']],
   ['ux.error.phpVersionMissing', 'PHP 8.2.30 is not installed, and shop is set to it. Install it from Services → PHP, or pick another PHP version for the site.', ['PHP 8.2.30', 'shop']],
   ['ux.error.uninstallDataBeside', "Couldn't uninstall mysql 8.4.3: its databases are in C:\\m\\data, next to the program files, so EnvKit won't delete them. Uninstall without deleting the data instead. Nothing was removed.", ['MySQL 8.4.3', 'C:\\m\\data']],
   ['ux.error.uninstallDataBeside', "Couldn't uninstall mysql 11.4.2: its data folder C:\\m\\data is not a plain folder inside the version's folder, so EnvKit won't delete it. Uninstall without deleting the data instead. Nothing was removed.", ['MariaDB 11.4.2', 'C:\\m\\data']],

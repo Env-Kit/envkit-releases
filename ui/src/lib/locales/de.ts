@@ -258,6 +258,7 @@ export default {
         restoreLeftEmpty: "Die Wiederherstellung ist fehlgeschlagen, und es wurde keine Kopie der vorherigen Daten behalten. „{{name}}“ ist jetzt leer oder unvollständig. Grund: {{reason}}",
         dbVersionNotSetUp: "{{server}} ist in EnvKit nicht eingerichtet. Wähle eine andere Version.",
         savedAsUtf16: "EnvKit hat {{file}} nicht geändert, weil die Datei als UTF-16 gespeichert ist. Speichere sie in deinem Editor als UTF-8 und versuche es erneut.",
+        writeDenied: "EnvKit konnte {{file}} nicht schreiben: Zugriff verweigert. Prüfe, ob die Datei schreibgeschützt ist oder ein anderes Programm oder ein Virenscanner sie blockiert, und versuche es erneut.",
         phpVersionMissing: "PHP {{version}} ist nicht installiert, aber für {{site}} eingestellt. Installiere es unter Dienste → PHP oder wähle für die Site eine andere PHP-Version.",
         uninstallDataBeside: "{{service}} wurde nicht deinstalliert: Die Datenbanken liegen in {{folder}}, und EnvKit löscht sie dort nicht. Deinstalliere ohne die Daten zu löschen. Es wurde nichts entfernt.",
         uninstallInUse: "{{service}} wurde nicht deinstalliert: {{folder}} konnte nicht verschoben werden ({{reason}}). Stoppe den Server, schließe alles, was seine Dateien benutzt, und versuche es erneut. Es wurde nichts entfernt.",
