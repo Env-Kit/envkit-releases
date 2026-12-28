@@ -9445,19 +9445,15 @@ impl Engine {
 
     /// Electron's SiteReverbManager unit: `php artisan reverb:start` on the site's port, in the
     /// app folder, with the site's PHP; restarted when the port or PHP changes.
-    fn wanted_reverb(&self, site: &crate::settings::config::Site) -> Option<(String, String, Prepare)> {
+    fn wanted_reverb(&self, site: &crate::settings::config::Site) -> Result<Option<(String, String, Prepare)>, String> {
         if !crate::sites::reverb::should_run(site) {
-            return None;
+            return Ok(None);
         }
-        let port = crate::sites::reverb::port(site)?;
+        let Some(port) = crate::sites::reverb::port(site) else { return Ok(None) };
         let logs = self.data.logs().join("sites").join(&site.name);
-        let (php, ini) = match self.site_php_or_default(site, "Reverb", Some(&logs.join("reverb.log"))) {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::warn!(site = %site.name, "Reverb can't run: {e}");
-                return None;
-            }
-        };
+        let (php, ini) = self
+            .site_php_or_default(site, "Reverb", Some(&logs.join("reverb.log")))
+            .inspect_err(|e| tracing::warn!(site = %site.name, "Reverb can't run: {e}"))?;
         let unit = Self::reverb_unit(&site.name);
         let _ = std::fs::create_dir_all(&logs);
         let mut args: Vec<String> = ini.as_ref().map(|i| vec!["-c".to_string(), i.to_string_lossy().into_owned()]).unwrap_or_default();
@@ -9483,7 +9479,7 @@ impl Engine {
         };
         let sig = command_env::signature(site, json!({ "php": self.php_in_signature(site), "port": port }).to_string());
         let spec = Arc::new(spec);
-        Some((unit, sig, Arc::new(move || Ok((*spec).clone()))))
+        Ok(Some((unit, sig, Arc::new(move || Ok((*spec).clone())))))
     }
 
     /// getSiteReverbStatus: the unit's state, or stopped.
@@ -9632,19 +9628,15 @@ impl Engine {
     /// Electron's SiteOctaneManager unit: `php artisan octane:start` on the site's port, in the
     /// app folder, with the site's PHP first on PATH (RoadRunner's workers run `php`); restarted
     /// when the port, server, workers or PHP change.
-    fn wanted_octane(&self, site: &crate::settings::config::Site) -> Option<(String, String, Prepare)> {
+    fn wanted_octane(&self, site: &crate::settings::config::Site) -> Result<Option<(String, String, Prepare)>, String> {
         if !crate::sites::octane::should_run(site) || crate::sites::octane::unsupported_reason().is_some() {
-            return None;
+            return Ok(None);
         }
-        let port = crate::sites::octane::port(site)?;
+        let Some(port) = crate::sites::octane::port(site) else { return Ok(None) };
         let logs = self.data.logs().join("sites").join(&site.name);
-        let (php, ini) = match self.site_php_or_default(site, "Octane", Some(&logs.join("octane.log"))) {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::warn!(site = %site.name, "Octane can't run: {e}");
-                return None;
-            }
-        };
+        let (php, ini) = self
+            .site_php_or_default(site, "Octane", Some(&logs.join("octane.log")))
+            .inspect_err(|e| tracing::warn!(site = %site.name, "Octane can't run: {e}"))?;
         let unit = Self::octane_unit(&site.name);
         let _ = std::fs::create_dir_all(&logs);
         let mut args: Vec<String> = ini.as_ref().map(|i| vec!["-c".to_string(), i.to_string_lossy().into_owned()]).unwrap_or_default();
@@ -9687,7 +9679,7 @@ impl Engine {
         };
         let sig = command_env::signature(site, json!({ "php": self.php_in_signature(site), "args": args }).to_string());
         let spec = Arc::new(spec);
-        Some((unit, sig, Arc::new(move || Ok((*spec).clone()))))
+        Ok(Some((unit, sig, Arc::new(move || Ok((*spec).clone())))))
     }
 
     /// getSiteOctaneStatus: the unit's state, or stopped.
@@ -10056,11 +10048,15 @@ impl Engine {
             }
         };
         wanted.extend(site.as_ref().map(|s| self.wanted_processes(s)).unwrap_or_default());
-        if let Some(r) = site.as_ref().and_then(|s| self.wanted_reverb(s)) {
-            wanted.push(r);
-        }
-        if let Some(o) = site.as_ref().and_then(|s| self.wanted_octane(s)) {
-            wanted.push(o);
+        // Those of the two that can't run, each with why.
+        let mut unable = std::collections::BTreeMap::new();
+        if let Some(s) = &site {
+            for (unit, made) in [(Self::reverb_unit(name), self.wanted_reverb(s)), (Self::octane_unit(name), self.wanted_octane(s))] {
+                match made {
+                    Ok(w) => wanted.extend(w),
+                    Err(e) => drop(unable.insert(unit, e)),
+                }
+            }
         }
         let current = self.worker_units.lock().map(|mut m| m.remove(name)).ok().flatten().unwrap_or_default();
         let mut down = vec![];
@@ -10074,7 +10070,7 @@ impl Engine {
             if !wanted.iter().any(|(u, s, _)| u == unit && s == sig) {
                 let _ = self.supervisor.remove(unit).await;
             }
-            if let Some(why) = no_workers.as_ref().filter(|_| up && !wanted.iter().any(|(u, ..)| u == unit)) {
+            if let Some(why) = unable.get(unit).or(no_workers.as_ref()).filter(|_| up && !wanted.iter().any(|(u, ..)| u == unit)) {
                 down.push((unit.clone(), why.clone()));
             }
         }
@@ -10264,6 +10260,12 @@ impl Engine {
     /// Replaces a site's variables. What runs for the site and is on starts again with them; what
     /// is stopped stays stopped, and a script or terminal that is open keeps what it started with.
     pub async fn set_site_command_env(&self, name: &str, env: &Value) -> Result<Value, String> {
+        // One start run from the first moment: a Stop all during the save also ends the restarts
+        // the save has not asked for yet.
+        self.supervisor.start_run(self.save_command_env(name, env)).await
+    }
+
+    async fn save_command_env(&self, name: &str, env: &Value) -> Result<Value, String> {
         let next = command_env::normalize(env)?;
         // Saving and starting again are one step: a save that came in between would find nothing to
         // start again, and what the first one then starts would keep the older variables.
@@ -10282,14 +10284,17 @@ impl Engine {
             s.env = next.clone();
             Ok(())
         }).map_err(|e| e.to_string())?;
-        let mut down = self.supervisor.start_run(self.sync_workers_run(name, SyncStart::OnlyUp)).await;
+        let mut down = self.sync_workers_run(name, SyncStart::OnlyUp).await;
         // Let go here: a dev server can take minutes to answer. It, or the production server of a
         // Node site, reads the config when it starts, so its last start has the last save.
         drop(one);
         let server = dev_unit(name);
         if self.unit_is_up(&server) {
             if let Err(e) = self.supervisor.restart(&server).await.and_then(restarted_or_stopped) {
-                down.push((server, e));
+                // Refused after a Stop all: it is stopped, as the user asked.
+                if !self.supervisor.run_cancelled() {
+                    down.push((server, e));
+                }
             }
         }
         self.emit_sites();

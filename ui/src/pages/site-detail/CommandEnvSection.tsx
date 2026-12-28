@@ -26,9 +26,10 @@ const asText = (rows: CommandVar[]) =>
 
 /**
  * The environment variables every command EnvKit starts for the site gets. They are read on their
- * own, not with the site's details: the values can be secrets.
+ * own, not with the site's details: the values can be secrets. `onApplied` reads those details
+ * again after a save, which starts the site's programs again.
  */
-export function CommandEnvSection({ name, php }: { name: string; php: boolean }) {
+export function CommandEnvSection({ name, php, onApplied }: { name: string; php: boolean; onApplied: () => Promise<void> | void }) {
   const { t } = useTranslation();
   const [saved, setSaved] = useState<Record<string, string> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -39,7 +40,7 @@ export function CommandEnvSection({ name, php }: { name: string; php: boolean })
   }, [name]);
   useEffect(load, [load]);
 
-  if (saved) return <CommandEnvForm name={name} php={php} saved={saved} onSaved={setSaved} />;
+  if (saved) return <CommandEnvForm name={name} php={php} saved={saved} onSaved={setSaved} onApplied={onApplied} />;
   if (!loadError) return null;
   return (
     <Section title={t('siteDetail.commandEnv.title')}>
@@ -62,11 +63,13 @@ function CommandEnvForm({
   php,
   saved,
   onSaved,
+  onApplied,
 }: {
   name: string;
   php: boolean;
   saved: Record<string, string>;
   onSaved: (env: Record<string, string>) => void;
+  onApplied: () => Promise<void> | void;
 }) {
   const { t } = useTranslation();
   const { runAction, isBusy } = useAction();
@@ -114,6 +117,9 @@ function CommandEnvForm({
           const now = await envkit.site.commandEnv(name).catch(() => null);
           if (now && asText(toDrafts(now)) === asText(toDrafts(sent))) took(now);
           throw e;
+        } finally {
+          // Also after an error: a server that ran and did not come back is no longer running.
+          void onApplied();
         }
         toast.success(t('siteDetail.commandEnv.saved'));
       },

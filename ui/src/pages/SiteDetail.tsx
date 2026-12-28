@@ -1486,7 +1486,7 @@ function SiteDetailPage({ name }: { name: string }) {
           {laravelTools && <LaravelDevSection name={name} detail={detail} onSaved={load} />}
           {isLaravel && <WorkersSection name={name} detail={detail} onSaved={load} />}
           {!isProxy && <ProcessesSection name={name} detail={detail} onSaved={load} />}
-          {!isProxy && <CommandEnvSection key={name} name={name} php={!isNode} />}
+          {!isProxy && <CommandEnvSection key={name} name={name} php={!isNode} onApplied={load} />}
           {!isNode && !isProxy && <LiveReloadSection name={name} detail={detail} onSaved={load} />}
           {!isNode && !isProxy && <XdebugBreakpointsSection detail={detail} onSaved={load} />}
           {workerModeOffered(detail) && (

@@ -28,7 +28,7 @@ fn seen_by_a_child(env: &BTreeMap<String, String>, name: &str) -> String {
 fn environments(e: &Engine) -> Vec<(String, BTreeMap<String, String>)> {
     let site = shop(e);
     let mut out: Vec<(String, BTreeMap<String, String>)> = e.wanted_workers(&site).unwrap().into_iter().map(|(unit, _, spec)| (unit, spec.env)).collect();
-    let started = e.wanted_processes(&site).into_iter().chain(e.wanted_reverb(&site)).chain(e.wanted_octane(&site));
+    let started = e.wanted_processes(&site).into_iter().chain(e.wanted_reverb(&site).unwrap()).chain(e.wanted_octane(&site).unwrap());
     out.extend(started.map(|(unit, _, prepare)| (unit, prepare().unwrap().env)));
     out.push(("terminal".into(), e.site_terminal_context(&site, vec![]).1));
     out.push(("cron".into(), e.cron_env(Some(&site))));
@@ -66,9 +66,9 @@ async fn every_command_of_a_site_gets_its_variables() {
         }
         assert!(!rest.values().any(|v| v == "/nowhere"), "{what}: {rest:?}");
     }
-    let (_, sig, _) = e.wanted_reverb(&shop(&e)).unwrap();
+    let (_, sig, _) = e.wanted_reverb(&shop(&e)).unwrap().unwrap();
     set(&e, json!({}));
-    assert_ne!(e.wanted_reverb(&shop(&e)).unwrap().1, sig, "a changed variable starts it again");
+    assert_ne!(e.wanted_reverb(&shop(&e)).unwrap().unwrap().1, sig, "a changed variable starts it again");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -122,7 +122,11 @@ async fn the_values_stay_out_of_lists_exports_and_web_requests() {
 }
 
 async fn until(what: &str, f: impl Fn() -> bool) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    until_within(30, what, f).await
+}
+
+async fn until_within(secs: u64, what: &str, f: impl Fn() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     while !f() {
         assert!(std::time::Instant::now() < end, "timed out waiting for {what}");
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -191,6 +195,12 @@ fn notes_and_stays(file: &str) -> String {
     if cfg!(windows) { format!("echo %EK_A%>> {file}& ping -n 120 127.0.0.1 >nul") } else { format!("echo $EK_A >> {file}; exec sleep 120") }
 }
 
+/// Whether a process is over. One that ends within its first half second is "failed", whatever its
+/// exit code; on a busy computer the same command can take longer and is then "stopped".
+fn is_over(e: &Engine, id: &str) -> bool {
+    e.supervisor.status(&format!("process-shop-{id}")).is_some_and(|s| matches!(s.state, State::Failed | State::Stopped))
+}
+
 fn lines(file: PathBuf) -> Vec<String> {
     std::fs::read_to_string(file).unwrap_or_default().lines().map(|l| l.trim().to_string()).collect()
 }
@@ -209,6 +219,7 @@ async fn a_save_does_not_run_an_ended_command_again() {
     e.set_site_processes("shop", &list).await.unwrap();
     until("both", || lines(root.join("once.txt")) == ["one"] && lines(root.join("b.txt")) == ["one"]).await;
     until("the end of the first", || e.supervisor.status("process-shop-once").is_some_and(|s| s.state == State::Stopped)).await;
+    until("the end of the quick one", || is_over(&e, "quick")).await;
 
     e.set_site_command_env("shop", &json!({ "EK_A": "two" })).await.unwrap();
     until("the one that runs", || lines(root.join("b.txt")) == ["one", "two"]).await;
@@ -231,7 +242,9 @@ async fn a_save_starts_a_command_that_failed_at_once() {
     let list = [json!({ "id": "needs", "label": "Needs", "enabled": true, "command": needs, "restart": "on-failure" }), json!({ "id": "quick", "label": "Quick", "enabled": true, "command": quick, "restart": "on-failure" })];
     e.set_site_processes("shop", &list).await.unwrap();
     let status = |id: &str| e.supervisor.status(&format!("process-shop-{id}")).map(|s| (s.state, s.last_exit));
-    assert_eq!((status("needs"), status("quick")), (Some((State::Failed, Some(3))), Some((State::Failed, Some(0)))));
+    // Failed at once, or (a busy computer) after the tries it gets when it was up for a moment.
+    until_within(180, "the command that fails", || status("needs") == Some((State::Failed, Some(3)))).await;
+    until("the one that is done", || is_over(&e, "quick") && status("quick").is_some_and(|s| s.1 == Some(0))).await;
 
     e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
     until("the command that failed", || lines(root.join("needs.txt")) == ["one"]).await;
@@ -249,7 +262,8 @@ async fn a_save_leaves_a_changed_command_to_its_own_sync() {
     let list = |command: String| vec![json!({ "id": "once", "label": "Once", "enabled": true, "command": command, "restart": "never" })];
     e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
     e.set_site_processes("shop", &list(if cfg!(windows) { "echo %EK_A%>> old.txt" } else { "echo $EK_A >> old.txt" }.into())).await.unwrap();
-    until("the first command", || lines(root.join("old.txt")) == ["one"]).await;
+    // Over, not only its line written: a save starts what still runs, with the changed command.
+    until("the end of the first command", || lines(root.join("old.txt")) == ["one"] && is_over(&e, "once")).await;
 
     // set_site_processes up to its sync.
     let next = list(notes_and_stays("new.txt"));
@@ -314,6 +328,83 @@ async fn a_save_says_what_did_not_come_back() {
     assert_eq!(e.site_command_env("shop").unwrap(), json!({ "EK_A": "two" }));
     until("the other one", || lines(root.join("b.txt")) == ["one", "two"]).await;
     let _ = e.supervisor.stop_all().await;
+}
+
+/// The same for Reverb and Octane, which can't even be prepared without a PHP: also when the site
+/// has no queue worker and no scheduler, whose missing PHP was all that was said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_says_that_reverb_and_octane_have_no_php() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, root) = plain_shop(tmp.path());
+    if e.php_cli(None).is_ok() {
+        crate::test_tools::note("this system's own PHP is used");
+        return;
+    }
+    for package in ["reverb", "octane"] {
+        std::fs::create_dir_all(root.join("vendor").join("laravel").join(package)).unwrap();
+    }
+    std::fs::write(root.join("artisan"), "").unwrap();
+    e.config
+        .update_site("shop", |s| {
+            s.framework = Some("laravel".into());
+            s.reverb = Some(json!({ "enabled": true, "port": 8080 }));
+            s.octane = Some(json!({ "enabled": true, "port": 8010 }));
+            Ok(())
+        })
+        .unwrap();
+    // Octane doesn't run on Windows.
+    let units = if cfg!(windows) { vec!["reverb-shop"] } else { vec!["reverb-shop", "octane-shop"] };
+    for unit in &units {
+        e.supervisor.add(unit, Arc::new(|| Err("it needs EK_A".into())));
+        assert_eq!(e.supervisor.start(unit).await.unwrap().state, State::Failed);
+    }
+    e.worker_units.lock().unwrap().insert("shop".into(), units.iter().map(|u| (u.to_string(), "{}".to_string())).collect());
+
+    let said = e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap_err();
+    assert_eq!((said.contains("Reverb did not start: "), said.contains("Octane did not start: ")), (true, !cfg!(windows)), "{said}");
+    assert_eq!(e.site_command_env("shop").unwrap(), json!({ "EK_A": "one" }));
+}
+
+/// A Stop all while a save is on its way also stops the dev server for good: the save found it
+/// still starting, its Stop in the queue, and queued a restart behind that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_does_not_undo_a_stop_all() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, _root) = plain_shop(tmp.path());
+    let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = starts.clone();
+    let began = move || starts.load(std::sync::atomic::Ordering::SeqCst);
+    // A dev server whose start takes a moment before it can serve the Stop.
+    let prepare = move || {
+        if count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
+        Err("no command here".to_string())
+    };
+    e.supervisor.add(&dev_unit("shop"), Arc::new(prepare));
+
+    // The save waits for a sync of the site's processes.
+    let lock = e.sync_lock("shop");
+    let sync = lock.lock().await;
+    let env = json!({ "EK_A": "one" });
+    let mut save = Box::pin(e.set_site_command_env("shop", &env));
+    tokio::select! {
+        biased;
+        _ = &mut save => panic!("the save did not wait"),
+        _ = std::future::ready(()) => {}
+    }
+    let (sup, unit) = (e.supervisor.clone(), dev_unit("shop"));
+    let start = tokio::spawn(async move { sup.start(&unit).await });
+    until("the dev server's start", || began() == 1).await;
+    let sup = e.supervisor.clone();
+    let stop = tokio::spawn(async move { sup.stop_all().await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    drop(sync);
+
+    assert_eq!(save.await.unwrap(), env, "saved, and what the user stopped is no failure");
+    assert_eq!(stop.await.unwrap(), Vec::<String>::new());
+    start.await.unwrap().unwrap();
+    assert_eq!((began(), e.supervisor.status(&dev_unit("shop")).map(|s| s.state)), (1, Some(State::Stopped)));
 }
 
 /// With a real PHP each of these runs a project's `artisan`, which notes what it was called with

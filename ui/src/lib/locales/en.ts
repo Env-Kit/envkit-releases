@@ -3612,7 +3612,7 @@ export default {
       },
       commandEnv: {
         title: 'Environment variables for commands',
-        intro: 'Every command EnvKit starts for this site gets these variables: workers, the scheduler, processes, Reverb, Octane, the dev server, scripts, cron jobs, artisan and the terminal. Only composer install runs without them when EnvKit prepares a project.',
+        intro: 'Every command EnvKit starts for this site gets these variables: workers, the scheduler, processes, Reverb, Octane, the dev server, scripts, cron jobs, artisan and the terminal. Only what EnvKit runs to prepare a project goes without them: composer install and, for Laravel, artisan key:generate, migrate and storage:link.',
         webNote: 'Web requests don’t get them. Pages served by PHP keep reading the project’s own .env file, so the site and its workers can end up with different settings. Only Octane and HydePHP’s live preview, which are commands, also answer requests with them.',
         empty: 'No variables yet. Add one, for example APP_ENV=local, which makes Laravel’s commands read .env.local.',
         add: 'Add variable',
@@ -3622,7 +3622,7 @@ export default {
         saved: 'Variables saved.',
         hint: 'Saving restarts the workers, processes and dev server that are running. Open terminals and running scripts get the change the next time you start them. A process’s own variables win over these. The values stay on this computer and are not written to envkit.json.',
         errors: {
-          name: 'Use letters, digits and underscores only, at most 128 characters, and don’t start with a digit.',
+          name: 'Use only the letters A–Z and a–z, digits and underscores, at most 128 characters, and don’t start with a digit.',
           reserved: 'EnvKit sets this variable itself: commands need it to find PHP, Node.js and other programs.',
           duplicate: 'This variable is already in the list.',
           value: 'The value must be one line of at most 4000 characters.',
