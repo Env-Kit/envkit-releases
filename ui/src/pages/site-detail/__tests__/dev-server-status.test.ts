@@ -10,7 +10,7 @@ vi.mock('@/components/ui/primitives', () => ({
   Callout: ({ title, children }: { title?: ReactNode; children?: ReactNode }) => createElement('div', { role: 'alert' }, title, children),
 }));
 
-const { DevServerFailure, devServerState, devServerTone } = await import('../DevServerStatus');
+const { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone } = await import('../DevServerStatus');
 const { portBoxValid } = await import('@/lib/port-text');
 
 const failed = {
@@ -34,6 +34,14 @@ describe('Site → Run → Dev server', () => {
     expect(devServerState(failed, false)).toBe('error');
     expect(devServerState(undefined, false)).toBe('stopped');
     expect(devServerTone('stopped')).toBe('stopped');
+  });
+
+  it('is starting during a restart and a save that starts it, not during one that only stores', () => {
+    const during = (key: string) => devServerStarting('shop', (k) => k === key);
+    expect(during(devRestartKey('shop'))).toBe(true);
+    expect(during(devSaveKey('shop', true))).toBe(true);
+    expect(during(devSaveKey('shop', false))).toBe(false);
+    expect(during(devSaveKey('other', true))).toBe(false);
   });
 
   it('takes the port the engine tells the user to set', () => {

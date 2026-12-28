@@ -72,7 +72,7 @@ import { GitSection } from './site-detail/GitSection';
 import { OverviewLogs } from './site-detail/OverviewLogs';
 import { HydeSection } from './site-detail/HydeSection';
 import { ServingSection } from './site-detail/ServingSection';
-import { DevServerFailure, devRestartKey, devServerState, devServerTone } from './site-detail/DevServerStatus';
+import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone } from './site-detail/DevServerStatus';
 import { SslSection } from './site-detail/SslSection';
 import { BackupsSection } from './site-detail/BackupsSection';
 import { ProjectConfigSection } from './site-detail/ProjectConfigSection';
@@ -375,8 +375,8 @@ function SiteDetailPage({ name }: { name: string }) {
   }, [load]);
 
   // A dev server on its way up (its start can take minutes) is read again until it runs or failed.
-  const devStarting = isBusy(devRestartKey(name));
-  const devSettling = devStarting || isBusy(`site-devserver-${name}`) || detail?.devServerStatus?.state === 'starting';
+  const devStarting = devServerStarting(name, isBusy);
+  const devSettling = devStarting || isBusy(devSaveKey(name, false)) || detail?.devServerStatus?.state === 'starting';
   useVisibilityPausedInterval(() => {
     if (devSettling) void load();
   }, 2000);
@@ -2201,7 +2201,7 @@ export function DevServerSection({
   const toast = useToast();
   const ds = detail.devServer;
   const enabled = Boolean(ds?.enabled);
-  const starting = isBusy(devRestartKey(name));
+  const starting = devServerStarting(name, isBusy);
   const status = devServerState(detail.devServerStatus, starting);
   const [port, setPort, portStored] = useSavedDraft(String(ds?.port ?? ''));
   const [script, setScript, scriptStored] = useSavedDraft(ds?.script ?? '');
@@ -2215,9 +2215,11 @@ export function DevServerSection({
       run: () => envkit.site.devTerminal(name),
     });
 
-  const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) =>
-    runAction({
-      key: `site-devserver-${name}`,
+  const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) => {
+    // One save at a time, though the two kinds have keys of their own.
+    if (isBusy(devSaveKey(name, true)) || isBusy(devSaveKey(name, false))) return undefined;
+    return runAction({
+      key: devSaveKey(name, Boolean(patch.enabled)),
       label: t('siteDetail.saveDevServer'),
       global: true,
       run: async () => {
@@ -2227,6 +2229,7 @@ export function DevServerSection({
         await onSaved();
       },
     });
+  };
 
   const dirty =
     port.trim() !== String(ds?.port ?? '') || script.trim() !== (ds?.script ?? '') || runtime !== (ds?.runtime ?? 'node');

@@ -14272,13 +14272,20 @@ impl Engine {
                 ports.contains(&p) && extra_binary(&self.data, Some(&section), id).is_some()
             })
         };
+        // MinIO and SILO are in neither list, and each has two ports.
+        let s3 = || {
+            [("minio", self.config.raw_section(MINIO_KEYS).or_else(|| Some(crate::services::silo::pristine_minio())), crate::services::silo::minio_ports as fn(&serde_json::Map<String, Value>) -> (u16, u16)), ("silo", self.config.raw_section(SILO_KEYS), crate::services::silo::silo_ports)]
+                .into_iter()
+                .filter_map(|(id, section, ports)| section.map(|s| (id, ports(&s), s)))
+                .any(|(id, (port, console), s)| [port, console].contains(&p) && s3_binary(&self.data, Some(&s), id).is_some())
+        };
         let ftp = || {
             let f = self.ftp_settings_now();
             f.enabled && (f.port == p || (f.passive_start..=f.passive_end).contains(&p))
         };
         let own = dev_unit(name);
         let runs = || self.supervisor.all().iter().any(|s| s.id != own && !matches!(s.state, State::Stopped | State::Failed) && s.ports.contains(&p));
-        dev_port_problem(cfg, name, p).or_else(|| (sites || cfg.mysql_instances.values().any(|i| i.port == p) || extras() || ftp() || runs()).then(|| dev_port_taken(p)))
+        dev_port_problem(cfg, name, p).or_else(|| (sites || cfg.mysql_instances.values().any(|i| i.port == p) || extras() || s3() || ftp() || runs()).then(|| dev_port_taken(p)))
     }
 
     pub(crate) fn free_dev_port(&self) -> u16 {

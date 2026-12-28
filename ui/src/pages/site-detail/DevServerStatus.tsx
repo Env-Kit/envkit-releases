@@ -8,6 +8,13 @@ type DevStatus = SiteDetail['devServerStatus'];
 /** Busy key of the page's Start and Restart. */
 export const devRestartKey = (siteName: string) => `devserver-restart-${siteName}`;
 
+/** Busy key of a save: one that leaves the dev server on also starts it, one that doesn't only stores. */
+export const devSaveKey = (siteName: string, starts: boolean) => `site-devserver-${starts ? 'start-' : ''}${siteName}`;
+
+/** Is an action of the page bringing the dev server up right now? */
+export const devServerStarting = (siteName: string, isBusy: (key: string) => boolean) =>
+  isBusy(devRestartKey(siteName)) || isBusy(devSaveKey(siteName, true));
+
 /**
  * What the page says about the dev server. A start answers only once the server is up or given up
  * on (minutes), and the page still holds the status from before it: "failed" from the last try.

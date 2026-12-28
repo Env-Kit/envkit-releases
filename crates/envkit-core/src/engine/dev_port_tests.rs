@@ -39,6 +39,20 @@ async fn a_dev_server_takes_any_port_nothing_of_envkits_has() {
     crate::test_engine::program_file(&program);
     e.config.set_raw_values(&[(&["services", "tomcat", "binary"], Some(json!(program)))]).unwrap();
     assert!(why(tomcat).is_some());
+
+    // MinIO and SILO, stopped: the API and the console port, the default ones or the user's.
+    e.config.set_raw_values(&[(&["services", "silo", "port"], Some(json!(19510))), (&["services", "silo", "console_port"], Some(json!(19511)))]).unwrap();
+    for (id, ports) in [("minio", [9500, 9501]), ("silo", [19510, 19511])] {
+        for p in ports {
+            assert_eq!(why(p), None, "{id} is not installed: {p}");
+        }
+        let program = tmp.path().join(format!("{id}-program"));
+        crate::test_engine::program_file(&program);
+        e.config.set_raw_values(&[(&["services", id, "binary"], Some(json!(program)))]).unwrap();
+        for p in ports {
+            assert!(why(p).is_some(), "{id}: {p}");
+        }
+    }
 }
 
 /// What runs counts with the port it is on, also one that no setting names.
