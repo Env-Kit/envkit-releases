@@ -349,6 +349,15 @@ pub struct ParentDb {
     pub host: String,
 }
 
+/// The site's .env, None when there is none. One that is there and can't be read is its own error.
+pub fn read_env(root: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(root.join(".env")) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("The site's .env could not be read, so EnvKit can't tell which database it uses: {e}. Check the file's permissions and that it is saved as UTF-8, then try again.")),
+    }
+}
+
 pub fn parent_database(env_text: Option<&str>) -> Result<ParentDb, String> {
     let Some(text) = env_text else {
         return Err("The site has no .env, so EnvKit can't tell which database it uses. Its own database for a branch needs a .env that names it (Laravel or Bedrock); WordPress with wp-config.php is not supported yet.".into());

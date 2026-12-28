@@ -286,6 +286,11 @@ fn caller_input_benign(text: &str) -> bool {
             on("set_site_framework", r"Unknown framework: [^\n]+ \(one of [^\n]+"),
             // Tinker through MCP on a site that isn't Laravel.
             on("tinker_eval", r"Not a Laravel project"),
+            // Confirming a task without the commands the user agreed to: nothing ran, and the answer
+            // says what to pass. Only an agent's call gets this one.
+            on("run_project_task", r"Pass commands: the exact list you showed the user \(from the call without confirm\)\."),
+            // A branch's own database on a site without a .env: refused before anything is made.
+            on("sites:createWorktree|create_worktree_site", r"The site has no \.env, so EnvKit can't tell which database it uses\. Its own database for a branch needs a \.env that names it \(Laravel or Bedrock\); WordPress with wp-config\.php is not supported yet\."),
             // An agent asking for caught mail with no Mailpit installed: the answer names the tools that
             // install and start it. A Mailpit that doesn't answer still pages.
             on("list_mail|read_mail", r"Mailpit is not installed\. Install it with the install_service tool \(id .mailpit.\), then start it with start_service \(name .mailpit.\)\."),
@@ -1162,6 +1167,33 @@ then something broke"));
         assert!(is_benign("Error occurred in handler for 'envkit:tinker_eval': Error: Not a Laravel project"));
         // The window offers Tinker on Laravel sites only, so its own call still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:sites:tinkerEval': Error: Not a Laravel project"));
+    }
+
+    #[test]
+    fn mcp_answers_that_ask_for_the_commands_or_a_env_are_benign() {
+        let e = |ch: &str, m: &str| is_benign(&format!("Error occurred in handler for 'envkit:{ch}': Error: {m}"));
+        let commands = "Pass commands: the exact list you showed the user (from the call without confirm).";
+        assert!(e("run_project_task", commands));
+        // The window always sends the list, and a task that ran and failed is another matter.
+        assert!(!e("sites:runProjectTask", commands));
+        assert!(!e("run_project_task", &format!("{commands} The task failed.")));
+        let no_env = crate::sites::worktree::parent_database(None).unwrap_err();
+        assert_eq!(no_env, "The site has no .env, so EnvKit can't tell which database it uses. Its own database for a branch needs a .env that names it (Laravel or Bedrock); WordPress with wp-config.php is not supported yet.");
+        assert!(e("create_worktree_site", &no_env) && e("sites:createWorktree", &no_env));
+        assert!(!e("sites:remove", &no_env));
+        for ch in ["create_worktree_site", "sites:createWorktree"] {
+            assert!(!e(ch, &format!("{no_env} The task failed.")), "{ch}");
+        }
+        // A .env that is there and can't be read is not a site without one.
+        let dir = tempfile::tempdir().unwrap();
+        let missing = crate::sites::worktree::read_env(dir.path());
+        std::fs::write(dir.path().join(".env"), b"DB_DATABASE=\xff\xfe").unwrap();
+        let unreadable = crate::sites::worktree::read_env(dir.path());
+        assert_eq!(missing, Ok(None));
+        let unreadable = unreadable.unwrap_err();
+        assert!(unreadable.contains("permissions") && unreadable.contains("UTF-8"), "{unreadable}");
+        assert!(!e("create_worktree_site", &unreadable) && !e("sites:createWorktree", &unreadable), "{unreadable}");
+        assert!(!e("create_worktree_site", "fatal: not a git repository"));
     }
 
     #[test]
