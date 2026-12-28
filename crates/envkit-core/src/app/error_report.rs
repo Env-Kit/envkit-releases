@@ -1172,7 +1172,9 @@ then something broke"));
         assert_eq!(no_env, "The site has no .env, so EnvKit can't tell which database it uses. Its own database for a branch needs a .env that names it (Laravel or Bedrock); WordPress with wp-config.php is not supported yet.");
         assert!(e("create_worktree_site", &no_env) && e("sites:createWorktree", &no_env));
         assert!(!e("sites:remove", &no_env));
-        assert!(!e("create_worktree_site", &format!("{no_env} The task failed.")));
+        for ch in ["create_worktree_site", "sites:createWorktree"] {
+            assert!(!e(ch, &format!("{no_env} The task failed.")), "{ch}");
+        }
         // A .env that is there and can't be read is not a site without one.
         let dir = std::env::temp_dir().join(format!("envkit-env-read-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
