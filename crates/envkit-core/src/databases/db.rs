@@ -156,8 +156,9 @@ fn explained(data: &DataDir, ports: &Ports, engine: &str, raw: &str, text: Strin
         return text;
     }
     if pg_login_role_missing(raw) {
-        let dir = pg_cluster_dir(data, ports);
-        let own = dir.as_deref().and_then(|d| pg_cluster_answers(d, ports.postgres));
+        let spec = pg_launch_spec(data, ports);
+        let dir = spec.as_ref().and_then(cluster_dir_of);
+        let own = spec.as_ref().zip(dir.as_deref()).and_then(|(s, d)| pg_cluster_answers(d, &s.pid_file, ports.postgres));
         return pg_role_message(ports.postgres, dir.as_deref(), own);
     }
     if !is_pg_password_demand(raw) {
@@ -215,24 +216,41 @@ fn is_pg_password_demand(text: &str) -> bool {
 }
 
 /// The server knows no `postgres` role, the one EnvKit logs in as (`FATAL:  role "postgres" does
-/// not exist`). FATAL is a refused login; a statement naming a missing role is an ERROR.
+/// not exist`). FATAL is a refused login; a statement naming a missing role is an ERROR, and one
+/// that raises this very text has its own severity in front of it.
 fn pg_login_role_missing(text: &str) -> bool {
-    text.lines().any(|l| l.trim_end().ends_with("FATAL:  role \"postgres\" does not exist"))
+    text.lines()
+        .filter_map(|l| l.trim_end().strip_suffix("FATAL:  role \"postgres\" does not exist"))
+        .any(|before| !["ERROR:", "WARNING:", "NOTICE:", "INFO:", "LOG:", "DEBUG:"].iter().any(|s| before.contains(s)))
 }
 
 /// Whether the server listening on `port` is the one running the cluster in `dir`: the pid in its
-/// postmaster.pid holds the port. None when that can't be told.
-fn pg_cluster_answers(dir: &std::path::Path, port: u16) -> Option<bool> {
-    let listeners = envkit_platform::current().listeners().ok()?;
+/// postmaster.pid holds the port, and is the process EnvKit started (`started`, its pid file). The
+/// first alone proves nothing: a server that crashed leaves the file, and its pid may be another
+/// PostgreSQL's by now. None when that can't be told.
+fn pg_cluster_answers(dir: &std::path::Path, started: &std::path::Path, port: u16) -> Option<bool> {
+    let platform = envkit_platform::current();
+    let listeners = platform.listeners().ok()?;
     let holders: Vec<&[u32]> = listeners.iter().filter(|l| l.port == port).map(|l| l.pids.as_slice()).collect();
     if holders.iter().all(|pids| pids.is_empty()) {
         return None;
     }
     match std::fs::read_to_string(dir.join("postmaster.pid")) {
-        Ok(t) => held_by(&holders, t.lines().next()?.trim().parse().ok()?),
+        Ok(t) => {
+            let pid = t.lines().next()?.trim().parse().ok()?;
+            held_by(&holders, pid).filter(|held| !held || started_by_envkit(&*platform, started, pid))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
         Err(_) => None,
     }
+}
+
+/// Whether `pid` is the process in EnvKit's pid file, by its creation time too, or that one's child
+/// (Windows: a restricted launcher starts the server).
+fn started_by_envkit(platform: &dyn envkit_platform::Platform, file: &std::path::Path, pid: u32) -> bool {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let Some((root, Some(at))) = crate::base::pid_file::parse(&text) else { return false };
+    platform.process_started(root) == Some(at) && (root == pid || platform.parent(pid) == Some(root))
 }
 
 /// Whether `pid` holds one of a port's listeners, each given by its pids. A listener without any has
@@ -260,8 +278,14 @@ fn pg_role_message(port: u16, dir: Option<&std::path::Path>, own: Option<bool>) 
 
 /// The cluster folder EnvKit's PostgreSQL runs (`-D` of its launch spec).
 pub(crate) fn pg_cluster_dir(data: &DataDir, ports: &Ports) -> Option<PathBuf> {
-    let m = crate::settings::manifest::builtin().ok()?.into_iter().find(|m| m.id == "postgres")?;
-    let spec = m.launch_spec(data, ports).ok()?;
+    cluster_dir_of(&pg_launch_spec(data, ports)?)
+}
+
+fn pg_launch_spec(data: &DataDir, ports: &Ports) -> Option<crate::settings::manifest::LaunchSpec> {
+    crate::settings::manifest::builtin().ok()?.into_iter().find(|m| m.id == "postgres")?.launch_spec(data, ports).ok()
+}
+
+fn cluster_dir_of(spec: &crate::settings::manifest::LaunchSpec) -> Option<PathBuf> {
     let i = spec.args.iter().position(|a| a == "-D")?;
     spec.args.get(i + 1).map(PathBuf::from)
 }
@@ -1112,6 +1136,9 @@ b", "an unpaired marker is kept");
         // Another role, and a statement's own error, are not this.
         assert!(!pg_login_role_missing(&raw.replace("postgres", "shop")));
         assert!(!pg_login_role_missing("ERROR:  role \"postgres\" does not exist"));
+        let raised = "psql:<stdin>:3: ERROR:  FATAL:  role \"postgres\" does not exist";
+        assert!(!pg_login_role_missing(raised), "a statement that raises the same text");
+        assert_eq!(client_error(&DataDir::new("/d"), &Ports::default(), "postgres", raised), raised);
 
         let dir = std::path::Path::new("/d/pg/data");
         let sql = "CREATE ROLE postgres SUPERUSER LOGIN;";
@@ -1138,11 +1165,19 @@ b", "an unpaired marker is kept");
         let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = held.local_addr().unwrap().port();
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(pg_cluster_answers(d.path(), port), Some(false), "a stopped cluster doesn't answer");
-        std::fs::write(d.path().join("postmaster.pid"), format!("{}\n/d/pg/data\n", std::process::id())).unwrap();
-        assert_eq!(pg_cluster_answers(d.path(), port), Some(true));
+        let (me, started) = (std::process::id(), d.path().join("postgres.pid"));
+        let answers = || pg_cluster_answers(d.path(), &started, port);
+        assert_eq!(answers(), Some(false), "a stopped cluster doesn't answer");
+        std::fs::write(d.path().join("postmaster.pid"), format!("{me}\n/d/pg/data\n")).unwrap();
+        assert_eq!(answers(), None, "a pid EnvKit didn't record may be another server's by now");
+        let platform = envkit_platform::current();
+        crate::base::pid_file::write(&*platform, &started, me).unwrap();
+        assert_eq!(answers(), Some(true));
+        // Both files left by a server that crashed, their pid now this process's.
+        std::fs::write(&started, format!("{me} {}", platform.process_started(me).unwrap() - 1)).unwrap();
+        assert_eq!(answers(), None, "the same pid, another process");
         std::fs::write(d.path().join("postmaster.pid"), "").unwrap();
-        assert_eq!(pg_cluster_answers(d.path(), port), None, "an unreadable pid is unknown");
+        assert_eq!(answers(), None, "an unreadable pid is unknown");
 
         assert_eq!(held_by(&[&[7], &[8, 9]], 9), Some(true));
         assert_eq!(held_by(&[&[7], &[8]], 9), Some(false));
