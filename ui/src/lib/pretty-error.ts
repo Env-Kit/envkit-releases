@@ -44,9 +44,25 @@ function serviceLabel(id: string, version: string): string {
   return `${parseInt(version, 10) >= 10 ? 'MariaDB' : 'MySQL'} ${version}`;
 }
 
+const MAX_CHARS = 300;
+const KEPT_START = 100;
+
+/**
+ * At most MAX_CHARS, cut in the middle: the start says what failed, and the end is where a message
+ * says what to do about it (a long path in between must not push that out). The end starts at a
+ * word or a path separator where it can, so a file name stays readable.
+ */
+function shorten(text: string): string {
+  const chars = Array.from(text); // never half of a surrogate pair
+  if (chars.length <= MAX_CHARS) return text;
+  const start = chars.slice(0, KEPT_START).join('').replace(/\s+\S{0,20}$/, '').trimEnd();
+  const end = chars.slice(KEPT_START + 3 - MAX_CHARS).join('').replace(/^[^\s\\/]{0,40}(?=[\s\\/])/, '').trimStart();
+  return `${start} … ${end}`;
+}
+
 /** A program's own words, short enough for a toast. */
 function shortReason(said: string): string {
-  return said.split(/\r?\n/).slice(0, 2).join(' — ').slice(0, 300).trim();
+  return shorten(said.split(/\r?\n/).slice(0, 2).join(' — ').trim());
 }
 
 /**
@@ -255,7 +271,7 @@ function prettify(original: string): string {
   // Otherwise keep the message, but tidy it: the first couple of meaningful lines,
   // capped so a stderr dump can't become a wall of text.
   const head = explanation ? said.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : lines;
-  const tidied = (head.slice(0, 2).join(' — ') || raw).slice(0, 300).trim();
+  const tidied = shorten((head.slice(0, 2).join(' — ') || raw).trim());
   const cleaned = explanation ? `${tidied} — ${explanation}` : tidied;
   return cleaned ? capital(cleaned) : GENERIC();
 }

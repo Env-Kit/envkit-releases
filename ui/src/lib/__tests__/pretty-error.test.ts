@@ -252,3 +252,33 @@ it('says why a share did not start or was stopped, in the words of the window', 
   const disabled = "The share was stopped. This site is disabled, so no vhost answers for it and a shared link would open EnvKit's local overview instead. Enable the site, then share it.";
   expect(prettifyError(disabled)).toBe(disabled);
 });
+
+// A toast has room for a few hundred characters; what to do about a failure is at the end.
+describe('a message longer than a toast', () => {
+  // The engine's own message (sites/worktree.rs explain_long_path) for a 208-character path.
+  const file = `app/${'very-long-folder-name/'.repeat(8)}TheLastFileName.php`.padStart(208, 'x');
+  const advice = "To allow long paths in this repository, run this in the site's folder, then try again: git config core.longpaths true";
+  const longPath = `Git could not check out this branch: with the worktree's folder in front, a path in it is longer than Git for Windows allows by default: ${file}\n${advice}`;
+
+  it('keeps what failed, the file name and the whole command', () => {
+    expect(file).toHaveLength(208);
+    const shown = prettifyError(new Error(longPath));
+    expect(shown.startsWith('Git could not check out this branch:')).toBe(true);
+    expect(shown.endsWith(`/TheLastFileName.php — ${advice}`)).toBe(true);
+    expect(shown.length).toBeLessThanOrEqual(300);
+  });
+
+  it('still caps a long stderr dump', () => {
+    const dump = `error: ${'compiler output '.repeat(400)}\n${'more output '.repeat(400)}\n${'even more\n'.repeat(400)}`;
+    const shown = prettifyError(dump);
+    expect(shown.length).toBeLessThanOrEqual(300);
+    expect(shown.startsWith('Compiler output')).toBe(true);
+    expect(shown).toContain(' … ');
+    expect(prettifyError('x'.repeat(5000)).length).toBeLessThanOrEqual(300);
+  });
+
+  it('leaves a message that fits as it is', () => {
+    const fits = 'y'.repeat(300);
+    expect(prettifyError(fits)).toBe(`Y${fits.slice(1)}`);
+  });
+});
