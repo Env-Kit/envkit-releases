@@ -320,7 +320,8 @@ fn took_it_back(port: u16) -> String {
 fn started_again(platform: &dyn Platform, port: u16, before: &[Holder], asked: &[(u32, Option<u64>)]) -> bool {
     // The number is another process's by now. A start time that can't be read says nothing.
     let reused = |&(pid, started): &(u32, Option<u64>)| matches!((started, platform.process_started(pid)), (Some(was), Some(is)) if was != is);
-    let gone = |a: &(u32, Option<u64>)| !platform.is_alive(a.0) || reused(a);
+    // Not `is_alive`: on Windows that is false too for a running process that may not be opened.
+    let gone = |a: &(u32, Option<u64>)| matches!(platform.process_exe(a.0), Ok(None)) || reused(a);
     let PortState::InUse { pids } = platform.port_state(port) else { return false };
     let new_one = |pid: &u32| {
         let exe = platform.process_exe(*pid).ok().flatten().map(|e| e.display().to_string());
@@ -392,6 +393,8 @@ mod tests {
         successor: Option<u32>,
         ignores_term: bool,
         unkillable: Vec<u32>,
+        /// Running, but may not be opened: `is_alive` says false (Windows).
+        unopenable: Vec<u32>,
         /// Every process's start time.
         started: Option<u64>,
     }
@@ -407,9 +410,12 @@ mod tests {
             if pids.is_empty() { PortState::Free } else { PortState::InUse { pids } }
         }
         fn is_alive(&self, pid: u32) -> bool {
-            !self.ended.lock().unwrap().contains(&pid)
+            !self.ended.lock().unwrap().contains(&pid) && !self.unopenable.contains(&pid)
         }
         fn process_exe(&self, pid: u32) -> Result<Option<PathBuf>, envkit_platform::ProbeError> {
+            if self.ended.lock().unwrap().contains(&pid) {
+                return Ok(None);
+            }
             Ok(self.procs.iter().find(|p| p.0 == pid).map(|p| PathBuf::from(p.2)))
         }
         fn may_signal(&self, pid: u32) -> bool {
@@ -440,7 +446,7 @@ mod tests {
     }
 
     fn fake(procs: &[(u32, u32, &'static str)], holders: &[u32]) -> Fake {
-        Fake { procs: procs.to_vec(), holders: holders.to_vec(), ended: Default::default(), protected: vec![], groups: vec![], successor: None, ignores_term: false, unkillable: vec![], started: None }
+        Fake { procs: procs.to_vec(), holders: holders.to_vec(), ended: Default::default(), protected: vec![], groups: vec![], successor: None, ignores_term: false, unkillable: vec![], unopenable: vec![], started: None }
     }
 
     #[test]
@@ -514,6 +520,19 @@ mod tests {
         f.unkillable = vec![900_091];
         let e = close(&f, Path::new("/no/data"), 80, NODE, Some(900_090)).unwrap_err();
         assert_eq!(e, "Port 80 is still in use. Close the program yourself, then try again.");
+    }
+
+    /// The same with a child that may not be opened: that is no sign that it ended.
+    #[test]
+    fn a_child_that_can_not_be_checked_is_not_a_restart() {
+        const NODE: &str = "/x/node";
+        let mut f = fake(&[(900_090, 1, NODE), (900_091, 900_090, NODE)], &[900_091]);
+        f.ended.lock().unwrap().push(900_090);
+        f.unopenable = vec![900_091];
+        let before = [Holder { pid: 900_090, exe: NODE.into() }];
+        assert!(!started_again(&f, 80, &before, &[(900_090, None), (900_091, None)]));
+        // It was not asked to stop, so it is a new one.
+        assert!(started_again(&f, 80, &before, &[(900_090, None)]));
     }
 
     #[test]
