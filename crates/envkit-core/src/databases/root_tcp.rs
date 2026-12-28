@@ -15,6 +15,7 @@
 //! computer's addresses.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::base::paths::DataDir;
 use crate::databases::db;
@@ -25,32 +26,60 @@ const SQL_FILE: &str = ".envkit-root-tcp.sql";
 const TRIED: &str = "tried\n";
 
 /// Adds root@127.0.0.1 and root@::1 where missing, one statement a line (an init file's format).
-/// Does nothing when root@localhost isn't a full administrator, logs in through a plugin other
-/// than the two password ones, or its password can't be read there (MariaDB before 10.4 keeps it
-/// in another column, and an empty one would be copied).
+/// Each gets the rights root@localhost has, by name, and no others. Does nothing when
+/// root@localhost isn't an administrator, is restricted in a way the copy would not be (locked,
+/// expired, TLS only, a limit, a schema taken away), logs in through a plugin other than the two
+/// password ones, or its password can't be read there (MariaDB before 10.4 keeps it in another
+/// column, and an empty one would be copied).
 pub(crate) fn repair_sql() -> String {
+    // The restrictions are columns that differ between versions, so the check is put together from
+    // the ones this server has. MariaDB's lock and password lifetime are only in global_priv.
+    let eligible = "SET SESSION group_concat_max_len = 65535;\n\
+SET @envkit_ok = 0, @envkit_if = (SELECT GROUP_CONCAT(CASE LOWER(COLUMN_NAME) \
+WHEN 'account_locked' THEN ' AND u.account_locked = ''N''' \
+WHEN 'password_expired' THEN ' AND u.password_expired = ''N''' \
+WHEN 'password_lifetime' THEN ' AND IFNULL(u.password_lifetime, 0) = 0' \
+WHEN 'user_attributes' THEN ' AND u.User_attributes IS NULL' \
+WHEN 'ssl_type' THEN ' AND u.ssl_type = ''''' \
+WHEN 'max_questions' THEN ' AND u.max_questions = 0' \
+WHEN 'max_updates' THEN ' AND u.max_updates = 0' \
+WHEN 'max_connections' THEN ' AND u.max_connections = 0' \
+WHEN 'max_user_connections' THEN ' AND u.max_user_connections = 0' \
+WHEN 'max_statement_time' THEN ' AND u.max_statement_time = 0' END SEPARATOR '') \
+FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'mysql' AND TABLE_NAME = 'user');\n\
+SET @envkit_if = CONCAT(@envkit_if, IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'mysql' AND TABLE_NAME = 'global_priv') = 0, '', \
+' AND (SELECT COUNT(*) FROM mysql.global_priv g WHERE g.User = ''root'' AND g.Host = ''localhost'' AND REPLACE(g.Priv, '' '', '''') REGEXP ''account_locked.:true|password_lifetime.:[1-9]'') = 0'));\n\
+SET @envkit_sql = IFNULL(CONCAT('SELECT COUNT(*) INTO @envkit_ok FROM mysql.user u WHERE u.User = ''root'' AND u.Host = ''localhost'' AND u.Super_priv = ''Y'' AND u.Grant_priv = ''Y''', @envkit_if), 'DO 0');\n\
+PREPARE envkit_stmt FROM @envkit_sql;\n\
+EXECUTE envkit_stmt;\n\
+SET @envkit_rights = (SELECT GROUP_CONCAT(PRIVILEGE_TYPE SEPARATOR ', ') FROM information_schema.USER_PRIVILEGES WHERE GRANTEE = '''root''@''localhost''' AND IS_GRANTABLE = 'YES');\n";
     let one = |host: &str| {
         let missing = format!("(SELECT COUNT(*) FROM mysql.user o WHERE o.User = 'root' AND o.Host = '{host}')");
         format!(
             "SET @envkit_sql = IFNULL((SELECT CONCAT('CREATE USER ''root''@''{host}'' IDENTIFIED WITH ', IF(u.plugin = '', 'mysql_native_password', u.plugin), ' AS ', \
 IF(u.authentication_string = '' OR u.plugin <> 'caching_sha2_password', QUOTE(u.authentication_string), CONCAT('0x', HEX(u.authentication_string)))) \
-FROM mysql.user u WHERE u.User = 'root' AND u.Host = 'localhost' AND u.Super_priv = 'Y' AND u.Grant_priv = 'Y' \
+FROM mysql.user u WHERE u.User = 'root' AND u.Host = 'localhost' AND @envkit_ok = 1 AND @envkit_rights IS NOT NULL \
 AND ((u.plugin IN ('', 'mysql_native_password') AND (u.authentication_string = '' OR u.authentication_string LIKE '*%')) OR u.plugin = 'caching_sha2_password') \
 AND ((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'mysql' AND TABLE_NAME = 'user' AND COLUMN_NAME = 'Password') = 0 \
 OR (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'mysql' AND TABLE_NAME = 'global_priv') = 1) \
 AND {missing} = 0), 'DO 0');\n\
 PREPARE envkit_stmt FROM @envkit_sql;\n\
 EXECUTE envkit_stmt;\n\
-SET @envkit_sql = IF(@envkit_sql <> 'DO 0' AND {missing} = 1, 'GRANT ALL PRIVILEGES ON *.* TO ''root''@''{host}'' WITH GRANT OPTION', 'DO 0');\n\
+SET @envkit_sql = IF(@envkit_sql <> 'DO 0' AND {missing} = 1, CONCAT('GRANT ', @envkit_rights, ' ON *.* TO ''root''@''{host}'' WITH GRANT OPTION'), 'DO 0');\n\
 PREPARE envkit_stmt FROM @envkit_sql;\n\
 EXECUTE envkit_stmt;\n"
         )
     };
-    format!("{}{}", one("127.0.0.1"), one("::1"))
+    format!("{eligible}{}{}", one("127.0.0.1"), one("::1"))
 }
 
 fn note(data: &DataDir, port: u16) -> PathBuf {
     data.run().join(format!("mysql-root-tcp-{port}"))
+}
+
+/// The data folders that had their try, one a line.
+fn history(data: &DataDir) -> PathBuf {
+    data.run().join("mysql-root-tcp-tried")
 }
 
 /// Asks the next start of the server on `port` to add the account. False when that start would not
@@ -70,16 +99,30 @@ pub(crate) fn start_args(data: &DataDir, port: u16, root: &Path, datadir: &Path,
     let file = root.join(SQL_FILE);
     let _ = std::fs::remove_file(&file);
     let note = note(data, port);
-    let text = std::fs::read_to_string(&note).ok()?;
-    let tried = format!("{TRIED}{}", datadir.display());
-    if text.starts_with(TRIED) {
-        // Another version or folder on this port gets its own try.
-        if text != tried {
-            let _ = std::fs::remove_file(&note);
-        }
+    let asked = match std::fs::read_to_string(&note) {
+        Ok(t) => !t.starts_with(TRIED),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return None,
+    };
+    let folder = datadir.display().to_string();
+    let mut tried = match std::fs::read_to_string(history(data)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    if tried.lines().any(|l| l == folder) {
+        let _ = std::fs::write(&note, TRIED);
         return None;
     }
-    std::fs::write(&note, tried).ok()?;
+    if !asked {
+        // Another version or folder had its try on this port; this one still has its own.
+        let _ = std::fs::remove_file(&note);
+        return None;
+    }
+    tried.push_str(&folder);
+    tried.push('\n');
+    std::fs::write(history(data), tried).ok()?;
+    std::fs::write(&note, TRIED).ok()?;
     if crate::databases::mysql_ini::names_init_file(ini) {
         return None;
     }
@@ -90,6 +133,15 @@ pub(crate) fn start_args(data: &DataDir, port: u16, root: &Path, datadir: &Path,
     Some(format!("--init-file={}", file.display()))
 }
 
+/// What a login as root from 127.0.0.1 gave.
+enum Login {
+    Works,
+    /// ERROR 1130, in the server's words.
+    Refused(String),
+    /// Any other answer, or none.
+    Unknown(String),
+}
+
 /// Before an app that logs in as root over TCP gets a database: checks that login, and adds the
 /// account through EnvKit's socket when the server refuses it with ERROR 1130. Any other answer is
 /// left to the steps that follow. On Windows EnvKit's own login is the same one ([`ask`]).
@@ -97,30 +149,62 @@ pub fn ensure(data: &DataDir, ports: &Ports) -> Result<(), String> {
     if cfg!(windows) || db::mysql_on(ports.mysql) == db::MysqlOn::Unknown {
         return Ok(());
     }
-    if refusal(data, ports).is_none() {
-        return Ok(());
+    let Login::Refused(said) = login(data, ports) else { return Ok(()) };
+    // The socket's server must be the one that answered on 127.0.0.1.
+    let listens = by_socket(data, ports, "SELECT @@port, @@skip_networking, IFNULL(@@bind_address, '*')")?;
+    if !answers_loopback(&listens, ports.mysql) {
+        return Err(still_refused(&said));
     }
-    // The socket's server must be the one on the port.
-    let port = db::sql(data, ports, "mariadb", None, "SELECT @@port")?;
-    if port.trim() == ports.mysql.to_string() {
-        if let Err(e) = db::sql(data, ports, "mariadb", None, &repair_sql()) {
-            tracing::warn!("root@127.0.0.1 is not added: {e}");
-        }
+    if let Err(e) = by_socket(data, ports, &repair_sql()) {
+        tracing::warn!("root@127.0.0.1 is not added: {e}");
     }
-    match refusal(data, ports) {
-        Some(said) => Err(still_refused(&said)),
-        None => Ok(()),
+    match login(data, ports) {
+        Login::Works => Ok(()),
+        Login::Refused(said) => Err(still_refused(&said)),
+        Login::Unknown(said) => Err(format!("MySQL refused root from 127.0.0.1, which is how the app logs in. EnvKit tried to add the missing account and couldn't check that it works: {said}")),
     }
 }
 
-/// The server's words when it refuses root from 127.0.0.1 with ERROR 1130; None for any other answer.
-fn refusal(data: &DataDir, ports: &Ports) -> Option<String> {
-    let mut cmd = crate::base::process::std_command(db::tool_on(data, ports, "mariadb", "client").ok()?);
-    cmd.args(["--no-defaults", "-u", "root", "--protocol=TCP", "-h", "127.0.0.1", "-P", &ports.mysql.to_string(), "--connect-timeout=5", "-N", "-B", "-e", "SELECT 1"]);
+/// Whether a server that says this (port, skip_networking, bind_address) is the one on
+/// 127.0.0.1:`port`. MySQL 8 takes a list of addresses.
+fn answers_loopback(listens: &str, port: u16) -> bool {
+    let mut f = listens.trim_end_matches(['\r', '\n']).split('\t');
+    f.next() == Some(port.to_string().as_str())
+        && f.next() == Some("0")
+        && f.next().is_some_and(|b| b.split(',').any(|a| matches!(a.trim(), "" | "*" | "0.0.0.0" | "::" | "127.0.0.1" | "localhost")))
+}
+
+/// Runs the client with `args` after root's own, for at most `limit`.
+fn client(data: &DataDir, ports: &Ports, args: &[String], limit: Duration) -> Result<String, String> {
+    use crate::base::process::{output_within, std_command, SetupError};
+    let program = db::tool_on(data, ports, "mariadb", "client")?;
+    let mut cmd = std_command(&program);
+    cmd.args(args);
     db::root_env(&mut cmd, "mariadb", ports);
-    let out = crate::base::process::output_within(cmd, std::time::Duration::from_secs(15)).ok()?;
-    let said = db::strip_client_noise(&db::redact(String::from_utf8_lossy(&out.stderr).trim(), ports.mysql));
-    (!out.status.success() && db::loopback_host_refused(&said)).then_some(said)
+    let out = output_within(cmd, limit).map_err(|e| match e {
+        SetupError::Spawn(e) => db::client_not_started(&program, &e),
+        SetupError::TimedOut => format!("no answer within {} seconds", limit.as_secs()),
+    })?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    Err(db::strip_client_noise(&db::redact(String::from_utf8_lossy(&out.stderr).trim(), ports.mysql)))
+}
+
+fn by_socket(data: &DataDir, ports: &Ports, sql: &str) -> Result<String, String> {
+    let mut args = db::conn_args(data, ports, "mariadb", None);
+    args.extend(["--connect-timeout=5", "-N", "-B", "-e", sql].map(String::from));
+    client(data, ports, &args, Duration::from_secs(30))
+}
+
+fn login(data: &DataDir, ports: &Ports) -> Login {
+    let port = ports.mysql.to_string();
+    let args = ["--no-defaults", "-u", "root", "--protocol=TCP", "-h", "127.0.0.1", "-P", &port, "--connect-timeout=5", "-N", "-B", "-e", "SELECT 1"].map(String::from);
+    match client(data, ports, &args, Duration::from_secs(15)) {
+        Ok(_) => Login::Works,
+        Err(said) if db::loopback_host_refused(&said) => Login::Refused(said),
+        Err(said) => Login::Unknown(said),
+    }
 }
 
 fn still_refused(said: &str) -> String {
@@ -137,7 +221,7 @@ mod tests {
     #[test]
     fn the_account_is_a_copy_of_localhosts_and_only_for_this_computer() {
         let sql = repair_sql();
-        assert_eq!(sql.lines().count(), 12, "one statement a line: {sql}");
+        assert_eq!(sql.lines().count(), 19, "one statement a line: {sql}");
         assert!(sql.lines().all(|l| l.ends_with(';')));
         assert!(sql.contains("''root''@''127.0.0.1''") && sql.contains("''root''@''::1''") && !sql.contains("''%''"));
         assert!(!sql.contains("IDENTIFIED BY"), "never a password of its own, empty or not");
@@ -167,6 +251,20 @@ mod tests {
         // Another data folder on the port has its own try.
         assert_eq!(args(&two), None);
         assert!(ask(&data, 3306) && args(&two).is_some());
+        // And back on the first one: its try stays used.
+        assert_eq!(args(&one), None);
+        assert!(!ask(&data, 3306));
+        assert_eq!(args(&one), None);
+    }
+
+    #[test]
+    fn only_the_server_that_answers_on_loopback_is_repaired() {
+        for bind in ["*", "", "0.0.0.0", "::", "127.0.0.1", "localhost", "192.168.1.5,127.0.0.1"] {
+            assert!(answers_loopback(&format!("3306\t0\t{bind}\n"), 3306), "{bind}");
+        }
+        for said in ["3307\t0\t*\n", "3306\t1\t*\n", "3306\t0\t192.168.1.5\n", "3306\t0\t::1\n", "3306\n", ""] {
+            assert!(!answers_loopback(said, 3306), "{said:?}");
+        }
     }
 
     #[test]

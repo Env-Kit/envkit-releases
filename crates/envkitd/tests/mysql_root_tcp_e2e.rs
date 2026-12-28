@@ -27,7 +27,7 @@ fn sql(root: &Path, port: u16, password: Option<&str>, sql: &str) -> Result<Stri
     if let Some(pw) = password {
         cmd.env("MYSQL_PWD", pw);
     }
-    let out = cmd.output().unwrap();
+    let out = envkit_core::base::process::output_within(cmd, std::time::Duration::from_secs(30)).unwrap();
     if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
 }
 
@@ -72,8 +72,25 @@ async fn a_restart_gives_root_its_tcp_account_back() {
     let oracle = root_of(&data, ORACLE);
     sql(&oracle, port, None, "ALTER USER 'root'@'localhost' IDENTIFIED BY 's3cret'; ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY 's3cret'").unwrap();
     c.call("databases.setMysqlRootPassword", json!({ "password": "s3cret" })).await.unwrap();
+    // A right taken from root@localhost is not given to the copy.
+    sql(&oracle, port, Some("s3cret"), "REVOKE FILE ON *.* FROM 'root'@'localhost'").unwrap();
     round(&c, &oracle, port, Some("s3cret")).await;
     assert!(sql(&oracle, port, None, "SELECT 1").unwrap_err().contains("1045"), "never a passwordless root");
+    let rights = |host: &str| sql(&oracle, port, Some("s3cret"), &format!("SET SESSION group_concat_max_len = 65535; SELECT GROUP_CONCAT(PRIVILEGE_TYPE ORDER BY PRIVILEGE_TYPE) FROM information_schema.USER_PRIVILEGES WHERE GRANTEE LIKE '%root%@%{host}%'")).unwrap();
+    assert_eq!(rights("127.0.0.1"), rights("localhost"));
+    assert!(rights("localhost").contains("DROP") && !rights("localhost").split(',').any(|r| r == "FILE"));
+
+    // A locked root@localhost gets no unlocked copy, also in a folder that still has its try.
+    for note in [format!("mysql-root-tcp-{port}"), "mysql-root-tcp-tried".into()] {
+        let _ = std::fs::remove_file(data.join("run").join(note));
+    }
+    sql(&oracle, port, Some("s3cret"), "ALTER USER 'root'@'localhost' ACCOUNT LOCK; DROP USER 'root'@'::1', 'root'@'127.0.0.1'").unwrap();
+    let e = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap_err().message;
+    assert!(e.contains("Restart MySQL in Services"), "{e}");
+    assert_eq!(c.call("services.restart", json!({ "id": "mariadb" })).await.unwrap()["state"], "running");
+    assert!(sql(&oracle, port, Some("s3cret"), "SELECT 1").unwrap_err().contains("1130"), "no copy of a locked account");
+    let e = c.call("db.list", json!({ "engine": "mariadb" })).await.unwrap_err().message;
+    assert!(e.contains("Open my.ini"), "the steps, not the same promise again: {e}");
 
     c.call("daemon.stop", json!({})).await.unwrap();
     drop(c);

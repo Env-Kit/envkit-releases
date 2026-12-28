@@ -7,9 +7,12 @@
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
+use envkit_core::base::process::{output_within, SetupError};
 use envkit_core::databases::root_tcp;
 use envkit_core::settings::config::Ports;
 use envkit_core::DataDir;
+
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 struct Server(Child);
 impl Drop for Server {
@@ -19,20 +22,28 @@ impl Drop for Server {
     }
 }
 
+fn run(program: &str, arg: &str) -> Result<std::process::Output, SetupError> {
+    let mut cmd = Command::new(program);
+    cmd.arg(arg);
+    output_within(cmd, LIMIT)
+}
+
 fn client(args: &[&str], password: Option<&str>, sql: &str) -> Result<String, String> {
     let mut cmd = Command::new("mariadb");
     cmd.args(["--no-defaults", "-u", "root", "-N", "-B"]).args(args).args(["-e", sql]).env_remove("MYSQL_PWD");
     if let Some(pw) = password {
         cmd.env("MYSQL_PWD", pw);
     }
-    let out = cmd.output().unwrap();
+    let out = output_within(cmd, LIMIT).unwrap();
     if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
 }
 
 fn server(dir: &Path, socket: &Path, port: u16) -> Server {
-    let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout).unwrap();
+    let user = String::from_utf8(run("id", "-un").unwrap().stdout).unwrap();
     let own = [format!("--user={}", user.trim()), format!("--datadir={}", dir.display())];
-    let made = Command::new("mariadb-install-db").arg("--no-defaults").args(&own).args(["--auth-root-authentication-method=normal", "--skip-test-db", "--skip-name-resolve"]).output().unwrap();
+    let mut install = Command::new("mariadb-install-db");
+    install.arg("--no-defaults").args(&own).args(["--auth-root-authentication-method=normal", "--skip-test-db", "--skip-name-resolve"]);
+    let made = output_within(install, LIMIT).unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let child = Command::new("mariadbd")
         .arg("--no-defaults")
@@ -47,7 +58,7 @@ fn server(dir: &Path, socket: &Path, port: u16) -> Server {
 
 #[test]
 fn the_account_an_app_logs_in_with_is_added_through_the_socket() {
-    if ["mariadbd", "mariadb-install-db", "mariadb"].iter().any(|p| Command::new(p).arg("--version").output().is_err()) {
+    if ["mariadbd", "mariadb-install-db", "mariadb"].iter().any(|p| run(p, "--version").is_err()) {
         eprintln!("skipped: no MariaDB on this system");
         return;
     }
@@ -75,6 +86,19 @@ fn the_account_an_app_logs_in_with_is_added_through_the_socket() {
     root_tcp::ensure(&data, &ports).unwrap();
     assert_eq!(client(&tcp, None, "SELECT CURRENT_USER()").unwrap(), "root@127.0.0.1");
     client(&tcp, None, "CREATE DATABASE made_by_an_app").unwrap();
+
+    // A right root@localhost doesn't have is not given to the copy.
+    client(&[&by_socket], None, &format!("{drop_tcp}; REVOKE FILE ON *.* FROM 'root'@'localhost'")).unwrap();
+    root_tcp::ensure(&data, &ports).unwrap();
+    let rights = "SELECT PRIVILEGE_TYPE FROM information_schema.USER_PRIVILEGES WHERE GRANTEE LIKE '%root%@%127.0.0.1%' AND PRIVILEGE_TYPE IN ('FILE', 'DROP')";
+    assert_eq!(client(&tcp, None, rights).unwrap(), "DROP");
+
+    // A restricted root@localhost gets no unrestricted copy.
+    client(&[&by_socket], None, &format!("{drop_tcp}; ALTER USER 'root'@'localhost' WITH MAX_QUERIES_PER_HOUR 100000")).unwrap();
+    root_tcp::ensure(&data, &ports).unwrap_err();
+    assert!(client(&tcp, None, "SELECT 1").unwrap_err().contains("1130"), "no account");
+    client(&[&by_socket], None, "ALTER USER 'root'@'localhost' WITH MAX_QUERIES_PER_HOUR 0").unwrap();
+    root_tcp::ensure(&data, &ports).unwrap();
 
     // Root without full rights on localhost: nothing is added, and the user gets the steps.
     client(&[&by_socket], None, &format!("{drop_tcp}; CREATE USER keeper@localhost; GRANT ALL ON *.* TO keeper@localhost WITH GRANT OPTION; REVOKE GRANT OPTION ON *.* FROM 'root'@'localhost'")).unwrap();
