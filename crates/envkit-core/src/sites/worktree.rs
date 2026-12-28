@@ -134,6 +134,18 @@ pub fn explain_add_error(out: &str) -> String {
     }
 }
 
+/// Git for Windows refuses a path over 260 characters until `core.longpaths` is on, and says so
+/// between dozens of progress lines. The file it names and the setting that allows it; None for
+/// any other failure. EnvKit doesn't set it: it is the user's repository, and a checkout made with
+/// the setting only on EnvKit's own command line shows those files as deleted in the user's git.
+/// (macOS and Linux word theirs "File name too long", and no setting helps there.)
+pub fn explain_long_path(out: &str) -> Option<String> {
+    const REFUSED: &str = ": Filename too long";
+    let line = out.split(['\r', '\n']).find(|l| l.trim_end().ends_with(REFUSED))?;
+    let file = Regex::new(r"^(?:error: unable to create file |fatal: cannot create directory at ')(.+?)'?: Filename too long\s*$").ok()?.captures(line).map(|c| format!(": {}", &c[1])).unwrap_or_default();
+    Some(format!("Git could not check out this branch: with the worktree's folder in front, a path in it is longer than Git for Windows allows by default{file}\nTo allow long paths in this repository, run this in the site's folder, then try again: git config core.longpaths true"))
+}
+
 fn line_re(key: &str) -> Option<Regex> {
     Regex::new(&format!(r"(?m)^([ \t]*{key}[ \t]*=)[^\r\n]*")).ok()
 }
@@ -665,6 +677,49 @@ mod tests {
             let out = explain_add_error(&format!("{prep}fatal: 'f' is {words} at '{}'\n", gone.display()));
             assert!(out.ends_with(&format!("\nThe folder {0} is missing. If you deleted it, run: git worktree remove \"{0}\"", gone.display())), "{out}");
         }
+    }
+
+    /// A real message, with the file renamed and most of the progress left out.
+    #[test]
+    fn a_path_too_long_for_git_names_the_file_and_the_setting() {
+        let out = "Preparing worktree (checking out 'fix')\nUpdating files:  15% (2175/13924)\rUpdating files:  89% (12393/13924)\rerror: unable to create file app/tests/Отчёт за год.json: Filename too long\nUpdating files:  90% (12532/13924)\rUpdating files: 100% (13924/13924), done.\nfatal: Could not reset index file to revision 'HEAD'.";
+        let told = explain_long_path(out).unwrap();
+        assert!(told.contains(": app/tests/Отчёт за год.json\n") && told.ends_with(": git config core.longpaths true"), "{told}");
+        assert!(!told.contains("Updating files"), "{told}");
+        for channel in ["sites:createWorktree", "create_worktree_site"] {
+            assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:{channel}': Error: {told}")), "{channel}");
+        }
+        for other in ["fatal: 'f' is already used by worktree at 'C:/x'", "error: unable to create file a.txt: Permission denied", "error: unable to create file a.txt: File name too long"] {
+            assert_eq!(explain_long_path(other), None);
+        }
+    }
+
+    /// The same with the real git, and the setting the message names lets the branch in.
+    #[cfg(windows)]
+    #[test]
+    fn a_long_path_is_checked_out_once_the_setting_is_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let Some((git, root)) = repo(tmp.path()) else { return };
+        sh(&git, &root, &["config", "core.longpaths", "false"]);
+        std::fs::write(root.join("a.txt"), "a").unwrap();
+        let blob = sh(&git, &root, &["hash-object", "-w", "a.txt"]);
+        let long = format!("{}/a.txt", vec!["d".repeat(60); 4].join("/"));
+        sh(&git, &root, &["update-index", "--add", "--cacheinfo", &format!("100644,{},{long}", blob.trim())]);
+        sh(&git, &root, &["-c", "user.name=T", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "long"]);
+        let dir = root.join(DIR).join("a");
+        let add = |new: bool| {
+            let dir = dir.to_string_lossy().into_owned();
+            let args: &[&str] = if new { &["worktree", "add", "-b", "a", &dir] } else { &["worktree", "add", &dir, "a"] };
+            crate::sites::git::run(&git, &root, args)
+        };
+        let (ok, out) = add(true);
+        assert!(!ok);
+        assert!(explain_long_path(&out).is_some(), "{out}");
+        assert!(!dir.exists(), "a second try finds the folder free");
+        sh(&git, &root, &["config", "core.longpaths", "true"]);
+        let (ok, out) = add(false);
+        assert!(ok, "{out}");
+        assert_eq!(sh(&git, &dir, &["status", "--porcelain"]), "");
     }
 
     #[test]

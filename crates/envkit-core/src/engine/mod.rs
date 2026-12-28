@@ -10532,6 +10532,12 @@ impl Engine {
         };
         let (ok, out) = git_run(args).await;
         if !ok {
+            if let Some(told) = crate::sites::worktree::explain_long_path(&out) {
+                // Already on: the advice would send the user in a circle.
+                if git_run(vec!["config".into(), "--type=bool".into(), "--get".into(), "core.longpaths".into()]).await.1.trim() != "true" {
+                    return Err(told);
+                }
+            }
             return Err(crate::sites::worktree::explain_add_error(&out));
         }
         let created_branch = !local;
