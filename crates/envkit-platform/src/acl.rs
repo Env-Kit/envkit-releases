@@ -126,19 +126,20 @@ mod sys {
     use std::ffi::c_void;
     use std::fs::File;
     use std::io;
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use std::path::{Path, PathBuf};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, LUID};
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LUID};
     use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::{
         AclSizeInformation, AdjustTokenPrivileges, GetAce, GetAclInformation, GetSecurityDescriptorControl, GetTokenInformation, LookupPrivilegeValueW, SetKernelObjectSecurity, TokenUser,
         ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, DACL_SECURITY_INFORMATION, LUID_AND_ATTRIBUTES, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-        SE_DACL_PROTECTED, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER, UNPROTECTED_DACL_SECURITY_INFORMATION,
+        SECURITY_ATTRIBUTES, SE_DACL_PROTECTED, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER, UNPROTECTED_DACL_SECURITY_INFORMATION,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        CreateFileW, GetFileInformationByHandle, GetFinalPathNameByHandleW, GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, CREATE_NEW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -347,6 +348,55 @@ mod sys {
     /// down. Called before the secret is written into it.
     pub fn protect_private_file(f: &File, user: &str) -> io::Result<()> {
         Descriptor::new(&sddl(Kind::PrivateFile, user))?.apply(f, SET_PROTECTED)
+    }
+
+    /// A new file for a secret, which nobody but `user`, SYSTEM and Administrators can open at any
+    /// moment: it is made with that access list, not given it afterwards. An error when the list
+    /// can't be made or did not take, unless the volume keeps no lists at all (FAT). The caller
+    /// removes the file after an error.
+    pub fn create_private_file(path: &Path, user: &str) -> io::Result<File> {
+        let list = Descriptor::new(&sddl(Kind::PrivateFile, user))?;
+        let attributes = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: list.0, bInheritHandle: 0 };
+        let name = long_name(path)?;
+        // SAFETY: a NUL-terminated name, and a descriptor that outlives the call; the handle is owned
+        // by the File from here on.
+        let f = unsafe {
+            let h = CreateFileW(name.as_ptr(), GENERIC_WRITE | READ_CONTROL, SHARE_ALL, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, std::ptr::null_mut());
+            if h == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            File::from_raw_handle(h as _)
+        };
+        if keeps_lists(&f)? && !security_of(&f)?.protected {
+            return Err(io::Error::other("the file could not be closed to other users"));
+        }
+        Ok(f)
+    }
+
+    /// `path` for a call that std does not make: whole, and past the 260 characters of a plain one.
+    fn long_name(path: &Path) -> io::Result<Vec<u16>> {
+        let whole: Vec<u16> = std::path::absolute(path)?.as_os_str().encode_wide().collect();
+        let starts = |with: &str| whole.starts_with(&with.encode_utf16().collect::<Vec<_>>());
+        let (prefix, rest) = if starts(r"\\?\") || starts(r"\\.\") {
+            ("", &whole[..])
+        } else if starts(r"\\") {
+            (r"\\?\UNC\", &whole[2..])
+        } else {
+            (r"\\?\", &whole[..])
+        };
+        Ok(prefix.encode_utf16().chain(rest.iter().copied()).chain(Some(0)).collect())
+    }
+
+    /// Whether the volume the file is on stores access lists.
+    fn keeps_lists(f: &File) -> io::Result<bool> {
+        const FILE_PERSISTENT_ACLS: u32 = 0x8;
+        let mut flags = 0u32;
+        // SAFETY: an open handle; only the flags are asked for.
+        let ok = unsafe { GetVolumeInformationByHandleW(f.as_raw_handle() as HANDLE, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), &mut flags, std::ptr::null_mut(), 0) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(flags & FILE_PERSISTENT_ACLS != 0)
     }
 
     /// The same for a file that replaces one with an access list of its own (`old.protected`): it
@@ -692,6 +742,29 @@ mod tests {
             std::fs::rename(&key, &moved).unwrap();
             let s = read_security(&moved).unwrap();
             assert!(s.protected && others_with_access(&s, &me).is_empty(), "{s:?}");
+        }
+
+        /// Not even for a moment open to the readers its folder hands down, also under a path longer
+        /// than 260 characters; and never made without the list.
+        #[test]
+        fn a_private_file_is_made_with_its_list() {
+            use std::io::Write;
+            let t = scratch();
+            let me = current_user_sid().unwrap();
+            icacls_grant(t.path(), "*S-1-5-32-545:(OI)(CI)RX");
+            let deep = t.path().join("d".repeat(120)).join("e".repeat(120));
+            std::fs::create_dir_all(&deep).unwrap();
+            for key in [t.path().join("run.bat"), deep.join("run.bat")] {
+                let mut f = create_private_file(&key, &me).unwrap();
+                let s = read_security(&key).unwrap();
+                assert!(s.protected && others_with_access(&s, &me).is_empty(), "{s:?}");
+                f.write_all(b"secret").unwrap();
+                drop(f);
+                assert_eq!(std::fs::read(&key).unwrap(), b"secret");
+                assert_eq!(create_private_file(&key, &me).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+            }
+            let bad = t.path().join("bad.bat");
+            assert!(create_private_file(&bad, "nobody").is_err() && !bad.exists());
         }
     }
 }

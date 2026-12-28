@@ -28,7 +28,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// `Users: read` from `C:\ProgramData` does not hand the secret on. Any
 /// other mode: the file inherits the folder's list.
 pub fn write_atomic_mode(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
-    write_with(path, bytes, mode, None)
+    write_with(path, bytes, mode, None, false)
+}
+
+/// [`write_atomic_mode`] of a secret that is better not written at all than readable by others: on
+/// Windows an access list that can't be set is an error (above, the file is then written with its
+/// folder's), except on a volume that has none.
+pub(crate) fn write_atomic_secret(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    write_with(path, bytes, Some(mode), None, true)
 }
 
 /// A file with a secret that a version before the modes above left open to others: closed to them now,
@@ -103,7 +110,7 @@ impl Rights {
     }
 }
 
-fn write_with(path: &Path, bytes: &[u8], mode: Option<u32>, rights: Option<&Rights>) -> io::Result<()> {
+fn write_with(path: &Path, bytes: &[u8], mode: Option<u32>, rights: Option<&Rights>, must: bool) -> io::Result<()> {
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
     let name = path.file_name().ok_or_else(|| io::Error::other("path has no file name"))?;
@@ -124,7 +131,7 @@ fn write_with(path: &Path, bytes: &[u8], mode: Option<u32>, rights: Option<&Righ
         #[cfg(windows)]
         let private = mode.is_some_and(|m| m & 0o077 == 0);
         #[cfg(windows)]
-        if private || rights.is_some() {
+        if rights.is_some() {
             use std::os::windows::fs::OpenOptionsExt;
             const GENERIC_WRITE: u32 = 0x4000_0000;
             const WRITE_DAC: u32 = 0x0004_0000;
@@ -132,15 +139,12 @@ fn write_with(path: &Path, bytes: &[u8], mode: Option<u32>, rights: Option<&Righ
         }
         #[cfg(not(any(unix, windows)))]
         let _ = mode;
-        let mut f = opts.open(&tmp)?;
         #[cfg(windows)]
-        if private {
-            // Best effort: a volume without access lists (FAT, some network shares) has nothing
-            // to set, and the write itself must not fail on that.
-            if let Some(sid) = private_owner_sid() {
-                let _ = envkit_platform::acl::protect_private_file(&f, sid);
-            }
-        }
+        let mut f = if private { create_private(&tmp, private_owner_sid(), must)? } else { opts.open(&tmp)? };
+        #[cfg(not(windows))]
+        let _ = must;
+        #[cfg(not(windows))]
+        let mut f = opts.open(&tmp)?;
         if let Some(r) = rights {
             // Best effort too, and before there is anything to read in it.
             let _ = r.give(&f);
@@ -159,6 +163,23 @@ fn write_with(path: &Path, bytes: &[u8], mode: Option<u32>, rights: Option<&Righ
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// The new file of a private write, closed to others before it has a name anyone could open.
+/// Without `must`, a place that takes no access list (some network shares) gets a plain file: the
+/// write itself must not fail on that.
+#[cfg(windows)]
+fn create_private(tmp: &Path, user: Option<&str>, must: bool) -> io::Result<File> {
+    let made = match user {
+        Some(sid) => envkit_platform::acl::create_private_file(tmp, sid),
+        None => Err(io::Error::other("this process's user could not be read, so the file can't be closed to others")),
+    };
+    if must || made.is_ok() {
+        return made;
+    }
+    // One that was made, but whose list did not take.
+    let _ = fs::remove_file(tmp);
+    OpenOptions::new().write(true).create_new(true).open(tmp)
 }
 
 /// This process's user, whom a private file is for (read once).
@@ -293,7 +314,7 @@ pub(crate) fn write_keeping_rights(path: &Path, bytes: &[u8]) -> io::Result<()> 
     let mode = rights.as_ref().map(|r| r.mode & 0o600);
     #[cfg(not(unix))]
     let mode = None;
-    write_with(&file, bytes, mode, rights.as_ref())
+    write_with(&file, bytes, mode, rights.as_ref(), false)
 }
 
 /// A JSON file of EnvKit's that is about to be changed: the default when it is missing or empty.
@@ -504,6 +525,42 @@ mod tests {
         assert!(!acl::others_with_access(&acl::read_security(&plain).unwrap(), &me).is_empty(), "a plain file inherits the folder's list");
         write_atomic_mode(&plain, b"public", Some(0o644)).unwrap();
         assert!(!acl::read_security(&plain).unwrap().protected);
+    }
+
+    /// The temporary file has its own list whenever it can be seen, and a secret for which there is
+    /// no list is not written. Other private files are written all the same.
+    #[cfg(windows)]
+    #[test]
+    fn a_private_file_is_never_seen_open_to_others() {
+        use envkit_platform::acl;
+        use std::sync::atomic::AtomicBool;
+        let d = tempfile::tempdir().unwrap();
+        assert!(std::process::Command::new("icacls").arg(d.path()).args(["/grant", "*S-1-5-32-545:(OI)(CI)RX"]).output().unwrap().status.success());
+        let done = AtomicBool::new(false);
+        let open = std::thread::scope(|s| {
+            let watch = s.spawn(|| {
+                let mut open = vec![];
+                while !done.load(Ordering::SeqCst) {
+                    for f in fs::read_dir(d.path()).unwrap().flatten() {
+                        open.extend(acl::read_security(&f.path()).ok().filter(|s| !s.protected).map(|_| f.file_name()));
+                    }
+                }
+                open
+            });
+            for _ in 0..300 {
+                write_atomic_secret(&d.path().join("run.bat"), b"secret", 0o700).unwrap();
+            }
+            done.store(true, Ordering::SeqCst);
+            watch.join().unwrap()
+        });
+        assert!(open.is_empty(), "{open:?}");
+
+        for user in [None, Some("nobody")] {
+            let f = d.path().join("tmp");
+            assert!(create_private(&f, user, true).is_err() && !f.exists());
+            drop(create_private(&f, user, false).unwrap());
+            fs::remove_file(&f).unwrap();
+        }
     }
 
     /// php.ini or my.ini kept in a dotfiles folder, with a link where EnvKit looks for it.

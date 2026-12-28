@@ -220,7 +220,7 @@ pub fn enhanced_terminal_off(config_toml: &str) -> bool {
 
 /// A launcher is for this user only from its first byte: the site's own variables in it can be secrets.
 fn write_private(file: &Path, script: &str) -> std::io::Result<()> {
-    crate::base::atomic::write_atomic_mode(file, script.as_bytes(), Some(0o700))
+    crate::base::atomic::write_atomic_secret(file, script.as_bytes(), 0o700)
 }
 
 /// Writes the launcher for `key` and returns its path (`.bat` on Windows, `.command` with its
