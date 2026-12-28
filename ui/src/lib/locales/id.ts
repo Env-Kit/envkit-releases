@@ -3538,8 +3538,8 @@ export default {
       },
       commandEnv: {
         title: 'Variabel lingkungan untuk perintah',
-        intro: 'Setiap perintah yang dijalankan EnvKit untuk situs ini mendapat variabel ini: worker, scheduler, proses, Reverb, Octane, server dev, skrip, tugas cron, artisan, dan terminal.',
-        webNote: 'Permintaan web tidak mendapatkannya. Halaman yang disajikan PHP tetap membaca file .env milik proyek, jadi situs dan worker-nya bisa berjalan dengan pengaturan berbeda. Hanya Octane, yang merupakan perintah, yang juga menjawab permintaan dengan variabel ini.',
+        intro: 'Setiap perintah yang dijalankan EnvKit untuk situs ini mendapat variabel ini: worker, scheduler, proses, Reverb, Octane, server dev, skrip, tugas cron, artisan, dan terminal. Hanya composer install yang berjalan tanpa variabel ini saat EnvKit menyiapkan proyek.',
+        webNote: 'Permintaan web tidak mendapatkannya. Halaman yang disajikan PHP tetap membaca file .env milik proyek, jadi situs dan worker-nya bisa berjalan dengan pengaturan berbeda. Hanya Octane dan pratinjau langsung HydePHP, yang merupakan perintah, yang juga menjawab permintaan dengan variabel ini.',
         empty: 'Belum ada variabel. Tambahkan satu, misalnya APP_ENV=local, yang membuat perintah Laravel membaca .env.local.',
         add: 'Tambah variabel',
         name: 'Nama',
@@ -3548,7 +3548,7 @@ export default {
         saved: 'Variabel disimpan.',
         hint: 'Menyimpan akan memulai ulang worker, proses, dan server dev yang sedang berjalan. Terminal yang terbuka dan skrip yang berjalan mendapat perubahan saat dijalankan berikutnya. Variabel milik suatu proses lebih diutamakan. Nilainya tetap di komputer ini dan tidak ditulis ke envkit.json.',
         errors: {
-          name: 'Gunakan hanya huruf, angka, dan garis bawah, dan jangan awali dengan angka.',
+          name: 'Gunakan hanya huruf, angka, dan garis bawah, paling banyak 128 karakter, dan jangan awali dengan angka.',
           reserved: 'EnvKit sendiri yang mengatur variabel ini: perintah membutuhkannya untuk menemukan PHP, Node.js, dan program lain.',
           duplicate: 'Variabel ini sudah ada di daftar.',
           value: 'Nilai harus satu baris dengan paling banyak 4000 karakter.',

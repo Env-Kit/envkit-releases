@@ -218,6 +218,11 @@ pub fn enhanced_terminal_off(config_toml: &str) -> bool {
     toml::from_str::<toml::Value>(config_toml).ok().and_then(|v| v.get("general")?.get("enhanced_terminal")?.as_bool()) == Some(false)
 }
 
+/// A launcher is for this user only from its first byte: the site's own variables in it can be secrets.
+fn write_private(file: &Path, script: &str) -> std::io::Result<()> {
+    crate::base::atomic::write_atomic_mode(file, script.as_bytes(), Some(0o700))
+}
+
 /// Writes the launcher for `key` and returns its path (`.bat` on Windows, `.command` with its
 /// `.zdot` rc folder elsewhere).
 /// On Windows, Cmder's `vendor/init.bat` (Clink) is loaded when Cmder (EnvKit's, or the one linked on Tools → Terminal) is installed and
@@ -230,7 +235,7 @@ pub fn write_launcher(data: &DataDir, key: &str, cwd: &Path, path_dirs: &[PathBu
     if cfg!(windows) {
         let file = dir.join(format!("{slug}.bat"));
         let enhanced = !enhanced_terminal_off(&std::fs::read_to_string(data.config_file()).unwrap_or_default());
-        std::fs::write(&file, windows_script(cwd, path_dirs, command, title, enhanced.then_some(cmder_init.as_path()), env)).map_err(|e| format!("{}: {e}", file.display()))?;
+        write_private(&file, &windows_script(cwd, path_dirs, command, title, enhanced.then_some(cmder_init.as_path()), env)).map_err(|e| format!("{}: {e}", file.display()))?;
         return Ok(file);
     }
     let zdot = dir.join(format!("{slug}.zdot"));
@@ -238,13 +243,7 @@ pub fn write_launcher(data: &DataDir, key: &str, cwd: &Path, path_dirs: &[PathBu
     std::fs::write(zdot.join(".zshrc"), shell_rc("$HOME/.zshrc")).map_err(|e| e.to_string())?;
     std::fs::write(zdot.join(".bashrc"), shell_rc("$HOME/.bashrc")).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{slug}.command"));
-    std::fs::write(&file, unix_script(cwd, path_dirs, command, env, Some(&zdot))).map_err(|e| format!("{}: {e}", file.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // Only for this user: the site's own variables in it can be secrets.
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    }
+    write_private(&file, &unix_script(cwd, path_dirs, command, env, Some(&zdot))).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(file)
 }
 
@@ -1094,6 +1093,42 @@ mod tests {
         remove_site_launchers(&data, "shop");
         assert!(!f.exists() && !dir(&data).join("term-shop.zdot").exists());
         assert_eq!(open(&data, "term-x", &tmp.path().join("gone"), &[], "", "", &BTreeMap::new()).unwrap_err(), format!("Project folder not found: {}", tmp.path().join("gone").display()));
+    }
+
+    /// A launcher an older version left open to others is not written into: whoever has it open
+    /// reads the old text, and the new file is closed to them.
+    #[test]
+    fn a_launcher_with_secrets_is_private_from_the_start() {
+        use std::io::Read;
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path());
+        let write = |v: &str| write_launcher(&data, "term-shop", tmp.path(), &[], "echo hi", "Terminal - shop", &[("TOKEN".to_string(), v.to_string())].into()).unwrap();
+        let file = write("first");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut open = std::fs::File::open(&file).unwrap();
+        // Windows replaces a file only once nobody has it open.
+        #[cfg(windows)]
+        let mut open = { let mut old = vec![]; open.read_to_end(&mut old).unwrap(); drop(open); std::io::Cursor::new(old) };
+        assert_eq!(write("s3cret"), file);
+        let mut seen = String::new();
+        open.read_to_string(&mut seen).unwrap();
+        assert!(seen.contains("first") && !seen.contains("s3cret"), "{seen}");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("s3cret"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        #[cfg(windows)]
+        {
+            use envkit_platform::acl;
+            let s = acl::read_security(&file).unwrap();
+            assert!(s.protected && acl::others_with_access(&s, &acl::current_user_sid().unwrap()).is_empty(), "{s:?}");
+        }
     }
 
     fn path_of(vars: &[(String, String)]) -> String {

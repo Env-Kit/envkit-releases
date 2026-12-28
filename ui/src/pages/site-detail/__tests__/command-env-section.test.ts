@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   saves: [] as object[],
   fail: '',
   errors: [] as string[],
+  savedButDown: false,
+  busy: [] as string[],
 }));
 
 installMiniDom();
@@ -28,13 +30,15 @@ vi.mock('@/lib/envkit', () => ({
       setCommandEnv: async (site: string, env: Record<string, string>) => {
         h.saves.push({ site, env });
         if (h.fail) throw new Error(h.fail);
-        return (h.stored = env);
+        h.stored = env;
+        if (h.savedButDown) throw new Error('The variables are saved, but');
+        return env;
       },
     },
   },
 }));
 vi.mock('@/lib/action', () => ({
-  useAction: () => ({ runAction: (o: { run: () => Promise<unknown> }) => o.run().catch((e: unknown) => h.errors.push(String(e))) }),
+  useAction: () => ({ runAction: (o: { run: () => Promise<unknown> }) => o.run().catch((e: unknown) => h.errors.push(String(e))), isBusy: (key: string) => h.busy.includes(key) }),
 }));
 vi.mock('@/lib/toast', () => ({ useToast: () => ({ error: () => {}, success: () => {} }) }));
 
@@ -53,11 +57,11 @@ const click = (label: string) =>
   act(async () => {
     const b = byTag('BUTTON').find((e) => e.textContent.includes(label) || propsOf(e)['aria-label'] === label);
     if (!b) throw new Error(`no button "${label}"`);
-    (propsOf(b).onClick as (e: object) => void)({});
+    (propsOf(b).onClick as (e: object) => void)({ preventDefault: () => {}, stopPropagation: () => {} });
   });
 
 beforeEach(() => {
-  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [] });
+  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [], savedButDown: false, busy: [] });
   page = new MiniElement('div');
   root = createRoot(page as unknown as HTMLElement);
 });
@@ -108,6 +112,40 @@ describe('Site → Environment variables for commands', () => {
     expect(h.errors).toEqual(['Error: refused']);
     expect(values()).toEqual(['A', '']);
     expect(hasUnsavedEdits()).toBe(true);
+  });
+
+  it('has nothing left to save when the variables are stored but a program did not come back', async () => {
+    await show();
+    await click('add');
+    await type(0, 'A');
+    h.savedButDown = true;
+    await click('siteDetail.saveAndApply');
+    expect(h.errors).toEqual(['Error: The variables are saved, but']);
+    expect(values()).toEqual(['A', '']);
+    expect(hasUnsavedEdits()).toBe(false);
+  });
+
+  it('takes no second save while one is on its way', async () => {
+    h.busy = ['site-command-env-shop'];
+    await show();
+    await click('add');
+    await type(0, 'A');
+    await click('siteDetail.saveAndApply');
+    expect(h.saves).toEqual([]);
+  });
+
+  it('ties each message to the input it is about', async () => {
+    await show();
+    await click('add');
+    await type(0, 'path');
+    await click('siteDetail.saveAndApply');
+    const described = () => byTag('INPUT').map((e) => propsOf(e)['aria-describedby']);
+    const messageId = () => propsOf(elementsIn(page).find((e) => propsOf(e).role === 'alert')!).id;
+    expect(messageId()).toBeTruthy();
+    expect(described()).toEqual([messageId(), undefined]);
+    await type(0, 'A');
+    await type(1, 'a\nb');
+    expect(described()).toEqual([undefined, messageId()]);
   });
 
   it('shows a failed read as failed, not as an empty list', async () => {

@@ -2220,7 +2220,8 @@ export interface EnvKitAPI {
     ) => Promise<unknown>;
     /**
      * Replace the environment variables every command EnvKit starts for the site gets (never web
-     * requests served by PHP). Running workers, processes and the dev server start again.
+     * requests served by PHP). Running workers, processes and the dev server start again; when one
+     * does not, the variables are saved all the same and the error names it.
      */
     setCommandEnv: (name: string, env: Record<string, string>) => Promise<Record<string, string>>;
     /** Configure a Node site's dev server (enable, port, npm script). */

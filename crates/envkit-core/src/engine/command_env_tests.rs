@@ -171,6 +171,99 @@ async fn a_save_restarts_what_runs() {
     assert!(pid().is_none(), "a stopped stack stays stopped");
 }
 
+/// An engine with one plain site `shop`, and its folder.
+fn plain_shop(tmp: &Path) -> (Arc<Engine>, PathBuf) {
+    let e = crate::test_engine::engine(tmp);
+    let root = tmp.join("projects").join("shop");
+    std::fs::create_dir_all(&root).unwrap();
+    let site = Site { name: "shop".into(), root: root.clone(), framework: Some("generic".into()), ..Default::default() };
+    e.config
+        .update(|c| {
+            c.sites = vec![site.clone()];
+            Ok(())
+        })
+        .unwrap();
+    (e, root)
+}
+
+/// Adds a line with EK_A to `file`, then stays.
+fn notes_and_stays(file: &str) -> String {
+    if cfg!(windows) { format!("echo %EK_A%>> {file}& ping -n 120 127.0.0.1 >nul") } else { format!("echo $EK_A >> {file}; exec sleep 120") }
+}
+
+fn lines(file: PathBuf) -> Vec<String> {
+    std::fs::read_to_string(file).unwrap_or_default().lines().map(|l| l.trim().to_string()).collect()
+}
+
+/// A command that is meant to run once (`restart: never`) and has ended does not run again
+/// because the variables were saved while another process runs. Its next start has them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_does_not_run_an_ended_command_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, root) = plain_shop(tmp.path());
+    // One that is over at once, which counts as a failed start, and one that was up for a moment.
+    let quick = if cfg!(windows) { "echo %EK_A%>> quick.txt" } else { "echo $EK_A >> quick.txt" };
+    let once = if cfg!(windows) { "echo %EK_A%>> once.txt& ping -n 3 127.0.0.1 >nul" } else { "echo $EK_A >> once.txt; sleep 2" };
+    let list = [json!({ "id": "quick", "label": "Quick", "enabled": true, "command": quick, "restart": "never" }), json!({ "id": "once", "label": "Once", "enabled": true, "command": once, "restart": "never" }), json!({ "id": "b", "label": "B", "enabled": true, "command": notes_and_stays("b.txt") })];
+    e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
+    e.set_site_processes("shop", &list).await.unwrap();
+    until("both", || lines(root.join("once.txt")) == ["one"] && lines(root.join("b.txt")) == ["one"]).await;
+    until("the end of the first", || e.supervisor.status("process-shop-once").is_some_and(|s| s.state == State::Stopped)).await;
+
+    e.set_site_command_env("shop", &json!({ "EK_A": "two" })).await.unwrap();
+    until("the one that runs", || lines(root.join("b.txt")) == ["one", "two"]).await;
+    e.sync_workers("shop").await;
+    assert_eq!(e.supervisor.status("process-shop-once").map(|s| s.state), Some(State::Stopped));
+    assert_eq!((lines(root.join("once.txt")), lines(root.join("quick.txt"))), (vec!["one".to_string()], vec!["one".to_string()]));
+    e.restart_site_process("shop", "once").await.ok();
+    until("the next start", || lines(root.join("once.txt")) == ["one", "two"]).await;
+    let _ = e.supervisor.stop_all().await;
+}
+
+/// Saves that overlap, with each other or with another change of the site's processes, leave
+/// everything on the variables that were saved last.
+#[tokio::test(flavor = "multi_thread")]
+async fn overlapping_saves_end_on_the_last_variables() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, root) = plain_shop(tmp.path());
+    let list = |b: &str| [json!({ "id": "a", "label": "A", "enabled": true, "command": notes_and_stays("a.txt") }), json!({ "id": "b", "label": "B", "enabled": true, "command": notes_and_stays(b) })];
+    e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
+    e.set_site_processes("shop", &list("b.txt")).await.unwrap();
+    let last = |file: &str| lines(root.join(file)).pop().unwrap_or_default();
+    until("both", || last("a.txt") == "one" && last("b.txt") == "one").await;
+
+    let (two, three) = (json!({ "EK_A": "two" }), json!({ "EK_A": "three" }));
+    let (x, y) = tokio::join!(e.set_site_command_env("shop", &two), e.set_site_command_env("shop", &three));
+    assert!(x.is_ok() && y.is_ok(), "{x:?} {y:?}");
+    until("the last save", || last("a.txt") == "three" && last("b.txt") == "three").await;
+
+    let (changed, four) = (list("c.txt"), json!({ "EK_A": "four" }));
+    let (x, y) = tokio::join!(e.set_site_processes("shop", &changed), e.set_site_command_env("shop", &four));
+    assert!(x.is_ok() && y.is_ok(), "{x:?} {y:?}");
+    until("the save during a change of the processes", || last("a.txt") == "four" && last("c.txt") == "four").await;
+    let _ = e.supervisor.stop_all().await;
+}
+
+/// The variables are saved, but a process whose folder is gone can't come back with them: the
+/// answer names it, and the other one runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_says_what_did_not_come_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, root) = plain_shop(tmp.path());
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let list = [json!({ "id": "a", "label": "Mails", "enabled": true, "cwd": "sub", "command": format!("cd ..&& {}", notes_and_stays("a.txt")) }), json!({ "id": "b", "label": "B", "enabled": true, "command": notes_and_stays("b.txt") })];
+    e.set_site_command_env("shop", &json!({ "EK_A": "one" })).await.unwrap();
+    e.set_site_processes("shop", &list).await.unwrap();
+    until("both", || lines(root.join("a.txt")) == ["one"] && lines(root.join("b.txt")) == ["one"]).await;
+    std::fs::remove_dir(root.join("sub")).unwrap();
+
+    let said = e.set_site_command_env("shop", &json!({ "EK_A": "two" })).await.unwrap_err();
+    assert!(said.starts_with("The variables are saved, but") && said.contains("The process \"Mails\" did not start: The working folder") && !said.contains("\"B\""), "{said}");
+    assert_eq!(e.site_command_env("shop").unwrap(), json!({ "EK_A": "two" }));
+    until("the other one", || lines(root.join("b.txt")) == ["one", "two"]).await;
+    let _ = e.supervisor.stop_all().await;
+}
+
 /// With a real PHP each of these runs a project's `artisan`, which notes what it was called with
 /// and the variable it saw: ENVKIT_TEST_PHP=<php.exe> cargo test -p envkit-core --lib
 /// command_env_tests -- --ignored

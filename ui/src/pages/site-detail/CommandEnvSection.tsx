@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/components/Icon';
 import { Button, Empty, FieldError, IconButton, Input, Section } from '@/components/ui/primitives';
@@ -69,7 +69,9 @@ function CommandEnvForm({
   onSaved: (env: Record<string, string>) => void;
 }) {
   const { t } = useTranslation();
-  const { runAction } = useAction();
+  const { runAction, isBusy } = useAction();
+  const saveKey = `site-command-env-${name}`;
+  const id = useId();
   const toast = useToast();
   const [drafts, setDrafts, draftsStored] = useSavedDraft(toDrafts(saved));
   // Problems only show once a row was left or a save was attempted.
@@ -94,15 +96,25 @@ function CommandEnvForm({
       return;
     }
     void runAction({
-      key: `site-command-env-${name}`,
+      key: saveKey,
       label: t('siteDetail.commandEnv.title'),
       global: true,
       successToast: false,
       run: async () => {
-        const now = await envkit.sitesActions.setCommandEnv(name, toEnv(drafts));
-        stored();
-        draftsStored();
-        onSaved(now);
+        const sent = toEnv(drafts);
+        const took = (now: Record<string, string>) => {
+          stored();
+          draftsStored();
+          onSaved(now);
+        };
+        try {
+          took(await envkit.sitesActions.setCommandEnv(name, sent));
+        } catch (e) {
+          // Saved, but a program did not start again with them: the form has nothing left to save.
+          const now = await envkit.site.commandEnv(name).catch(() => null);
+          if (now && asText(toDrafts(now)) === asText(toDrafts(sent))) took(now);
+          throw e;
+        }
         toast.success(t('siteDetail.commandEnv.saved'));
       },
     });
@@ -143,6 +155,7 @@ function CommandEnvForm({
         <ul className="mt-4 flex flex-col gap-2">
           {drafts.map((d, i) => {
             const problem = showErrors ? problems[i] : null;
+            const errorId = `${id}-${d.key}`;
             return (
               <li key={d.key}>
                 <div className="flex flex-wrap items-center gap-2" dir="ltr">
@@ -151,6 +164,7 @@ function CommandEnvForm({
                     className="w-56 font-mono"
                     aria-label={t('siteDetail.commandEnv.name')}
                     aria-invalid={(problem !== null && problem !== 'value') || undefined}
+                    aria-describedby={problem !== null && problem !== 'value' ? errorId : undefined}
                     placeholder="APP_ENV"
                     value={d.name}
                     spellCheck={false}
@@ -163,6 +177,7 @@ function CommandEnvForm({
                     className="min-w-36 flex-1 font-mono"
                     aria-label={t('siteDetail.commandEnv.value')}
                     aria-invalid={problem === 'value' || undefined}
+                    aria-describedby={problem === 'value' ? errorId : undefined}
                     placeholder="local"
                     value={d.value}
                     spellCheck={false}
@@ -178,7 +193,11 @@ function CommandEnvForm({
                     <Icon name="trash" size={14} />
                   </IconButton>
                 </div>
-                {problem && <FieldError className="mt-1.5">{t(`siteDetail.commandEnv.errors.${problem}`)}</FieldError>}
+                {problem && (
+                  <FieldError id={errorId} className="mt-1.5">
+                    {t(`siteDetail.commandEnv.errors.${problem}`)}
+                  </FieldError>
+                )}
               </li>
             );
           })}
@@ -189,7 +208,7 @@ function CommandEnvForm({
 
       {(dirty || drafts.length > 0) && (
         <div className="mt-3 flex items-center gap-2">
-          <Button size="sm" variant="primary" disabled={!dirty} onClick={save}>
+          <Button size="sm" variant="primary" disabled={!dirty} busy={isBusy(saveKey)} onClick={save}>
             {t('siteDetail.saveAndApply')}
           </Button>
           {dirty && (

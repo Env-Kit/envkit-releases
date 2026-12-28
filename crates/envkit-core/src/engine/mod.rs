@@ -55,6 +55,10 @@ pub struct Engine {
     nginx_test_stand_in: std::sync::Mutex<Option<NginxTestStandIn>>,
     /// Each site's queue-worker and scheduler units with the signature they were started with.
     worker_units: std::sync::Mutex<std::collections::HashMap<String, std::collections::BTreeMap<String, String>>>,
+    /// One sync of a site's units at a time ([`Engine::sync_lock`]): while one runs, the site has
+    /// no entry in `worker_units`, so a second one would not see what it has to start again. Held
+    /// only while units stop and start, which has its limits, and never while a person is asked.
+    site_syncs: std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Custom-process units the user stopped by hand: sync leaves them down until they are
     /// started or restarted, the site sleeps, or the daemon restarts (Electron's
     /// intentionalStops, #189).
@@ -2584,6 +2588,28 @@ pub(crate) fn restarted_or_stopped(s: crate::services::supervisor::ServiceStatus
     }
 }
 
+/// The error of variables that were saved while some of what ran did not come back: (what, why)
+/// each. In paragraphs of their own, as error_report.rs reads them.
+pub(crate) fn variables_saved_but_down(down: &[(String, String)]) -> String {
+    let each = down.iter().map(|(what, why)| format!("{what} did not start: {why}")).collect::<Vec<_>>().join("\n\n");
+    format!("The variables are saved, but not everything that was running came back. Fix the cause, then start it on the site's Run tab. {each}")
+}
+
+/// How long saving a site's variables waits for a start or stop of its units that is under way.
+const COMMAND_ENV_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Which of a site's units a sync starts ([`Engine::sync_workers_run`]).
+#[derive(Clone, Copy, PartialEq)]
+enum SyncStart {
+    /// New and changed ones.
+    Changed,
+    /// Those, and a wanted one that is stopped or failed (Start all).
+    Revive,
+    /// Only what is up: one that is stopped (it ended and is not started again by itself, or
+    /// everything was stopped) gets the new settings for its next start.
+    OnlyUp,
+}
+
 /// The error of a change that was saved while its service then did not start: both are said, or
 /// the user saves again (or thinks the old settings run). `saved`: "The Redis settings are".
 /// error_report.rs reads the "did not start: " part.
@@ -3634,6 +3660,7 @@ impl Engine {
             #[cfg(test)]
             nginx_test_stand_in: Default::default(),
             worker_units: Default::default(),
+            site_syncs: Default::default(),
             stopped_processes: Default::default(),
             php_notes: Default::default(),
             php_followers: Default::default(),
@@ -9962,10 +9989,40 @@ impl Engine {
     /// One start run (Supervisor::start_run), or part of the caller's: after a Stop all the
     /// units it has not started yet are registered and stay stopped, as Stop all leaves them.
     async fn sync_workers_reviving(&self, name: &str, revive: bool) {
-        self.supervisor.start_run(self.sync_workers_run(name, revive)).await
+        let start = if revive { SyncStart::Revive } else { SyncStart::Changed };
+        self.supervisor
+            .start_run(async {
+                let lock = self.sync_lock(name);
+                let _one = lock.lock().await;
+                self.sync_workers_run(name, start).await;
+            })
+            .await
     }
 
-    async fn sync_workers_run(&self, name: &str, revive: bool) {
+    fn sync_lock(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.site_syncs.guard().entry(name.to_string()).or_default().clone()
+    }
+
+    /// Is a unit running, or trying to? One that failed counts: a missing variable can be why.
+    fn unit_is_up(&self, unit: &str) -> bool {
+        self.supervisor.status(unit).is_some_and(|s| !matches!(s.state, State::Stopped | State::Stopping))
+    }
+
+    /// A process that isn't kept running and is over, though its unit says "failed": a command that
+    /// ends within its first moment counts as a failed start, whatever its exit code.
+    fn process_has_ended(&self, site: &crate::settings::config::Site, unit: &str) -> bool {
+        let Some(p) = site.processes.iter().find(|p| p["id"].as_str().is_some_and(|id| Self::process_unit(&site.name, id) == unit)) else { return false };
+        let Some(s) = self.supervisor.status(unit).filter(|s| s.state == State::Failed) else { return false };
+        match crate::sites::site_processes::restart_policy(p) {
+            manifest::Restart::Always => false,
+            // It gave up after crashes: that is a failure.
+            manifest::Restart::OnFailure => s.last_exit.is_none_or(|code| code == 0),
+            manifest::Restart::Never => true,
+        }
+    }
+
+    /// The caller holds [`Self::sync_lock`]. Returns the units that did not start, each with why.
+    async fn sync_workers_run(&self, name: &str, start: SyncStart) -> Vec<(String, String)> {
         let site = self.config.get().sites.iter().find(|s| s.name == name).cloned();
         if site.as_ref().is_none_or(|s| s.asleep) {
             // Sleeping (or removing) the site ends a hand-made stop, as in Electron.
@@ -9974,6 +10031,7 @@ impl Engine {
                 s.retain(|u| !u.starts_with(&prefix));
             }
         }
+        let mut no_workers = None;
         let mut wanted: Vec<(String, String, Prepare)> = match site.as_ref().map(|s| self.wanted_workers(s)).unwrap_or(Ok(vec![])) {
             Ok(w) => w
                 .into_iter()
@@ -9985,6 +10043,7 @@ impl Engine {
                 .collect(),
             Err(e) => {
                 tracing::warn!(site = name, "queue workers / scheduler can't run: {e}");
+                no_workers = Some(e);
                 vec![]
             }
         };
@@ -9996,20 +10055,38 @@ impl Engine {
             wanted.push(o);
         }
         let current = self.worker_units.lock().map(|mut m| m.remove(name)).ok().flatten().unwrap_or_default();
+        let mut down = vec![];
+        let mut were_up = std::collections::BTreeSet::new();
         for (unit, sig) in &current {
+            // Asked right before each one is stopped: the ones before it can take a while.
+            let up = self.unit_is_up(unit) && !site.as_ref().is_some_and(|s| self.process_has_ended(s, unit));
+            if up {
+                were_up.insert(unit.clone());
+            }
             if !wanted.iter().any(|(u, s, _)| u == unit && s == sig) {
                 let _ = self.supervisor.remove(unit).await;
+            }
+            if let Some(why) = no_workers.as_ref().filter(|_| up && !wanted.iter().any(|(u, ..)| u == unit)) {
+                down.push((unit.clone(), why.clone()));
             }
         }
         let mut now = std::collections::BTreeMap::new();
         for (unit, sig, prepare) in wanted {
-            let keep = keep_worker_unit(current.get(&unit) == Some(&sig), self.supervisor.status(&unit).map(|s| s.state), revive);
+            if start == SyncStart::OnlyUp && !current.contains_key(&unit) {
+                // Not started yet: the sync of whoever added it does that.
+                continue;
+            }
+            let keep = keep_worker_unit(current.get(&unit) == Some(&sig), self.supervisor.status(&unit).map(|s| s.state), start == SyncStart::Revive);
             if !keep {
                 self.supervisor.add(&unit, prepare);
-                if self.supervisor.run_cancelled() {
-                    // Stop all meanwhile: registered and stopped, as the ones it stopped.
+                if self.supervisor.run_cancelled() || (start == SyncStart::OnlyUp && !were_up.contains(&unit)) {
+                    // Stop all meanwhile, or it was stopped before: registered and stopped.
                 } else if let Err(e) = self.supervisor.start_up(&unit).await {
                     tracing::warn!(site = name, unit = %unit, "could not start: {e}");
+                    // One that is stopped now ended by itself or was stopped by the user.
+                    if self.supervisor.status(&unit).is_none_or(|s| restarted_or_stopped(s).is_err()) {
+                        down.push((unit.clone(), e));
+                    }
                 }
             }
             now.insert(unit, sig);
@@ -10018,6 +10095,27 @@ impl Engine {
             if !now.is_empty() {
                 m.insert(name.to_string(), now);
             }
+        }
+        down
+    }
+
+    /// What the user calls one of a site's units.
+    fn site_unit_label(site: &crate::settings::config::Site, unit: &str) -> String {
+        let label = |of: &Value| of["label"].as_str().or(of["id"].as_str()).unwrap_or_default().to_string();
+        if let Some(p) = site.processes.iter().find(|p| p["id"].as_str().is_some_and(|id| Self::process_unit(&site.name, id) == unit)) {
+            return format!("The process \"{}\"", label(p));
+        }
+        if let Some(w) = site.queue_workers.iter().find(|w| w["id"].as_str().is_some_and(|id| unit.starts_with(&format!("queue-{}-{id}-", site.name)))) {
+            return format!("The queue worker \"{}\"", label(w));
+        }
+        if unit == Self::scheduler_unit(&site.name) {
+            "The scheduler".into()
+        } else if unit == Self::octane_unit(&site.name) {
+            "Octane".into()
+        } else if unit == dev_unit(&site.name) {
+            "The site's server".into()
+        } else {
+            "Reverb".into()
         }
     }
 
@@ -10150,15 +10248,20 @@ impl Engine {
         Ok(Value::from_iter(site.env))
     }
 
-    /// Replaces a site's variables. What runs for the site and is on starts again with them; a
-    /// site whose programs are stopped stays stopped, and a script or terminal that is open keeps
-    /// what it started with.
+    /// Replaces a site's variables. What runs for the site and is on starts again with them; what
+    /// is stopped stays stopped, and a script or terminal that is open keeps what it started with.
     pub async fn set_site_command_env(&self, name: &str, env: &Value) -> Result<Value, String> {
+        let next = command_env::normalize(env)?;
+        // Saving and starting again are one step: a save that came in between would find nothing to
+        // start again, and what the first one then starts would keep the older variables.
+        let lock = self.sync_lock(name);
+        let Ok(one) = tokio::time::timeout(COMMAND_ENV_WAIT, lock.lock()).await else {
+            return Err("The site's workers and processes are still being started or stopped, so the variables were not saved. Try again in a moment.".into());
+        };
         let site = self.config.get().sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
         if site.framework() == "proxy" {
             return Err("EnvKit starts no commands for a proxy site, so it has no variables".into());
         }
-        let next = command_env::normalize(env)?;
         if next == site.env {
             return self.site_command_env(name);
         }
@@ -10166,17 +10269,28 @@ impl Engine {
             s.env = next.clone();
             Ok(())
         }).map_err(|e| e.to_string())?;
-        // One that failed counts: a missing variable can be why.
-        let up = |unit: &str| self.supervisor.status(unit).is_some_and(|s| !matches!(s.state, State::Stopped | State::Stopping));
-        let units: Vec<String> = self.worker_units.guard().get(name).map(|u| u.keys().cloned().collect()).unwrap_or_default();
-        if units.iter().any(|u| up(u)) {
-            self.sync_workers(name).await;
-        }
-        // The dev server, or the production server of a Node site: either reads the config when it starts.
+        let mut down = self.supervisor.start_run(self.sync_workers_run(name, SyncStart::OnlyUp)).await;
+        // Let go here: a dev server can take minutes to answer. It, or the production server of a
+        // Node site, reads the config when it starts, so its last start has the last save.
+        drop(one);
         let server = dev_unit(name);
-        let restarted = if up(&server) { self.supervisor.restart(&server).await.and_then(restarted_or_stopped) } else { Ok(()) };
+        if self.unit_is_up(&server) {
+            if let Err(e) = self.supervisor.restart(&server).await.and_then(restarted_or_stopped) {
+                down.push((server, e));
+            }
+        }
         self.emit_sites();
-        restarted.map_err(|e| saved_but_down("The variables are", "the site's server", &e))?;
+        if !down.is_empty() {
+            // Every process of a queue worker has the worker's name: said once.
+            let mut said: Vec<(String, String)> = vec![];
+            for (unit, why) in down {
+                let what = Self::site_unit_label(&site, &unit);
+                if !said.iter().any(|(w, _)| *w == what) {
+                    said.push((what, why));
+                }
+            }
+            return Err(variables_saved_but_down(&said));
+        }
         self.site_command_env(name)
     }
 
