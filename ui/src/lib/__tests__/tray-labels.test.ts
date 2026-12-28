@@ -30,6 +30,7 @@ describe('tray labels', () => {
       disconnected: 'EnvKit engine is not connected',
       connecting: 'Connecting…',
       noTray: expect.stringMatching(/^This desktop has no tray/),
+      noWindow: expect.stringMatching(/WebView2 didn't start/),
       cancel: 'Cancel',
     });
   });

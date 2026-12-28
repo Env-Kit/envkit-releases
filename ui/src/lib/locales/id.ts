@@ -1821,6 +1821,7 @@ export default {
       quit: 'Keluar',
       engineDisconnected: 'Mesin EnvKit tidak terhubung',
       noTray: "Desktop ini tidak punya tray, jadi EnvKit tidak bisa tetap terbuka tanpa jendelanya. Keluar dari EnvKit dan hentikan layanannya? Agar tetap berjalan, kecilkan saja jendelanya.",
+      noWindow: "Jendela EnvKit tidak bisa dibuka: Microsoft Edge WebView2 tidak berjalan. Layanan Anda tidak terpengaruh. Mulai ulang Windows, atau perbaiki WebView2 Runtime di Pengaturan Windows > Aplikasi.",
       connecting: 'Menghubungkan…',
     },
     sites: {

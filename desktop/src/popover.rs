@@ -151,27 +151,20 @@ pub fn toggle(app: &AppHandle, icon: Option<Area>) {
     // deadlock the event loop (see open_log_window).
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let mut built = create(&app, &sh);
-        if built.as_ref().is_err_and(|e| e.to_string().contains("already exists")) {
-            // The one freed a minute after closing is still being torn down: once more, shortly.
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            built = create(&app, &sh);
-        }
-        if built.as_ref().is_err_and(|e| webview2_went_away(&e.to_string())) {
-            // WebView2's browser process went away under it (sleep, an Edge WebView2 Runtime
-            // update): wry asks for a fresh environment on every build, so once more after a beat.
-            crate::trace(&format!("popover webview gone, retrying: {}", built.as_ref().err().map(ToString::to_string).unwrap_or_default()));
-            if let Some(w) = app.get_webview_window(LABEL) {
-                let _ = w.destroy();
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            built = create(&app, &sh);
-            if built.as_ref().is_err_and(|e| e.to_string().contains("already exists")) {
-                // The destroyed one wasn't freed yet: once more, shortly.
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                built = create(&app, &sh);
-            }
-        }
+        // WebView2 not up for a moment (sleep, an Edge WebView2 Runtime update, a busy profile): wry
+        // asks for a fresh environment on every build, so again after a beat.
+        // On a blocking thread: the waits between two tries would hold up the other async tasks.
+        let (a, s) = (app.clone(), sh.clone());
+        let built = tauri::async_runtime::spawn_blocking(move || {
+            crate::retry_webview_busy(crate::WEBVIEW_TRIES, RETRY_PAUSE, || create_once_free(&a, &s), |e| {
+                crate::trace(&format!("popover: WebView2 not up, retrying: {e}"));
+                if let Some(w) = a.get_webview_window(LABEL) {
+                    let _ = w.destroy();
+                }
+            })
+        })
+        .await
+        .unwrap_or_else(Err);
         sh.popover.building.store(false, Ordering::SeqCst);
         match built {
             Ok(w) if sh.popover.want_shown.load(Ordering::SeqCst) => show_at(&app, &sh, &w, icon),
@@ -179,8 +172,12 @@ pub fn toggle(app: &AppHandle, icon: Option<Area>) {
             Ok(_) => release_later(&app, &sh),
             Err(e) => {
                 let e = e.to_string();
-                // The retry failed too: report it once a run (the next click tries again).
-                if !webview2_went_away(&e) || !GONE_REPORTED.swap(true, Ordering::SeqCst) {
+                // Every retry failed: say so, and report it once a run (the next click tries again).
+                let transient = crate::webview2_transient(&e);
+                if transient {
+                    crate::tray::say_no_window(&app);
+                }
+                if !transient || !DOWN_REPORTED.swap(true, Ordering::SeqCst) {
                     crate::error_report::console_error(format!("EnvKit: tray popover: {e}"));
                 }
                 crate::trace(&format!("popover failed {e}"));
@@ -189,15 +186,21 @@ pub fn toggle(app: &AppHandle, icon: Option<Area>) {
     });
 }
 
-/// A popover whose WebView2 failed to come up because the browser process went away is
-/// reported once a run, not on every click.
-static GONE_REPORTED: AtomicBool = AtomicBool::new(false);
+/// A popover whose WebView2 doesn't come up is reported once a run, not on every click.
+static DOWN_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// WebView2's RPC_E_DISCONNECTED (0x80010108, "The object invoked has disconnected from its
-/// clients"): its browser process ended while the webview was made.
-/// Transient; a fresh environment works.
-fn webview2_went_away(err: &str) -> bool {
-    err.contains("WebView2") && (err.contains("0x80010108") || err.contains("disconnected from its clients"))
+/// Between two tries: short, the user is waiting for the popover they clicked.
+const RETRY_PAUSE: Duration = Duration::from_millis(500);
+
+/// [`create`], once more shortly after when the one freed before it (a minute after closing, or
+/// by a retry) is still being torn down.
+fn create_once_free(app: &AppHandle, sh: &Arc<Shared>) -> tauri::Result<WebviewWindow> {
+    let built = create(app, sh);
+    if built.as_ref().is_err_and(|e| e.to_string().contains("already exists")) {
+        std::thread::sleep(Duration::from_millis(300));
+        return create(app, sh);
+    }
+    built
 }
 
 fn create(app: &AppHandle, sh: &Arc<Shared>) -> tauri::Result<WebviewWindow> {
@@ -426,11 +429,18 @@ mod tests {
 
     const AREA: Area = Area { x: 0.0, y: 0.0, width: 1920.0, height: 1040.0 };
 
+    /// Real messages: E_UNEXPECTED was not tried again here. A missing file is no passing trouble.
     #[test]
-    fn a_webview2_whose_browser_went_away_is_retried() {
-        assert!(webview2_went_away("runtime error: failed to create webview: WebView2 error: WindowsError(Error { code: HRESULT(0x80010108), message: \"The object invoked has disconnected from its clients.\" })"));
-        assert!(!webview2_went_away("a webview with label `tray` already exists"));
-        assert!(!webview2_went_away("runtime error: failed to create webview: WebView2 error: WindowsError(Error { code: HRESULT(0x80070002), message: \"The system cannot find the file specified.\" })"));
+    fn a_webview2_that_is_not_up_is_retried() {
+        for (code, message, tries) in [("0x8000FFFF", "嚴重失敗", 4), ("0x80010108", "The object invoked has disconnected from its clients.", 4), ("0x80070002", "The system cannot find the file specified.", 1)] {
+            let e = format!("runtime error: failed to create webview: WebView2 error: WindowsError(Error {{ code: HRESULT({code}), message: \"{message}\" }})");
+            let mut n = 0;
+            let r: Result<(), String> = crate::retry_webview_busy(crate::WEBVIEW_TRIES, Duration::ZERO, || {
+                n += 1;
+                Err(e.clone())
+            }, |_| {});
+            assert_eq!((r.is_err(), n), (true, tries), "{code}");
+        }
     }
 
     #[test]

@@ -1907,6 +1907,7 @@ export default {
       quit: 'إنهاء',
       engineDisconnected: 'محرك EnvKit غير متصل',
       noTray: "سطح المكتب هذا لا يعرض أيقونات في شريط النظام، لذلك لا يمكن أن يبقى EnvKit مفتوحًا بلا نافذته. هل تريد إنهاء EnvKit وإيقاف خدماته؟ لإبقائها تعمل، صغّر النافذة بدلًا من ذلك.",
+      noWindow: "تعذّر فتح نافذة EnvKit لأن Microsoft Edge WebView2 لم يبدأ. خدماتك لم تتأثر. أعد تشغيل Windows، أو أصلح WebView2 Runtime من إعدادات Windows ثم التطبيقات.",
       connecting: 'جارٍ الاتصال…',
     },
     sites: {

@@ -225,12 +225,33 @@ pub fn shell_main_ready(window: tauri::WebviewWindow, state: tauri::State<'_, Ar
     }
 }
 
-/// The init script line that hands a rebuilt page its snapshot (lib/boot-snapshot.ts), taken.
-pub fn take_snapshot_script(sh: &Shared) -> String {
-    match sh.unload.snapshot.guard().take() {
-        Some(v) => format!("window.__envkitBoot = {v};\n"),
-        None => String::new(),
+/// What a rebuilt page starts from.
+pub struct Kept {
+    route: Option<String>,
+    snapshot: Option<Value>,
+}
+
+impl Kept {
+    /// The init script lines that hand it over: the snapshot (lib/boot-snapshot.ts) and the route.
+    pub fn script(&self) -> String {
+        let snapshot = self.snapshot.as_ref().map(|v| format!("window.__envkitBoot = {v};\n")).unwrap_or_default();
+        format!("{snapshot}{}", route_script(self.route.as_deref()).unwrap_or_default())
     }
+}
+
+/// The route to open a recreated window on (the one asked for, else the unloaded one) and the
+/// page's snapshot. Taken: the next unload records its own.
+pub fn take_kept(st: &State) -> Kept {
+    let asked = st.route_override.guard().take();
+    Kept { route: asked.or_else(|| st.route.guard().take()), snapshot: st.snapshot.guard().take() }
+}
+
+/// No window could be built: the next try starts from the same.
+pub fn put_back(st: &State, kept: Kept) {
+    if kept.route.is_some() {
+        *st.route.guard() = kept.route;
+    }
+    *st.snapshot.guard() = kept.snapshot;
 }
 
 async fn attempt(app: &AppHandle, sh: &Arc<Shared>, gen: u64) {
@@ -287,11 +308,6 @@ fn unload(app: &AppHandle, sh: &Arc<Shared>, route: &str) {
             let _ = app;
         });
     }
-}
-
-/// The route to open a recreated window on (taken: the next unload records its own).
-pub fn take_route(sh: &Shared) -> Option<String> {
-    sh.unload.route.guard().take()
 }
 
 /// The window's web-view helpers still running (Monitor's `app` group without the window
@@ -443,14 +459,33 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_script() {
-        let sh = Shared::default();
-        assert_eq!(take_snapshot_script(&sh), "");
-        *sh.unload.snapshot.guard() = Some(json!({ "status": { "sites": [{ "name": "a</script>\u{2028}" }] } }));
-        let line = take_snapshot_script(&sh);
+    fn a_rebuilt_page_starts_from_what_was_kept() {
+        let st = State::default();
+        assert_eq!(take_kept(&st).script(), "");
+        *st.snapshot.guard() = Some(json!({ "status": { "sites": [{ "name": "a</script>\u{2028}" }] } }));
+        let line = take_kept(&st).script();
         assert!(line.starts_with("window.__envkitBoot = {\"status\""), "{line}");
         assert!(line.ends_with(";\n"));
         // Taken: the next rebuild (no new unload) starts without one.
-        assert_eq!(take_snapshot_script(&sh), "");
+        assert_eq!(take_kept(&st).script(), "");
+    }
+
+    /// The window that could not be built took the route and the snapshot with it.
+    #[test]
+    fn a_failed_rebuild_keeps_its_place_for_the_next() {
+        let st = State::default();
+        *st.route.guard() = Some("/sites/shop".into());
+        *st.snapshot.guard() = Some(json!({ "status": {} }));
+        let kept = take_kept(&st);
+        let script = kept.script();
+        assert!(script.contains("__envkitBoot") && script.contains("#/sites/shop"), "{script}");
+        put_back(&st, kept);
+        assert_eq!(take_kept(&st).script(), script);
+        // The route a failed reopen was asked for goes before the unloaded one.
+        *st.route.guard() = Some("/sites/shop".into());
+        *st.route_override.guard() = Some("/settings".into());
+        let kept = take_kept(&st);
+        put_back(&st, kept);
+        assert!(take_kept(&st).script().contains("#/settings"));
     }
 }

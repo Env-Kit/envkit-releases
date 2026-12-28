@@ -10,7 +10,7 @@
 //! the menu in that language before any page has loaded (envkit-releases #223).
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -47,6 +47,8 @@ pub struct Labels {
     pub connecting: String,
     /// Asked on closing the window where the desktop has no tray (`{no_tray}` / quit / cancel).
     pub no_tray: String,
+    /// Said when Windows' WebView2 does not start, so no window can open.
+    pub no_window: String,
     pub cancel: String,
 }
 
@@ -64,12 +66,13 @@ impl Default for Labels {
             disconnected: "EnvKit engine is not connected".into(),
             connecting: "Connecting…".into(),
             no_tray: "This desktop has no tray, so EnvKit can't stay open without its window. Quit EnvKit and stop its services? To keep them running, minimize the window instead.".into(),
+            no_window: "The EnvKit window can't open: Microsoft Edge WebView2 didn't start. Your services are not affected. Restart Windows, or repair WebView2 Runtime in Windows Settings > Apps.".into(),
             cancel: "Cancel".into(),
         }
     }
 }
 
-const KEYS: [&str; 12] = ["open", "startAll", "stopAll", "settings", "quit", "noServices", "runningOf", "failedCount", "disconnected", "connecting", "noTray", "cancel"];
+const KEYS: [&str; 13] = ["open", "startAll", "stopAll", "settings", "quit", "noServices", "runningOf", "failedCount", "disconnected", "connecting", "noTray", "noWindow", "cancel"];
 
 impl Labels {
     fn slot(&mut self, key: &str) -> Option<&mut String> {
@@ -85,6 +88,7 @@ impl Labels {
             "disconnected" => &mut self.disconnected,
             "connecting" => &mut self.connecting,
             "noTray" => &mut self.no_tray,
+            "noWindow" => &mut self.no_window,
             "cancel" => &mut self.cancel,
             _ => return None,
         })
@@ -310,6 +314,18 @@ pub fn ask_to_quit(app: &AppHandle) {
     });
 }
 
+/// Says that no window can open, in a native message (there is no page to say it). One at a time:
+/// clicks on the icon while it is up add none.
+pub fn say_no_window(app: &AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if crate::under_runner() || OPEN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let l = app.try_state::<TrayMenu>().map_or_else(|| saved_labels(app), |m| m.labels.guard().clone());
+    app.dialog().message(l.no_window).title("EnvKit").kind(MessageDialogKind::Error).buttons(MessageDialogButtons::Ok).show(|_| OPEN.store(false, Ordering::SeqCst));
+}
+
 /// Creates the icon. A failure (no tray host, a missing library) is logged and the window goes
 /// on without it.
 pub fn build(app: &AppHandle) {
@@ -533,6 +549,14 @@ mod tests {
         assert_eq!((on_close(false, true), on_close(false, false)), (OnClose::Exit, OnClose::Exit));
         assert!(cfg!(target_os = "linux") || has_host());
         assert_eq!(Labels::from_json(&json!({ "noTray": "Нет трея", "cancel": "Отмена" })).no_tray, "Нет трея");
+    }
+
+    /// A label over the limit would silently stay English.
+    #[test]
+    fn the_messages_fit_a_label() {
+        let en = Labels::default();
+        assert!(en.no_window.chars().count() <= LABEL_MAX && en.no_tray.chars().count() <= LABEL_MAX);
+        assert_eq!(Labels::from_json(&json!({ "noWindow": "Окно не открывается" })).no_window, "Окно не открывается");
     }
 
     #[test]
