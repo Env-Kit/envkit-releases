@@ -94,8 +94,16 @@ pub fn redact(text: &str, port: u16) -> String {
 /// oracle_mysql's init file); one made elsewhere (another tool's, an older setup, or with those
 /// accounts dropped) may have root@localhost alone. Newer MariaDB clients wrap it in a TLS
 /// notice ("1130 - Host '127.0.0.1' is not allowed").
-fn loopback_host_refused(err: &str) -> bool {
+pub(crate) fn loopback_host_refused(err: &str) -> bool {
     err.contains("1130") && ["Host '127.0.0.1' is not allowed", "Host '::1' is not allowed"].iter().any(|m| err.contains(m))
+}
+
+/// [`loopback_refused_message`] while the next start can add the account (root_tcp.rs).
+fn loopback_repair_message(err: &str) -> String {
+    format!(
+        "MySQL refused EnvKit's root login from 127.0.0.1: this data folder has a root account for localhost only. \
+Restart MySQL in Services and EnvKit adds the missing account, with the password root has on localhost. Your databases are not changed. MySQL said: {err}"
+    )
 }
 
 fn loopback_refused_message(err: &str) -> String {
@@ -146,6 +154,10 @@ fn explained(data: &DataDir, ports: &Ports, engine: &str, raw: &str, text: Strin
     if engine == "mariadb" {
         let text = strip_client_noise(&text);
         if loopback_host_refused(&text) {
+            // (Elsewhere this login is not EnvKit's own server's: that one is reached by its socket.)
+            if cfg!(windows) && mysql_on(ports.mysql) != MysqlOn::Unknown && crate::databases::root_tcp::ask(data, ports.mysql) {
+                return loopback_repair_message(&text);
+            }
             return loopback_refused_message(&text);
         }
         if socket_refused(&text) {
@@ -1047,7 +1059,9 @@ mod tests {
     fn a_refused_loopback_login_says_how_to_let_root_in() {
         // MySQL's wording, and MariaDB 12.3.3's (a server with root@localhost only and
         // skip-name-resolve).
-        let data = DataDir::new("/d");
+        // Without a run folder no note can be left for the next start: the steps.
+        let d = tempfile::tempdir().unwrap();
+        let data = DataDir::new(d.path());
         let ports = Ports::default();
         for e in [
             "ERROR 1130 (HY000): Host '127.0.0.1' is not allowed to connect to this MySQL server",
@@ -1056,6 +1070,10 @@ mod tests {
             let m = client_error(&data, &ports, "mariadb", e);
             assert!(m.starts_with("MySQL refused EnvKit's root login from 127.0.0.1") && m.contains("Open my.ini") && m.contains("skip-name-resolve") && m.ends_with(e), "{m}");
         }
+        // While the next start can add the account (mysql_root_tcp_e2e.rs has the whole way).
+        let e = "ERROR 1130 (HY000): Host '127.0.0.1' is not allowed to connect to this MySQL server";
+        let m = loopback_repair_message(e);
+        assert!(m.contains("Restart MySQL in Services") && m.ends_with(e), "{m}");
         // Another host, or another error, is passed through.
         let other = "ERROR 1130 (HY000): Host '192.168.1.5' is not allowed to connect to this MySQL server";
         assert_eq!(client_error(&data, &ports, "mariadb", other), other);

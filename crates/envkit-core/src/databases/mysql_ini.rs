@@ -376,6 +376,13 @@ pub fn default_bind(content: &str) -> Option<String> {
     (!names_one).then(|| "--bind-address=127.0.0.1".to_string())
 }
 
+/// Whether the file names an `init_file` of the user's own, or includes others that may.
+pub(crate) fn names_init_file(content: &str) -> bool {
+    strip_bom(content).lines().any(|l| {
+        l.trim().starts_with("!include") || (!comment_or_blank(l) && directive(l).is_some_and(|(_, k, _, _)| matches!(norm(k).as_str(), "init_file" | "loose_init_file")))
+    })
+}
+
 /// The Settings-save path: the managed directives plus the form's keys, in place.
 pub fn apply(file: &Path, install_root: &Path, data_dir: &Path, port: u16, options: &Map<String, Value>) -> Result<(), String> {
     let options = merge(options);

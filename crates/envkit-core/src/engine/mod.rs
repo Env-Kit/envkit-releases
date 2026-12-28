@@ -2433,6 +2433,9 @@ fn mysql_instance_prepare(config: Arc<ConfigStore>, data: DataDir, ver: String, 
         }
         let text = crate::base::atomic::read_to_edit(&ini).map_err(|e| format!("{}: {e}", ini.display()))?;
         spec.args.extend(crate::databases::mysql_ini::default_bind(&text));
+        if cfg!(windows) {
+            spec.args.extend(crate::databases::root_tcp::start_args(&data, port, &root, &datadir, &text));
+        }
         if oracle {
             let x_socket = cfg!(unix).then(|| data.run().join(format!("mysqlx-{ver}.sock")));
             spec.args.extend(crate::databases::oracle_mysql::x_plugin_args(port, x_socket.as_deref()));
@@ -3542,6 +3545,9 @@ impl Engine {
                         spec.log_file = mariadb_error_log(&datadir);
                         let text = crate::base::atomic::read_to_edit(&ini).map_err(|e| format!("{}: {e}", ini.display()))?;
                         spec.args.extend(crate::databases::mysql_ini::default_bind(&text));
+                        if cfg!(windows) {
+                            spec.args.extend(crate::databases::root_tcp::start_args(&data, cfg.ports.mysql, &root, &datadir, &text));
+                        }
                         if oracle {
                             let x_socket = cfg!(unix).then(|| data.run().join("mysqlx.sock"));
                             spec.args.extend(crate::databases::oracle_mysql::x_plugin_args(cfg.ports.mysql, x_socket.as_deref()));
