@@ -278,6 +278,9 @@ fn caller_input_benign(text: &str) -> bool {
             on("gitProfiles:save", r"Enter the email for commits \(user\.email\)\."),
             // Checking out a remote branch whose name a local one tracking another remote has.
             on("sites:gitRun", r#"A local branch "[^"\n]+" already exists and tracks [^\n]+, so [^\n]+ can't be checked out under the same name\. Switch to "[^"\n]+" instead\."#),
+            // A branch with paths longer than Git for Windows allows (worktree::explain_long_path):
+            // the answer names the git setting, which is the user's to change.
+            on("sites:createWorktree|create_worktree_site", r"Git could not check out this branch: with the worktree's folder in front, a path in it is longer than [^\n]+\nTo allow long paths in this repository, [^\n]+: git config core\.longpaths true"),
             // A folder an agent guessed. From the window's own sites:add it pages.
             on("add_site", r"folder [^\n]+ does not exist"),
             // An agent's own calls through MCP; the answer names what to use (the window goes
