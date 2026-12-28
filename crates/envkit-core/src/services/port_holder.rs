@@ -318,12 +318,14 @@ fn took_it_back(port: u16) -> String {
 /// again before a look at the port found it free: every process asked to stop, given with its
 /// start time, is gone, and only new ones of the same image hold the port.
 fn started_again(platform: &dyn Platform, port: u16, before: &[Holder], asked: &[(u32, Option<u64>)]) -> bool {
-    // A start time that can't be read says nothing about a process that is alive.
-    let gone = |&(pid, started): &(u32, Option<u64>)| !platform.is_alive(pid) || matches!((started, platform.process_started(pid)), (Some(was), Some(is)) if was != is);
+    // The number is another process's by now. A start time that can't be read says nothing.
+    let reused = |&(pid, started): &(u32, Option<u64>)| matches!((started, platform.process_started(pid)), (Some(was), Some(is)) if was != is);
+    let gone = |a: &(u32, Option<u64>)| !platform.is_alive(a.0) || reused(a);
     let PortState::InUse { pids } = platform.port_state(port) else { return false };
     let new_one = |pid: &u32| {
         let exe = platform.process_exe(*pid).ok().flatten().map(|e| e.display().to_string());
-        before.iter().all(|h| h.pid != *pid) && exe.is_some_and(|e| before.iter().any(|h| same_exe(&h.exe, &e)))
+        let new = before.iter().all(|h| h.pid != *pid) || asked.iter().any(|a| a.0 == *pid && reused(a));
+        new && exe.is_some_and(|e| before.iter().any(|h| same_exe(&h.exe, &e)))
     };
     asked.iter().all(gone) && !pids.is_empty() && pids.iter().all(new_one)
 }
@@ -478,6 +480,16 @@ mod tests {
         // Its number belongs to a later process by now.
         handed_over.started = Some(2);
         assert!(started_again(&handed_over, 6379, &before, &[(900_090, Some(1))]));
+
+        // The new one got the number of the old one: only its start time tells them apart.
+        let mut same_number = fake(&[(900_090, 1, NGINX)], &[900_090]);
+        same_number.started = Some(2);
+        assert!(started_again(&same_number, 6379, &before, &[(900_090, Some(1))]));
+        // The old one itself, or one of the two times is not known.
+        assert!(!started_again(&same_number, 6379, &before, &[(900_090, Some(2))]));
+        assert!(!started_again(&same_number, 6379, &before, &[(900_090, None)]));
+        same_number.started = None;
+        assert!(!started_again(&same_number, 6379, &before, &[(900_090, Some(1))]));
     }
 
     /// Unix: the first try is ignored, and the manager is as fast after the forced one.
