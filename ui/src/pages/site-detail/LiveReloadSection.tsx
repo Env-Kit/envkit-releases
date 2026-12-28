@@ -1,9 +1,14 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Hint, Section, StatusPill, Toggle } from '@/components/ui/primitives';
+import { Hint, NewDot, Section, StatusPill, Toggle } from '@/components/ui/primitives';
 import { Icon } from '@/components/Icon';
 import { useAction } from '@/lib/action';
 import { envkit } from '@/lib/envkit';
+import { isFeatureSeen } from '@/lib/seen-feature';
 import type { SiteDetail } from '@/lib/types';
+
+/** Leaving the WordPress dashboard alone: its dot shows here and on the tab, which marks it seen (SiteDetail). */
+export const LIVE_RELOAD_ADMIN_FEATURE_ID = 'feat-live-reload-skip-admin';
 
 /**
  * Browser auto-refresh for a PHP site (#128): EnvKit watches the project and
@@ -26,6 +31,10 @@ export function LiveReloadSection({
   const status = enabled ? (detail.liveReloadStatus ?? 'off') : 'off';
   const database = detail.liveReload?.database === true;
 
+  const skipAdmin = detail.liveReload?.skip_admin === true;
+  const adminOffered = available && detail.framework === 'wordpress';
+  const [showDot] = useState(() => !isFeatureSeen(LIVE_RELOAD_ADMIN_FEATURE_ID));
+
   const setEnabled = (next: boolean) =>
     runAction({
       key: `live-reload-${name}`,
@@ -45,6 +54,17 @@ export function LiveReloadSection({
       successMessage: next ? t('siteDetail.liveReload.databaseEnabled') : t('siteDetail.liveReload.databaseDisabled'),
       run: async () => {
         await envkit.sitesActions.setLiveReload(name, { database: next });
+        await onSaved();
+      },
+    });
+
+  const setSkipAdmin = (next: boolean) =>
+    runAction({
+      key: `live-reload-admin-${name}`,
+      label: t('siteDetail.liveReload.adminToggle'),
+      successMessage: next ? t('siteDetail.liveReload.adminSkipped') : t('siteDetail.liveReload.adminIncluded'),
+      run: async () => {
+        await envkit.sitesActions.setLiveReload(name, { skipAdmin: next });
         await onSaved();
       },
     });
@@ -97,6 +117,24 @@ export function LiveReloadSection({
             />
             <Hint className="text-xs text-text-muted">
               {enabled ? t('siteDetail.liveReload.databaseHint') : t('siteDetail.liveReload.databaseNeedsLiveReload')}
+            </Hint>
+          </div>
+        )}
+        {adminOffered && (
+          <div className="mt-1 flex flex-col gap-1 border-t border-border pt-3">
+            <Toggle
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  {t('siteDetail.liveReload.adminToggle')}
+                  {showDot && <NewDot title={t('nav.newFeature')} />}
+                </span>
+              }
+              checked={enabled && skipAdmin}
+              disabled={!enabled}
+              onChange={(v) => void setSkipAdmin(v)}
+            />
+            <Hint className="text-xs text-text-muted">
+              {enabled ? t('siteDetail.liveReload.adminHint') : t('siteDetail.liveReload.databaseNeedsLiveReload')}
             </Hint>
           </div>
         )}

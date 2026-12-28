@@ -80,7 +80,7 @@ export interface Site {
   /** dump()/dd() output from this site goes to the Dumps page. */
   dumps?: boolean;
   /** Browser live reload on save (Site → Overview → Live reload). */
-  live_reload?: { enabled?: boolean; database?: boolean } | null;
+  live_reload?: { enabled?: boolean; database?: boolean; skip_admin?: boolean } | null;
   octane?: { enabled?: boolean } | null;
   /**
    * Background-process configs as the engine's registeredToSite sends them —
@@ -326,7 +326,7 @@ export interface SiteDetail extends Site {
   }[];
   scheduler?: { enabled?: boolean } | null;
   /** Browser auto-refresh on save (PHP sites, #128). */
-  liveReload?: { enabled?: boolean; database?: boolean } | null;
+  liveReload?: { enabled?: boolean; database?: boolean; skip_admin?: boolean } | null;
   /** 'vite' = Laravel's Vite dev server owns reloads right now. */
   liveReloadStatus?: 'off' | 'watching' | 'vite';
   /** False for Node/proxy sites and custom-config vhosts. */

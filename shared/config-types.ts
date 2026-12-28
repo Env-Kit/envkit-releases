@@ -713,6 +713,8 @@ export interface SiteLiveReloadConfig {
    * effective while `enabled`; absent = off.
    */
   database?: boolean;
+  /** WordPress: tabs of the dashboard never reload; absent = off. */
+  skip_admin?: boolean;
 }
 
 export type SiteFramework =

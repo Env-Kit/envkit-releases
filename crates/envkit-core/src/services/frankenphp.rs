@@ -285,7 +285,7 @@ mod tests {
     fn php_ini_prepends_live_reload_and_loads_the_bundled_extensions() {
         let tmp = tempfile::tempdir().unwrap();
         let data = DataDir::new(tmp.path());
-        let site = Site { name: "shop".into(), root: tmp.path().join("shop"), live_reload: Some(crate::sites::live_reload::Setting { enabled: true, database: false }), ..Default::default() };
+        let site = Site { name: "shop".into(), root: tmp.path().join("shop"), live_reload: Some(crate::sites::live_reload::Setting { enabled: true, database: false, ..Default::default() }), ..Default::default() };
         let cfg = Config { sites: vec![site], ..Default::default() };
         let install = tmp.path().join("fp");
         std::fs::create_dir_all(install.join("ext")).unwrap();

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::{sites_php, Setting, PREPEND_PHP};
+use super::{sites_php, skip_admin_php, Setting, PREPEND_PHP};
 use crate::settings::config::Site;
 
 /// What a browser sends for a page.
@@ -26,7 +26,7 @@ impl Php {
         let exe = crate::test_engine::php_cgi()?;
         let dir = tempfile::tempdir().unwrap();
         let php = Php { exe, dir };
-        let site = Site { name: "shop".into(), root: php.root(), live_reload: Some(Setting { enabled: true, database: false }), ..Default::default() };
+        let site = Site { name: "shop".into(), root: php.root(), live_reload: Some(Setting { enabled: true, database: false, ..Default::default() }), ..Default::default() };
         std::fs::write(php.root().join("prepend.php"), PREPEND_PHP).unwrap();
         std::fs::write(php.root().join("sites.php"), sites_php(&[site])).unwrap();
         Some(php)
@@ -240,5 +240,55 @@ fn a_download_bigger_than_the_memory_limit_is_whole() {
         let code = format!("<?php header('Content-Type: {kind}'); for ($i = 0; $i < 200; $i++) {{ echo str_repeat('x', 1 << 20); }}");
         let got = php.answer(true, &code, &[""], &[]);
         assert_eq!(got.iter().filter(|b| **b == b'x').count() / (1 << 20), 200, "{kind}: {}", String::from_utf8_lossy(&got[got.len().saturating_sub(300)..]));
+    }
+}
+
+/// WordPress: a save in the project reloaded a dashboard tab with unsaved changes in it.
+#[test]
+fn a_wordpress_dashboard_can_be_left_alone() {
+    let Some(php) = Php::new() else { return };
+    let home = "<html><head></head><body>home</body></html>";
+    // The last site's folder has the dashboard's name itself.
+    for (folder, skip_admin) in [("shop", false), ("shop", true), ("wp-admin", true)] {
+        let root = php.root().join(folder);
+        let site = Site { name: "shop".into(), root: root.clone(), live_reload: Some(Setting { enabled: true, database: false, skip_admin }), ..Default::default() };
+        std::fs::create_dir_all(root.join("wp-admin")).unwrap();
+        std::fs::write(php.root().join("sites.php"), sites_php(std::slice::from_ref(&site))).unwrap();
+        std::fs::write(php.root().join("skip-admin.php"), skip_admin_php(&[site])).unwrap();
+        let page = |file: &str| {
+            let file = root.join(file);
+            std::fs::write(&file, home).unwrap();
+            String::from_utf8_lossy(&php.answer(true, home, &[], &[("SCRIPT_FILENAME", &file.to_string_lossy())])).into_owned()
+        };
+        assert_eq!(page("wp-admin/post.php").contains(SCRIPT), !skip_admin, "{folder}, the dashboard, {skip_admin}");
+        // The site's own page has it, and stops by itself in a frame of the dashboard.
+        let own = page("index.php");
+        assert!(own.contains(SCRIPT) && own.contains("return;}catch(x){return;}") == skip_admin, "{folder}, {skip_admin}: {own}");
+    }
+}
+
+/// The first site whose folder holds the file won, so a WordPress inside another site's folder got
+/// that site's settings.
+#[test]
+fn a_site_inside_another_sites_folder_keeps_its_own_settings() {
+    let Some(php) = Php::new() else { return };
+    let site = |name: &str, root: PathBuf, skip_admin| Site { name: name.into(), root, live_reload: Some(Setting { enabled: true, database: false, skip_admin }), ..Default::default() };
+    let (outer, inner) = (php.root().join("outer"), php.root().join("outer").join("blog"));
+    std::fs::create_dir_all(inner.join("wp-admin")).unwrap();
+    let html = "<html><head></head><body>home</body></html>";
+    for skip_inner in [true, false] {
+        let mut sites = vec![site("outer", outer.clone(), !skip_inner), site("blog", inner.clone(), skip_inner)];
+        for order in ["outer first", "inner first"] {
+            std::fs::write(php.root().join("sites.php"), sites_php(&sites)).unwrap();
+            std::fs::write(php.root().join("skip-admin.php"), skip_admin_php(&sites)).unwrap();
+            let page = |file: PathBuf| {
+                std::fs::write(&file, html).unwrap();
+                String::from_utf8_lossy(&php.answer(true, html, &[], &[("SCRIPT_FILENAME", &file.to_string_lossy())])).into_owned()
+            };
+            assert_eq!(page(inner.join("wp-admin").join("post.php")).contains(SCRIPT), !skip_inner, "{order}, {skip_inner}");
+            assert!(page(inner.join("index.php")).contains("encodeURIComponent(\"blog\")"), "{order}, {skip_inner}");
+            assert!(page(outer.join("index.php")).contains("encodeURIComponent(\"outer\")"), "{order}, {skip_inner}");
+            sites.reverse();
+        }
     }
 }

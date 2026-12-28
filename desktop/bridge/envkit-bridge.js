@@ -1460,7 +1460,7 @@
       },
       setLiveReload: async (name, patch) => {
         const p = patch || {};
-        const sites = await mutate('sites.setLiveReload', { name, ...(typeof p.enabled === 'boolean' ? { enabled: p.enabled } : {}), ...(typeof p.database === 'boolean' ? { database: p.database } : {}) });
+        const sites = await mutate('sites.setLiveReload', { name, ...(typeof p.enabled === 'boolean' ? { enabled: p.enabled } : {}), ...(typeof p.database === 'boolean' ? { database: p.database } : {}), ...(typeof p.skipAdmin === 'boolean' ? { skipAdmin: p.skipAdmin } : {}) });
         return (Array.isArray(sites) ? sites : (await engineStatus()).sites).map(uiSite);
       },
       setLogPaths: async (name, paths) => {

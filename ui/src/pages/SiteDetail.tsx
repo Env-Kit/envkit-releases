@@ -79,7 +79,7 @@ import { ProcessesSection } from './site-detail/ProcessesSection';
 import { ProxyRoutesSection } from './site-detail/ProxyRoutesSection';
 import { ScriptsSection } from './site-detail/ScriptsSection';
 import { CronJobs } from '@/components/cron/CronJobs';
-import { LiveReloadSection } from './site-detail/LiveReloadSection';
+import { LIVE_RELOAD_ADMIN_FEATURE_ID, LiveReloadSection } from './site-detail/LiveReloadSection';
 import { XdebugBreakpointsSection } from './site-detail/XdebugBreakpointsSection';
 import { LaravelDevSection } from './site-detail/LaravelDevSection';
 import { LaravelPrepareSection } from '@/components/LaravelSetup';
@@ -302,6 +302,10 @@ function SiteDetailPage({ name }: { name: string }) {
   // LAN port (#190): the tab dot clears on open, the card's own dot on use.
   const lanPortSeen = useSeenFeature('feat-site-lan-port');
   const { markSeen: markLanPort } = lanPortSeen;
+  // Live reload without the WordPress dashboard.
+  const liveReloadAdminSeen = useSeenFeature(LIVE_RELOAD_ADMIN_FEATURE_ID);
+  const { markSeen: markLiveReloadAdmin } = liveReloadAdminSeen;
+  const siteIsWordpress = detail?.framework === 'wordpress';
   const siteIsProxy = Boolean(detail?.isProxy);
   const { markSeen: markForceHttps } = forceHttpsSeen;
   const { markSeen: markProxyRoutes } = proxyRoutesSeen;
@@ -313,15 +317,17 @@ function SiteDetailPage({ name }: { name: string }) {
       markForceHttps();
       markProxyRoutes();
       markThinkphpRewrite();
-    } else if (tab === 'run' && siteIsProxy) markProxyRoutes();
-    else if (tab === 'logs') markSiteLogs();
+    } else if (tab === 'run') {
+      if (siteIsProxy) markProxyRoutes();
+      if (siteIsWordpress) markLiveReloadAdmin();
+    } else if (tab === 'logs') markSiteLogs();
     else if (tab === 'git') markGitBranches();
     else if (tab === 'config') {
       markNotes();
       markLanPort();
       if (!siteIsProxy) markProjectFolder();
     }
-  }, [tab, siteIsProxy, markForceHttps, markProxyRoutes, markThinkphpRewrite, markSiteLogs, markGitBranches, markNotes, markProjectFolder, markLanPort]);
+  }, [tab, siteIsProxy, siteIsWordpress, markLiveReloadAdmin, markForceHttps, markProxyRoutes, markThinkphpRewrite, markSiteLogs, markGitBranches, markNotes, markProjectFolder, markLanPort]);
   // One-time "share with a public link" hint for a site that has been opened
   // at least once (lib/share-nudge.ts); bumping shareOpen opens the dialog.
   const shareNudge = useShareNudge(detail?.url, Boolean(detail) && detail?.enabled !== false);
@@ -606,7 +612,7 @@ function SiteDetailPage({ name }: { name: string }) {
           id: 'run',
           label: isNode ? t('siteDetail.nav.backgroundNode') : t('siteDetail.nav.background'),
           icon: 'layers',
-          trailing: isProxy && !proxyRoutesSeen.seen ? <NewDot title={t('nav.newFeature')} /> : undefined,
+          trailing: (isProxy && !proxyRoutesSeen.seen) || (siteIsWordpress && !liveReloadAdminSeen.seen) ? <NewDot title={t('nav.newFeature')} /> : undefined,
         },
         ...(!isProxy ? [{ id: 'schedule' as TabId, label: t('siteDetail.nav.schedule'), icon: 'clock' as const }] : []),
       ],

@@ -13067,9 +13067,9 @@ impl Engine {
 
     /// Electron's setSiteLiveReload (#128). The first site turning it on (and the last turning
     /// it off) flips `auto_prepend_file` in every php.ini, which PHP reads only at start, so
-    /// exactly then the running PHP pools restart. `database` only rewrites db.php. Keys left
+    /// exactly then the running PHP pools restart. `database` only rewrites db.php, `skip_admin` skip-admin.php. Keys left
     /// out keep their saved value.
-    pub async fn set_site_live_reload(&self, name: &str, enabled: Option<bool>, database: Option<bool>) -> Result<Value, String> {
+    pub async fn set_site_live_reload(&self, name: &str, enabled: Option<bool>, database: Option<bool>, skip_admin: Option<bool>) -> Result<Value, String> {
         let _g = self.apply_lock.lock().await;
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
@@ -13092,7 +13092,7 @@ impl Engine {
                 self.live_reload.ensure_server()?;
             }
         }
-        if enabled.is_none() && database.is_none() {
+        if enabled.is_none() && database.is_none() && skip_admin.is_none() {
             return Ok(self.sites_json(&cfg));
         }
         let before = crate::sites::live_reload::any_wanted(&cfg.sites);
@@ -13104,6 +13104,9 @@ impl Engine {
             }
             if let Some(d) = database {
                 l.database = d;
+            }
+            if let Some(a) = skip_admin {
+                l.skip_admin = a;
             }
             s.live_reload = Some(l);
             Ok(())

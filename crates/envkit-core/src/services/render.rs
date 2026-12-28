@@ -1354,7 +1354,7 @@ mod tests {
             name: "shop".into(),
             root: root.clone(),
             framework: Some("laravel".into()),
-            live_reload: Some(crate::sites::live_reload::Setting { enabled: true, database: false }),
+            live_reload: Some(crate::sites::live_reload::Setting { enabled: true, database: false, ..Default::default() }),
             share_quick_host: Some("fuzzy-cats.trycloudflare.com".into()),
             ..Default::default()
         }];

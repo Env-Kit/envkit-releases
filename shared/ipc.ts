@@ -2196,8 +2196,8 @@ export interface EnvKitAPI {
       }[],
     ) => Promise<unknown>;
     setScheduler: (name: string, patch: { enabled?: boolean }) => Promise<unknown>;
-    /** Browser auto-refresh on file save (PHP sites, #128); `database` also reloads after dashboard writes. */
-    setLiveReload: (name: string, patch: { enabled?: boolean; database?: boolean }) => Promise<unknown>;
+    /** Browser auto-refresh on file save (PHP sites, #128); `database` also reloads after dashboard writes, `skipAdmin` leaves the WordPress dashboard alone. */
+    setLiveReload: (name: string, patch: { enabled?: boolean; database?: boolean; skipAdmin?: boolean }) => Promise<unknown>;
     /** FrankenPHP worker mode (non-Laravel PHP sites); null clears file/num. */
     setFrankenphpWorker: (
       name: string,
