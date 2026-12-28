@@ -1176,12 +1176,10 @@ then something broke"));
             assert!(!e(ch, &format!("{no_env} The task failed.")), "{ch}");
         }
         // A .env that is there and can't be read is not a site without one.
-        let dir = std::env::temp_dir().join(format!("envkit-env-read-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let missing = crate::sites::worktree::read_env(&dir);
-        std::fs::write(dir.join(".env"), b"DB_DATABASE=\xff\xfe").unwrap();
-        let unreadable = crate::sites::worktree::read_env(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = crate::sites::worktree::read_env(dir.path());
+        std::fs::write(dir.path().join(".env"), b"DB_DATABASE=\xff\xfe").unwrap();
+        let unreadable = crate::sites::worktree::read_env(dir.path());
         assert_eq!(missing, Ok(None));
         let unreadable = unreadable.unwrap_err();
         assert!(unreadable.contains("permissions") && unreadable.contains("UTF-8"), "{unreadable}");
