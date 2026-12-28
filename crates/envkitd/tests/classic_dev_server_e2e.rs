@@ -70,9 +70,29 @@ async fn a_classic_dev_server_keeps_classics_model_through_site_run() {
     assert_eq!(site(&sites, "app")["proxyPort"], json!(moved));
     assert_eq!(record(&data)["dev_server"], json!({ "enabled": true, "port": moved, "script": "start" }), "no command line of this build's own");
 
-    // A port outside classic's range: classic's refusal (it would refuse every later edit).
-    let e = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": 3999 } })).await.unwrap_err();
-    assert_eq!(e.message, "Port 3999 is outside the range for a dev server. Enter a port from 5170 to 5199, or leave it empty for a free one.");
+    // A port below 1024 is refused.
+    let e = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": 80 } })).await.unwrap_err();
+    assert_eq!(e.message, "Port 80 is outside the range for a dev server. Enter a port from 1024 to 65535, or leave it empty for a free one.");
+
+    // One outside 5170-5199 is the project's own choice: the dev server runs there.
+    let own = common::free_port();
+    let sites = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": own } })).await.unwrap_or_else(|e| panic!("own port: {}", e.message));
+    let s = site(&sites, "app");
+    assert_eq!((s["proxyPort"].clone(), s["devServer"]["state"].clone()), (json!(own), json!("running")), "{s}");
+    assert!(answers(own));
+    assert_eq!(record(&data)["dev_server"], json!({ "enabled": true, "port": own, "script": "start" }), "classic's record");
+
+    // Set to a port another program listens on: that program is named and left alone.
+    let foreign = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let held = foreign.local_addr().unwrap().port();
+    let sites = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": held } })).await.unwrap_or_else(|e| panic!("held: {}", e.message));
+    let s = site(&sites, "app");
+    assert_eq!(s["devServer"]["state"], "failed", "{s}");
+    assert!(s["devServer"]["reason"].as_str().is_some_and(|r| r.contains(&format!("port {held} is in use"))), "{s}");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", held)).is_ok(), "still listening");
+    drop(foreign);
+
+    c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": moved } })).await.unwrap_or_else(|e| panic!("back: {}", e.message));
 
     // Off: saved the way classic keeps it.
     c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "enabled": false } })).await.unwrap();
@@ -87,7 +107,7 @@ async fn a_classic_dev_server_keeps_classics_model_through_site_run() {
 /// A dev server with a command line of this build's own is kept when it is
 /// turned off and comes back as that command (not rewritten into classic's shape); a kept port
 /// the OS has bound since is swapped for a free one instead of failing; a new dev server in
-/// classic's shape gets a port in classic's range (5170-5199), so classic can still edit it.
+/// classic's shape gets a port in classic's range (5170-5199) unless one is set by hand, so classic can still edit it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn own_command_dev_servers_are_kept_and_ports_stay_usable() {
     let on_path = |exe: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file() || ["exe", "cmd"].iter().any(|x| d.join(format!("{exe}.{x}")).is_file())));
@@ -156,9 +176,6 @@ async fn own_command_dev_servers_are_kept_and_ports_stay_usable() {
         assert!(Instant::now() < until, "the dev server answers on {port} after the edit");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    // Another port outside the range is still refused.
-    let e = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": port.wrapping_add(1).max(1024) } })).await.unwrap_err();
-    assert_eq!(e.message, format!("Port {} is outside the range for a dev server. Enter a port from 5170 to 5199, or leave it empty for a free one.", port.wrapping_add(1).max(1024)));
     c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "enabled": false } })).await.unwrap();
 
     // A new dev server (classic's shape): a port in classic's range.

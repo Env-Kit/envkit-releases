@@ -124,8 +124,8 @@ pub fn free_port() -> u16 {
     }
 }
 
-/// A free port in classic's dev-server range (5170-5199, node-dev-ports.ts), the only ports a
-/// dev server in classic's shape takes; a different one each call.
+/// A free port in classic's dev-server range (5170-5199, node-dev-ports.ts), the ports a
+/// dev server in classic's shape gets by itself; a different one each call.
 pub fn free_classic_dev_port() -> u16 {
     static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
     let mut given = GIVEN.lock().unwrap();

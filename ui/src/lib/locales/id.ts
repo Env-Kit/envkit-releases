@@ -2950,7 +2950,8 @@ export default {
         saveRestart: 'Simpan & mulai ulang',
         port: 'Port',
         script: 'Script',
-        portHint: 'Kosongkan port untuk memilih port yang bebas (5170–5199). Script default-nya dev.',
+        portHint: 'Kosongkan port untuk memilih port yang bebas (5170–5199), atau masukkan port yang ditetapkan skrip itu sendiri (1024–65535). Script default-nya dev.',
+        portInvalid: 'Masukkan port antara 1024 dan 65535, atau kosongkan untuk memilih port yang bebas.',
       },
       nav: {
         label: 'Bagian situs',
@@ -4082,6 +4083,7 @@ export default {
       statusPid: ' (pid {{pid}})',
       state: {
         running: 'berjalan',
+        starting: 'memulai',
         stopped: 'berhenti',
         error: 'gagal — tidak berjalan',
       },
@@ -4095,7 +4097,7 @@ export default {
       runInTerminalHint: 'Buka terminal yang menjalankan perintah dev proyek ini agar Anda bisa memantau error build secara langsung dan menekan Ctrl+C untuk berhenti.',
       devServerFailed: 'Dev server gagal dimulai (tidak berjalan). Buka “Lihat output” atau “Jalankan di terminal” untuk melihat error-nya.',
       saveDevServer: 'Simpan dev server',
-      portLabel: 'Port (5170–5199, kosong = otomatis)',
+      portLabel: 'Port (1024–65535, kosong = otomatis)',
       npmScriptLabel: 'Script npm (kosong = dev)',
       devRuntimeLabel: 'Runtime',
       devRuntimeNode: 'Node.js (npm / pnpm / yarn)',

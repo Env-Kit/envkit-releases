@@ -13,7 +13,7 @@ describe('environment errors drop "our team has been notified"', () => {
   });
 
   it('leaves out a refused dev server port, and keeps the allowed range readable', () => {
-    const range = 'Port 3999 is outside the range for a dev server. Enter a port from 5170 to 5199, or leave it empty for a free one.';
+    const range = 'Port 80 is outside the range for a dev server. Enter a port from 1024 to 65535, or leave it empty for a free one.';
     const taken = "port 80 can't be used for a dev server (below 1024, or used by EnvKit or another site)";
     for (const msg of [range, taken]) expect(errorToastIsReported(`Error invoking remote method 'envkit:sites:setDevServer': Error: ${msg}`)).toBe(false);
     expect(prettifyError(new Error(range))).toBe(range);

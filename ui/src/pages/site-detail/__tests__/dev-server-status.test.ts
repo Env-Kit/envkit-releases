@@ -1,0 +1,44 @@
+// The Dev server page showed "failed to start, open View output" while only the engine knew why
+// (the script listens on a port of its own), and "failed" stayed through the next start.
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
+vi.mock('@/lib/engine-i18n', () => ({ tEngine: (s: string) => s }));
+vi.mock('@/components/ui/primitives', () => ({
+  Callout: ({ title, children }: { title?: ReactNode; children?: ReactNode }) => createElement('div', { role: 'alert' }, title, children),
+}));
+
+const { DevServerFailure, devServerState, devServerTone } = await import('../DevServerStatus');
+const { portBoxValid } = await import('@/lib/port-text');
+
+const failed = {
+  name: 'site-shop',
+  state: 'error',
+  message: 'site-shop did not accept connections on port 5170 within 2 minutes. It started on port 43123 instead, so its script sets its own port: set Port to 43123 in Site → Run → Dev server, or take the port out of the script.',
+};
+const html = (status: typeof failed | undefined, state: string) => renderToStaticMarkup(createElement(DevServerFailure, { status, state }));
+
+describe('Site → Run → Dev server', () => {
+  it('says why the dev server failed', () => {
+    expect(html(failed, 'error')).toContain('siteDetail.devServerFailed');
+    expect(html(failed, 'error')).toContain('set Port to 43123');
+    expect(html({ ...failed, message: '' }, 'error')).toContain('siteDetail.devServerFailed');
+    expect(html({ ...failed, state: 'running' }, 'running')).toBe('');
+  });
+
+  it('is starting, not failed, while the next start runs', () => {
+    const state = devServerState(failed, true);
+    expect([state, devServerTone(state), html(failed, state)]).toEqual(['starting', 'starting', '']);
+    expect(devServerState(failed, false)).toBe('error');
+    expect(devServerState(undefined, false)).toBe('stopped');
+    expect(devServerTone('stopped')).toBe('stopped');
+  });
+
+  it('takes the port the engine tells the user to set', () => {
+    for (const port of ['1024', '3000', '43123', '65535']) expect(portBoxValid(port, 1024), port).toBe(true);
+    for (const port of ['80', '1023', '65536', '3000x']) expect(portBoxValid(port, 1024), port).toBe(false);
+    expect(portBoxValid('80')).toBe(true);
+  });
+});
