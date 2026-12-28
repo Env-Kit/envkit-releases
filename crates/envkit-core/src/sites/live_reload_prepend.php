@@ -95,7 +95,8 @@ if (in_array($__envkitLiveMethod, ['POST', 'PUT', 'PATCH', 'DELETE'], true) && f
 }
 // "Don't reload the WordPress dashboard": its pages get no script, so nothing unsaved there is lost.
 // A page of the site can be shown in a frame of the dashboard (a page builder's canvas); the script
-// sees that itself, since a browser says so in a header only over HTTPS.
+// sees that itself, since a browser says so in a header only over HTTPS. It can't look into a page of
+// another address (the dashboard on an alias of the site), so in a frame of one it stops too.
 $__envkitLiveSkip = @include __DIR__ . '/skip-admin.php';
 $__envkitLiveSkip = is_array($__envkitLiveSkip) && !empty($__envkitLiveSkip[$__envkitLiveSite]);
 $__envkitLiveAdmin = $__envkitLiveSkip && stripos($__envkitLivePath, '/wp-admin/') !== false;
@@ -167,7 +168,7 @@ if (!$__envkitLiveAdmin && $__envkitLiveMethod !== 'HEAD'
         $done = true;
         $name = json_encode($__envkitLiveSite, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         $script = '<script>(function(){if(window.__envkitLiveReload||!window.EventSource)return;'
-            . ($__envkitLiveSkip ? "try{if(top!==window&&top.location.pathname.indexOf('/wp-admin/')!==-1)return;}catch(x){}" : '')
+            . ($__envkitLiveSkip ? "try{if(top!==window&&top.location.pathname.indexOf('/wp-admin/')!==-1)return;}catch(x){return;}" : '')
             . 'window.__envkitLiveReload=true;'
             . "var es=new EventSource('/__envkit/live-reload/events?site='+encodeURIComponent(" . $name . '));'
             . "es.addEventListener('reload',function(){es.close();location.reload();});"

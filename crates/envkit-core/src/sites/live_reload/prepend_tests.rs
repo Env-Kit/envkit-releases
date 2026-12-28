@@ -263,6 +263,6 @@ fn a_wordpress_dashboard_can_be_left_alone() {
         assert_eq!(page("wp-admin/post.php").contains(SCRIPT), !skip_admin, "{folder}, the dashboard, {skip_admin}");
         // The site's own page has it, and stops by itself in a frame of the dashboard.
         let own = page("index.php");
-        assert!(own.contains(SCRIPT) && own.contains("top.location.pathname") == skip_admin, "{folder}, {skip_admin}: {own}");
+        assert!(own.contains(SCRIPT) && own.contains("return;}catch(x){return;}") == skip_admin, "{folder}, {skip_admin}: {own}");
     }
 }
