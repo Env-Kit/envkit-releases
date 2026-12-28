@@ -367,7 +367,8 @@ mod sys {
             }
             File::from_raw_handle(h as _)
         };
-        if keeps_lists(&f)? && !security_of(&f)?.protected {
+        // A list that is seen to be there needs no answer about the volume.
+        if !security_of(&f).is_ok_and(|s| s.protected) && keeps_lists(&f)? {
             return Err(io::Error::other("the file could not be closed to other users"));
         }
         Ok(f)
@@ -385,6 +386,11 @@ mod sys {
             (r"\\?\", &whole[..])
         };
         Ok(prefix.encode_utf16().chain(rest.iter().copied()).chain(Some(0)).collect())
+    }
+
+    /// Whether the volume `dir` is on stores access lists. An error is no answer, never a "no".
+    pub fn folder_keeps_lists(dir: &Path) -> io::Result<bool> {
+        keeps_lists(&std::fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).share_mode(SHARE_ALL).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)?)
     }
 
     /// Whether the volume the file is on stores access lists.
@@ -765,6 +771,8 @@ mod tests {
             }
             let bad = t.path().join("bad.bat");
             assert!(create_private_file(&bad, "nobody").is_err() && !bad.exists());
+            assert!(folder_keeps_lists(t.path()).unwrap());
+            assert!(folder_keeps_lists(&t.path().join("gone")).is_err());
         }
     }
 }
