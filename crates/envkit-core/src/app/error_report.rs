@@ -214,6 +214,9 @@ fn shown_answer_benign(text: &str) -> bool {
             // frankenphp_worker::enable_refusal: Worker mode on a site Octane (or a custom vhost)
             // already runs; the window says which switch to turn off.
             format!(r"{p}Turn off (?:Octane|Custom config) first — (?:it already runs this site|the vhost is user-owned)$"),
+            // Close on a program whose manager (launchd, Herd) starts it again: only the user can
+            // quit that one. A program that doesn't close at all still reports.
+            r"^Error occurred in handler for 'envkit:ports:close': Error: It closed, but started again and took port \d+ back\. Quit its app, then try again\.$".to_string(),
             // No Node.js installed yet: the answer is the next step.
             format!(r"{p}No Node\.js runtime found\. Install one in Services → Node\.js first\.$"),
             // A typed custom version with no release upstream (Bun 1.4.9).
@@ -1054,6 +1057,12 @@ then something broke"));
         assert!(is_benign("Error occurred in handler for 'envkit:adminUi:setPgAdmin': Error: pgAdmin failed to start:\nPostgreSQL is turned off in Settings → Services; turn it on to use its web UI."));
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:adminUi:setMongoExpress': Error: {}", crate::services::admin_ui::admin_ui_db_off_message("MongoDB"))));
         assert!(!is_benign("Error occurred in handler for 'envkit:adminUi:setPgAdmin': Error: pgAdmin failed to start:\npgadmin: exited with code 1"));
+    }
+
+    #[test]
+    fn a_closed_program_its_manager_starts_again_is_benign_and_one_that_stays_is_not() {
+        assert!(is_benign("Error occurred in handler for 'envkit:ports:close': Error: It closed, but started again and took port 6379 back. Quit its app, then try again."));
+        assert!(!is_benign("Error occurred in handler for 'envkit:ports:close': Error: Port 6379 is still in use. Close the program yourself, then try again."));
     }
 
     #[test]
