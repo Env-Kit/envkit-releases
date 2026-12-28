@@ -8,6 +8,7 @@ import i18n from 'i18next';
 import { isExpectedSleepRefusal } from '../../../shared/site-sleep-rules';
 import { isEnvironmentError } from '../../../shared/environment-errors';
 import { isAiAgentError } from '../../../shared/ai-agent';
+import { ltr } from './bidi';
 import { noteReported } from './reported-errors';
 
 /**
@@ -66,7 +67,7 @@ const REFUSALS: { re: RegExp; key: string; values?: (g: Record<string, string>) 
   { re: /^(?<file>[^\n]+): it is saved as UTF-16, so EnvKit left it alone\./, key: 'savedAsUtf16' },
   // project_config.rs write_failed: "Access is denied" alone says nothing about which file. One
   // that explains itself after the reason (macOS privacy) stays as the engine wrote it.
-  { re: /^Couldn't write (?<file>[^\n]*[\\/][^\n]*?): (?:Access is denied\.?|Permission denied) \(os error \d+\)$/i, key: 'writeDenied' },
+  { re: /^Couldn't write (?<file>[^\n]*[\\/][^\n]*?): (?:Access is denied\.?|Permission denied) \(os error \d+\)$/i, key: 'writeDenied', values: (g) => ({ file: ltr(g.file) }) },
   // site_php.rs missing_refusal.
   { re: /PHP (?<version>\S+) is not installed, and (?<site>[^\n]+?) is set to it\. Install it/, key: 'phpVersionMissing' },
   // prod_serve.rs build_failed.

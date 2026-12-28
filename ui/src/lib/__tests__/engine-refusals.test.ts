@@ -1,5 +1,5 @@
 import i18n from 'i18next';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { prettifyError } from '../pretty-error';
 import { localeLoaders, resources } from '../locales';
 
@@ -24,7 +24,10 @@ const REFUSALS: [key: string, said: string, keeps: string[]][] = [
 
 const LANGUAGES = ['en', ...Object.keys(localeLoaders)];
 
-afterEach(() => i18n.changeLanguage('en'));
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await i18n.changeLanguage('en');
+});
 
 it.each(LANGUAGES)('%s: a refusal of the engine is said in the language of the window', async (lng) => {
   if (!i18n.isInitialized) await i18n.init({ resources, lng: 'en', fallbackLng: false, interpolation: { escapeValue: false } });
@@ -40,4 +43,13 @@ it.each(LANGUAGES)('%s: a refusal of the engine is said in the language of the w
     for (const k of keeps) expect(shown, key).toContain(k);
     if (lng !== 'en') expect(shown, key).not.toMatch(/Nothing was|is not set up|is set to it|so EnvKit|was emptied|Build failed for/);
   }
+});
+
+it.each(['ar', 'fa'])('%s: the path of a refused write keeps its order in right-to-left text', async (lng) => {
+  if (!i18n.isInitialized) await i18n.init({ resources, lng: 'en', fallbackLng: false, interpolation: { escapeValue: false } });
+  i18n.addResourceBundle(lng, 'translation', (await localeLoaders[lng]()).default.translation);
+  await i18n.changeLanguage(lng);
+  vi.stubGlobal('document', { documentElement: { dir: 'rtl' } });
+  const file = '/home/me/shop/envkit.json';
+  expect(prettifyError(new Error(`Couldn't write ${file}: Permission denied (os error 13)`))).toContain(`\u2066${file}\u2069`);
 });
