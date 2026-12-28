@@ -821,7 +821,7 @@ pub fn create_user(data: &DataDir, ports: &Ports, engine: &str, input: &Value) -
                 uniq.push(h);
             }
         }
-        let grants = du::checked_grants(engine, input.get("grants").unwrap_or(&Value::Null), |db| databases.iter().any(|d| d.eq_ignore_ascii_case(db)))?;
+        let grants = du::checked_grants(engine, input.get("grants").unwrap_or(&Value::Null), &[], |db| databases.iter().any(|d| d.eq_ignore_ascii_case(db)))?;
         if mysql_read(data, ports)?.0.iter().any(|u| u.name == name) {
             return Err(format!("A user named \"{name}\" already exists."));
         }
@@ -834,7 +834,7 @@ pub fn create_user(data: &DataDir, ports: &Ports, engine: &str, input: &Value) -
         }
         return users(data, ports, engine);
     }
-    let grants = du::checked_grants(engine, input.get("grants").unwrap_or(&Value::Null), |db| databases.iter().any(|d| d == db))?;
+    let grants = du::checked_grants(engine, input.get("grants").unwrap_or(&Value::Null), &[], |db| databases.iter().any(|d| d == db))?;
     if pg_users(data, ports)?.iter().any(|u| u.name == name) {
         return Err(format!("A user or role named \"{name}\" already exists."));
     }
@@ -907,7 +907,7 @@ pub fn update_user(data: &DataDir, ports: &Ports, engine: &str, name: &str, patc
             statements.extend(user.hosts.iter().map(|h| format!("ALTER USER {} IDENTIFIED BY {};", du::mysql_account(name, h), du::mysql_string(p))));
         }
         if let Some(g) = patch.get("grants") {
-            let grants = du::checked_grants(engine, g, |db| databases.iter().any(|d| d.eq_ignore_ascii_case(db)))?;
+            let grants = du::checked_grants(engine, g, &user.grants, |db| databases.iter().any(|d| d.eq_ignore_ascii_case(db)))?;
             for host in &user.hosts {
                 let current: Vec<&du::MysqlDbRow> = rows.iter().filter(|r| r.user == name && &r.host == host).collect();
                 statements.extend(du::mysql_access_statements(name, host, &current, &grants));
@@ -926,7 +926,7 @@ pub fn update_user(data: &DataDir, ports: &Ports, engine: &str, name: &str, patc
         sql(data, ports, engine, None, &format!("ALTER ROLE {} PASSWORD {};", du::pg_ident(name), du::pg_string(&verifier))).map_err(|e| du::scrub(&e, &[p, &verifier]))?;
     }
     if let Some(g) = patch.get("grants") {
-        let grants = du::checked_grants(engine, g, |db| databases.iter().any(|d| d == db))?;
+        let grants = du::checked_grants(engine, g, &user.grants, |db| databases.iter().any(|d| d == db))?;
         pg_apply_grants(data, ports, name, &user.grants, &grants)?;
     }
     users(data, ports, engine)

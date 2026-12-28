@@ -97,6 +97,21 @@ async fn mariadb_installs_runs_and_manages_databases_and_users() {
     c.call("db.updateUser", json!({ "engine": "mariadb", "name": "app_user", "patch": { "password": "n3w" } })).await.unwrap();
     assert!(run("shop", "SELECT 1", "n3w") && !run("shop", "SELECT 1", password));
 
+    // The server keeps the rights on a dropped database. The edit dialog sends them back with
+    // every save, and that must not stop a new password.
+    c.call("db.create", json!({ "engine": "mariadb", "name": "old_shop" })).await.unwrap();
+    let with_old = json!([{ "database": "blog", "access": "read" }, { "database": "old_shop", "access": "full" }, { "database": "shop", "access": "full" }]);
+    c.call("db.updateUser", json!({ "engine": "mariadb", "name": "app_user", "patch": { "grants": with_old } })).await.unwrap();
+    c.call("db.drop", json!({ "engine": "mariadb", "name": "old_shop" })).await.unwrap();
+    let saved = c.call("db.updateUser", json!({ "engine": "mariadb", "name": "app_user", "patch": { "password": "n3w3r", "grants": with_old } })).await.unwrap();
+    let app = saved["users"].as_array().unwrap().iter().find(|u| u["name"] == "app_user").unwrap();
+    assert_eq!(app["grants"], with_old, "{saved}");
+    assert!(run("shop", "SELECT 1", "n3w3r"));
+    let fewer = json!([{ "database": "blog", "access": "read" }, { "database": "shop", "access": "full" }]);
+    let saved = c.call("db.updateUser", json!({ "engine": "mariadb", "name": "app_user", "patch": { "grants": fewer } })).await.unwrap();
+    let app = saved["users"].as_array().unwrap().iter().find(|u| u["name"] == "app_user").unwrap();
+    assert_eq!(app["grants"], fewer, "the leftover right can be taken away: {saved}");
+
     // Snapshots, Export .sql and Import, checked as root the way EnvKit connects (TCP on
     // Windows, the socket in <data>/run elsewhere).
     let q = |db: &str, statement: &str| -> String {
