@@ -82,8 +82,10 @@ impl User {
     }
 }
 
-/// Unique, known, non-system databases; `custom` only has to exist.
-pub fn checked_grants(engine: &str, grants: &Value, known: impl Fn(&str) -> bool) -> Result<Vec<Grant>, String> {
+/// Unique, known, non-system databases; `custom` only has to exist. A right in `current` that stays
+/// as it is needs no check: MySQL keeps the rights on a database that was dropped, and the edit
+/// dialog sends them back with every save, also when only the password changed.
+pub fn checked_grants(engine: &str, grants: &Value, current: &[Grant], known: impl Fn(&str) -> bool) -> Result<Vec<Grant>, String> {
     let list = grants.as_array().ok_or("Choose which databases this user can access.")?;
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
@@ -93,7 +95,8 @@ pub fn checked_grants(engine: &str, grants: &Value, known: impl Fn(&str) -> bool
         if !matches!(access, "full" | "read" | "custom") {
             return Err(format!("Choose an access level for \"{database}\"."));
         }
-        if access != "custom" {
+        let kept = current.iter().any(|c| c.database == database && c.access == access);
+        if access != "custom" && !kept {
             if is_system_database(engine, database) {
                 return Err(format!("\"{database}\" is a system database, so EnvKit won't grant access to it."));
             }
@@ -550,6 +553,21 @@ d	ro	localhost	shop	Y	Y	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N
         assert!(valid_user_name("app_1.x-y") && !valid_user_name(".x") && !valid_user_name(&"a".repeat(33)));
         assert!(valid_mysql_host("192.168.1.%") && !valid_mysql_host("a b"));
         assert!(valid_password("s3cret'\\") && !valid_password("a\nb") && !valid_password(""));
+    }
+
+    #[test]
+    fn a_user_with_rights_on_a_dropped_database_can_be_saved() {
+        let current = [Grant { database: "old_shop".into(), access: "full".into() }];
+        let known = |db: &str| db == "blog";
+        let both = json!([{ "database": "old_shop", "access": "full" }, { "database": "blog", "access": "read" }]);
+        for engine in ["mariadb", "postgres"] {
+            let kept = checked_grants(engine, &both, &current, known).unwrap();
+            assert_eq!(kept.iter().map(|g| g.database.as_str()).collect::<Vec<_>>(), ["old_shop", "blog"]);
+            // A new right, or another level, still needs the database.
+            let refused = "There is no database named \"old_shop\" on this server.";
+            assert_eq!(checked_grants(engine, &both, &[], known).unwrap_err(), refused);
+            assert_eq!(checked_grants(engine, &json!([{ "database": "old_shop", "access": "read" }]), &current, known).unwrap_err(), refused);
+        }
     }
 
     #[test]
