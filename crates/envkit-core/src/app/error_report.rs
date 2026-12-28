@@ -804,6 +804,8 @@ mod tests {
             let saved = |why: &str| format!("{ipc}The Redis settings are saved, but Redis did not start: {why}");
             assert!(is_benign(&saved(held)));
             assert!(!is_benign(&saved(crash)));
+            let variables = |a: &str, b: &str| format!("{ipc}{}", crate::engine::variables_saved_but_down(&[("The process \"Mail\"".into(), a.into()), ("Octane".into(), b.into())]));
+            assert!(is_benign(&variables(held, held)) && !is_benign(&variables(held, crash)));
             let reload = |a: &str, b: &str| format!("{ipc}Everything was reloaded, but not every service came back:\n\nRedis did not start: {a}\n\nMercure did not start: {b}");
             assert!(is_benign(&reload(held, held)));
             assert!(!is_benign(&reload(held, crash)) && !is_benign(&reload(crash, held)));

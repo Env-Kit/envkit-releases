@@ -577,3 +577,31 @@ async fn a_branch_keeps_its_redis_keys_apart() {
     assert!(!told(&c.call("doctor_site", json!({ "name": "shop" })).await.unwrap()), "only a branch");
     assert_eq!(std::fs::read_to_string(root.join(".env")).unwrap(), ENV, "the parent's .env is never changed");
 }
+
+/// The variables of a site's commands through the two ops the window uses: saved, read back, kept
+/// out of what other clients list, and refused with a reason.
+#[tokio::test]
+async fn command_env_round_trip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, home) = (tmp.path().join("data"), tmp.path().join("home"));
+    let root = home.join("shop");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("config.toml"), "[general]\ntld = \"test\"\nmanage_hosts = false\n").unwrap();
+    let (_d, c) = common::spawn(&data, &home).await;
+    c.call("sites.add", json!({ "name": "shop", "root": root })).await.unwrap();
+    assert_eq!(c.call("sites.commandEnv", json!({ "name": "shop" })).await.unwrap(), json!({}));
+    let env = json!({ "APP_ENV": "local", "NOTE": "s3cret-value" });
+    assert_eq!(c.call("sites.setCommandEnv", json!({ "name": "shop", "env": env })).await.unwrap(), env);
+    assert_eq!(c.call("sites.commandEnv", json!({ "name": "shop" })).await.unwrap(), env);
+    for op in ["sites.list", "config", "status"] {
+        let listed = c.call(op, json!({})).await.unwrap().to_string();
+        assert!(!listed.contains("s3cret-value"), "{op}: {listed}");
+    }
+    for bad in [json!({ "Path": "s3cret-other" }), json!({ "1A": "s3cret-other" }), json!({ "A": "s3cret-other\nx" })] {
+        let e = c.call("sites.setCommandEnv", json!({ "name": "shop", "env": bad })).await.unwrap_err();
+        assert!(!e.message.contains("s3cret-other"), "{}", e.message);
+    }
+    assert!(c.call("sites.setCommandEnv", json!({ "name": "shop" })).await.is_err(), "no variables given is not \"none\"");
+    assert_eq!(c.call("sites.commandEnv", json!({ "name": "shop" })).await.unwrap(), env, "a refused save changes nothing");
+}

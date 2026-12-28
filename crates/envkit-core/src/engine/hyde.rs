@@ -131,7 +131,7 @@ impl Engine {
         if let Some(i) = &ini {
             cmd.arg("-c").arg(i);
         }
-        cmd.args(&args).envs(self.tool_path_env(site.php.as_deref(), &site.root)).env("NODE_ENV", "production").current_dir(&site.root);
+        cmd.args(&args).envs(crate::sites::command_env::under(site, self.tool_path_env(site.php.as_deref(), &site.root))).env("NODE_ENV", "production").current_dir(&site.root);
         cmd.stdin(std::process::Stdio::null()).stdout(f).stderr(err).kill_on_drop(true);
         crate::base::process::own_group(&mut cmd);
         let status = cmd.status().await.map_err(|e| format!("php hyde build: {e}"))?;

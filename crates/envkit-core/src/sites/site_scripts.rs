@@ -303,8 +303,9 @@ pub struct ScriptRuns {
 }
 
 impl ScriptRuns {
-    /// `note`: a line for the user above the output.
-    pub fn start(&self, site: &str, script: &str, command: &str, note: Option<&str>, cwd: &Path, path: &std::ffi::OsStr) -> Result<Value, String> {
+    /// `note`: a line for the user above the output. `env`: the site's variables (`command_env`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(&self, site: &str, script: &str, command: &str, note: Option<&str>, cwd: &Path, path: &std::ffi::OsStr, env: &crate::sites::command_env::Vars) -> Result<Value, String> {
         let key = (site.to_string(), script.to_string());
         let mut runs = self.runs.lock().map_err(|e| e.to_string())?;
         if runs.get(&key).is_some_and(|r| r.info["state"] == "running") {
@@ -315,7 +316,7 @@ impl ScriptRuns {
         let (program, args) = crate::base::process::shell_program(command);
         let mut cmd = crate::base::process::command(program);
         crate::base::process::set_args(&mut cmd, &args);
-        cmd.current_dir(cwd).env("PATH", path).env("FORCE_COLOR", "0").env("NO_COLOR", "1").env_remove("ELECTRON_RUN_AS_NODE");
+        cmd.current_dir(cwd).envs(env).env("PATH", path).env("FORCE_COLOR", "0").env("NO_COLOR", "1").env_remove("ELECTRON_RUN_AS_NODE");
         cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         crate::base::process::own_group(&mut cmd);
         let mut child = match cmd.spawn() {

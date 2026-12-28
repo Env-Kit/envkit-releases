@@ -552,6 +552,11 @@ pub struct Site {
     /// Custom processes as Electron stores them (see `site_processes`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub processes: Vec<Value>,
+    /// Environment variables for the commands EnvKit starts for the site (see `command_env`, the
+    /// way to read them). Values can be secrets, so `config` (the op, also an MCP tool) leaves
+    /// them out; sites.json is written by `site_to_json`.
+    #[serde(default, skip_serializing)]
+    pub env: BTreeMap<String, String>,
     /// The version EnvKit last wrote into the site's .nvmrc (Electron's node_pin_written), so
     /// "Default" only deletes a .nvmrc EnvKit made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1144,6 +1149,7 @@ pub(crate) fn site_from_json(v: &Value) -> Option<Site> {
         backup_database: o.get("backup_database").filter(|v| v.is_object()).cloned(),
         scheduler: o.get("scheduler").filter(|v| v.is_object()).cloned(),
         processes: o.get("processes").and_then(Value::as_array).cloned().unwrap_or_default(),
+        env: o.get("env").and_then(Value::as_object).map(|e| e.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default(),
         node_pin_written: text("node_pin_written"),
         serve_mode: dev.and_then(|d| d.get("mode")).and_then(Value::as_str).filter(|m| *m == "dev" || *m == "prod").map(str::to_string),
         build_script: dev.and_then(|d| d.get("build_script")).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string),
@@ -1253,6 +1259,7 @@ fn site_into_json(site: &Site, entry: &mut Map<String, Value>) {
     set(entry, "own_database", site.own_database.clone());
     set(entry, "backup_database", site.backup_database.clone());
     keep(entry, "processes", Value::from(site.processes.clone()), site.processes.is_empty());
+    set(entry, "env", (!site.env.is_empty()).then(|| Value::from_iter(site.env.clone())));
     keep(entry, "wake_until", site.wake_until.clone().map(Value::from).unwrap_or(Value::Null), site.wake_until.is_none());
     // A dev server in classic's shape (`{ enabled, port, script?, runtime? }`, no `command`), from a
     // value in place so an unchanged record keeps its bytes and key order.

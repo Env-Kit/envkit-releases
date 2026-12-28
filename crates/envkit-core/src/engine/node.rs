@@ -47,10 +47,10 @@ impl Engine {
         let app = crate::sites::framework::site_app_dir(&framework, &site.root, crate::sites::framework::subfolder_laravel_docroot(&site.root).as_deref());
         let todo = steps(&framework, &app);
         if todo.install {
-            self.package_step(&app, None).await?;
+            self.package_step(&site, &app, None).await?;
         }
         if todo.build {
-            self.package_step(&app, Some("build")).await?;
+            self.package_step(&site, &app, Some("build")).await?;
         }
         if todo.serve {
             self.say("Starting the dev server…");
@@ -73,7 +73,7 @@ impl Engine {
     }
 
     /// `<pm> install`, or `<pm> run <script>`, streamed as create progress.
-    async fn package_step(&self, app: &Path, script: Option<&str>) -> Result<(), String> {
+    async fn package_step(&self, site: &crate::settings::config::Site, app: &Path, script: Option<&str>) -> Result<(), String> {
         let node = crate::sites::node_pin::site_dir(&self.data, app);
         let tool = resolve_script_tool(app, node.as_deref());
         let shown = render_script_command(&tool, script, false);
@@ -82,7 +82,7 @@ impl Engine {
         let mut cmd = crate::base::process::command(program);
         crate::base::process::set_args(&mut cmd, &args);
         let path = std::env::join_paths(node.into_iter().chain(tool.bin_dir.clone()).chain(crate::base::user_path::dirs())).map_err(|e| e.to_string())?;
-        cmd.current_dir(app).env("PATH", path).env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
+        cmd.current_dir(app).envs(crate::sites::command_env::vars(site)).env("PATH", path).env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
         self.stream_step("npm", cmd, &shown).await.map(|_| ())
     }
 }

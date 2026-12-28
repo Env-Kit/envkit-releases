@@ -76,6 +76,7 @@ import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServ
 import { SslSection } from './site-detail/SslSection';
 import { BackupsSection } from './site-detail/BackupsSection';
 import { ProjectConfigSection } from './site-detail/ProjectConfigSection';
+import { CommandEnvSection } from './site-detail/CommandEnvSection';
 import { ProcessesSection } from './site-detail/ProcessesSection';
 import { ProxyRoutesSection } from './site-detail/ProxyRoutesSection';
 import { ScriptsSection } from './site-detail/ScriptsSection';
@@ -1484,6 +1485,7 @@ function SiteDetailPage({ name }: { name: string }) {
           {laravelTools && <LaravelDevSection name={name} detail={detail} onSaved={load} />}
           {isLaravel && <WorkersSection name={name} detail={detail} onSaved={load} />}
           {!isProxy && <ProcessesSection name={name} detail={detail} onSaved={load} />}
+          {!isProxy && <CommandEnvSection key={name} name={name} php={!isNode} />}
           {!isNode && !isProxy && <LiveReloadSection name={name} detail={detail} onSaved={load} />}
           {!isNode && !isProxy && <XdebugBreakpointsSection detail={detail} onSaved={load} />}
           {workerModeOffered(detail) && (

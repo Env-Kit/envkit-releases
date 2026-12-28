@@ -108,6 +108,23 @@ fn cmd_literal(text: &str) -> String {
     out
 }
 
+/// `value` inside `set "NAME=…"` in a batch file. A `"` in it ends the quotes for cmd, so what
+/// follows is escaped with `^` until the next one: `&`, `|` or `>` there would run as a command.
+fn batch_value(value: &str) -> String {
+    let mut quoted = true;
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '^' | '&' | '|' | '<' | '>' | '(' | ')' if !quoted => out.push('^'),
+            '%' => out.push('%'),
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// renderSiteShellRc: source the user's rc, then put the site PATH and PHP first again; never
 /// pair the site ini with another php.
 pub fn shell_rc(user_rc: &str) -> String {
@@ -178,7 +195,7 @@ pub fn windows_script(cwd: &Path, path_dirs: &[PathBuf], command: &str, title: &
         if !prepend.is_empty() {
             l.push(format!("set \"PATH={prepend};%PATH%\""));
         }
-        l.extend(env.iter().map(|(k, v)| format!("set \"{k}={}\"", batch_text(v))));
+        l.extend(env.iter().map(|(k, v)| format!("set \"{k}={}\"", batch_value(v))));
         if let Some(exe) = php {
             l.extend(windows_php_check(exe, n));
         }
@@ -201,6 +218,11 @@ pub fn enhanced_terminal_off(config_toml: &str) -> bool {
     toml::from_str::<toml::Value>(config_toml).ok().and_then(|v| v.get("general")?.get("enhanced_terminal")?.as_bool()) == Some(false)
 }
 
+/// A launcher is for this user only from its first byte: the site's own variables in it can be secrets.
+fn write_private(file: &Path, script: &str) -> std::io::Result<()> {
+    crate::base::atomic::write_atomic_mode(file, script.as_bytes(), Some(0o700))
+}
+
 /// Writes the launcher for `key` and returns its path (`.bat` on Windows, `.command` with its
 /// `.zdot` rc folder elsewhere).
 /// On Windows, Cmder's `vendor/init.bat` (Clink) is loaded when Cmder (EnvKit's, or the one linked on Tools → Terminal) is installed and
@@ -213,7 +235,7 @@ pub fn write_launcher(data: &DataDir, key: &str, cwd: &Path, path_dirs: &[PathBu
     if cfg!(windows) {
         let file = dir.join(format!("{slug}.bat"));
         let enhanced = !enhanced_terminal_off(&std::fs::read_to_string(data.config_file()).unwrap_or_default());
-        std::fs::write(&file, windows_script(cwd, path_dirs, command, title, enhanced.then_some(cmder_init.as_path()), env)).map_err(|e| format!("{}: {e}", file.display()))?;
+        write_private(&file, &windows_script(cwd, path_dirs, command, title, enhanced.then_some(cmder_init.as_path()), env)).map_err(|e| format!("{}: {e}", file.display()))?;
         return Ok(file);
     }
     let zdot = dir.join(format!("{slug}.zdot"));
@@ -221,12 +243,7 @@ pub fn write_launcher(data: &DataDir, key: &str, cwd: &Path, path_dirs: &[PathBu
     std::fs::write(zdot.join(".zshrc"), shell_rc("$HOME/.zshrc")).map_err(|e| e.to_string())?;
     std::fs::write(zdot.join(".bashrc"), shell_rc("$HOME/.bashrc")).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{slug}.command"));
-    std::fs::write(&file, unix_script(cwd, path_dirs, command, env, Some(&zdot))).map_err(|e| format!("{}: {e}", file.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-    }
+    write_private(&file, &unix_script(cwd, path_dirs, command, env, Some(&zdot))).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(file)
 }
 
@@ -1078,6 +1095,42 @@ mod tests {
         assert_eq!(open(&data, "term-x", &tmp.path().join("gone"), &[], "", "", &BTreeMap::new()).unwrap_err(), format!("Project folder not found: {}", tmp.path().join("gone").display()));
     }
 
+    /// A launcher an older version left open to others is not written into: whoever has it open
+    /// reads the old text, and the new file is closed to them.
+    #[test]
+    fn a_launcher_with_secrets_is_private_from_the_start() {
+        use std::io::Read;
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path());
+        let write = |v: &str| write_launcher(&data, "term-shop", tmp.path(), &[], "echo hi", "Terminal - shop", &[("TOKEN".to_string(), v.to_string())].into()).unwrap();
+        let file = write("first");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut open = std::fs::File::open(&file).unwrap();
+        // Windows replaces a file only once nobody has it open.
+        #[cfg(windows)]
+        let mut open = { let mut old = vec![]; open.read_to_end(&mut old).unwrap(); drop(open); std::io::Cursor::new(old) };
+        assert_eq!(write("s3cret"), file);
+        let mut seen = String::new();
+        open.read_to_string(&mut seen).unwrap();
+        assert!(seen.contains("first") && !seen.contains("s3cret"), "{seen}");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("s3cret"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        #[cfg(windows)]
+        {
+            use envkit_platform::acl;
+            let s = acl::read_security(&file).unwrap();
+            assert!(s.protected && acl::others_with_access(&s, &acl::current_user_sid().unwrap()).is_empty(), "{s:?}");
+        }
+    }
+
     fn path_of(vars: &[(String, String)]) -> String {
         let paths: Vec<&(String, String)> = vars.iter().filter(|(k, _)| k.eq_ignore_ascii_case("PATH")).collect();
         assert_eq!(paths.len(), 1, "one PATH key: {paths:?}");
@@ -1108,6 +1161,26 @@ mod tests {
         }
         assert_eq!(launcher_prepend(&dirs), format!("{node};{php};{composer}"));
         assert!(windows_script(Path::new(r"C:\code\shop"), &dirs, "composer run dev", "Dev - shop", None, &env).contains(&format!("set \"PATH={node};{php};{composer};%PATH%\"")));
+    }
+
+    /// A site's own variables reach the terminal as they were typed, and nothing in a value runs.
+    #[cfg(windows)]
+    #[test]
+    fn values_reach_the_launchers_command_as_typed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path());
+        let ran = tmp.path().join("ran.txt");
+        let bad = format!("a\" & echo x> \"{}", ran.display());
+        let values = [("EK_A", ".env.local"), ("EK_B", "50% off %PATH% ^ & | <x> (y) !z!"), ("EK_C", "say \"a & b\" & c > d | (e) ^ f"), ("EK_D", "one \" quote & more"), ("EK_E", bad.as_str())];
+        let env = env(&values);
+        let launcher = write_launcher(&data, "term-values", tmp.path(), &[], "set EK_", "Terminal - values", &env).unwrap();
+        // Started without them, so that what is read back is what the launcher itself set.
+        let out = std::process::Command::new(comspec()).arg("/d").arg("/c").arg(&launcher).current_dir(tmp.path()).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        for (k, v) in values {
+            assert!(text.lines().any(|l| l == format!("{k}={v}")), "{k}={v} in {text}");
+        }
+        assert!(!ran.exists(), "a part of a value ran as a command");
     }
 
     #[test]

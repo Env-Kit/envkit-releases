@@ -6,7 +6,7 @@ use crate::test_engine::install_php;
 /// An engine on a data folder with PHP 8.3.12, 8.3.20 and 8.5.1 (the default) installed as empty
 /// stand-ins, and one Laravel site `shop` stored with PHP `pin`. None where the system's own PHP
 /// is used instead (Linux with a php-fpm).
-fn engine_with(tmp: &Path, pin: &str) -> Option<Arc<Engine>> {
+pub(super) fn engine_with(tmp: &Path, pin: &str) -> Option<Arc<Engine>> {
     let data = DataDir::new(tmp.join("data"));
     data.ensure().unwrap();
     for v in ["8.3.12", "8.3.20", "8.5.1"] {
@@ -34,7 +34,7 @@ fn engine_with(tmp: &Path, pin: &str) -> Option<Arc<Engine>> {
     Some(e)
 }
 
-fn shop(e: &Engine) -> crate::settings::config::Site {
+pub(super) fn shop(e: &Engine) -> crate::settings::config::Site {
     e.config.get().sites.iter().find(|s| s.name == "shop").cloned().unwrap()
 }
 
