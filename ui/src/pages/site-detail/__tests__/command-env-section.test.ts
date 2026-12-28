@@ -1,0 +1,129 @@
+import { act, createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { elementsIn, installMiniDom, MiniElement, propsOf } from '@/lib/__tests__/mini-dom';
+
+/** Site → Run → Environment variables for commands, mounted for real. */
+const h = vi.hoisted(() => ({
+  stored: {} as Record<string, string>,
+  saves: [] as object[],
+  fail: '',
+  errors: [] as string[],
+}));
+
+installMiniDom();
+vi.mock('react-i18next', async (original) => {
+  const api = { t: (key: string) => key.replace('siteDetail.commandEnv.', ''), i18n: { language: 'en', dir: () => 'ltr' } };
+  return { ...(await original<object>()), useTranslation: () => api };
+});
+vi.mock('@/lib/envkit', () => ({
+  envkit: {
+    platform: 'win32',
+    site: {
+      commandEnv: async () => {
+        if (h.fail) throw new Error(h.fail);
+        return h.stored;
+      },
+    },
+    sitesActions: {
+      setCommandEnv: async (site: string, env: Record<string, string>) => {
+        h.saves.push({ site, env });
+        if (h.fail) throw new Error(h.fail);
+        return (h.stored = env);
+      },
+    },
+  },
+}));
+vi.mock('@/lib/action', () => ({
+  useAction: () => ({ runAction: (o: { run: () => Promise<unknown> }) => o.run().catch((e: unknown) => h.errors.push(String(e))) }),
+}));
+vi.mock('@/lib/toast', () => ({ useToast: () => ({ error: () => {}, success: () => {} }) }));
+
+const { createRoot } = await import('react-dom/client');
+const { hasUnsavedEdits } = await import('@/lib/dirty-guard');
+const { CommandEnvSection } = await import('../CommandEnvSection');
+
+let page: MiniElement;
+let root: ReturnType<typeof createRoot>;
+const show = (php = true) => act(async () => root.render(createElement(CommandEnvSection, { name: 'shop', php })));
+const byTag = (tag: string) => elementsIn(page).filter((e) => e.tagName === tag);
+const values = () => byTag('INPUT').map((e) => propsOf(e).value);
+const type = (i: number, value: string) =>
+  act(async () => (propsOf(byTag('INPUT')[i]).onChange as (e: object) => void)({ target: { value } }));
+const click = (label: string) =>
+  act(async () => {
+    const b = byTag('BUTTON').find((e) => e.textContent.includes(label) || propsOf(e)['aria-label'] === label);
+    if (!b) throw new Error(`no button "${label}"`);
+    (propsOf(b).onClick as (e: object) => void)({});
+  });
+
+beforeEach(() => {
+  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [] });
+  page = new MiniElement('div');
+  root = createRoot(page as unknown as HTMLElement);
+});
+afterEach(() => act(async () => root.unmount()));
+
+describe('Site → Environment variables for commands', () => {
+  it('adds a variable and saves it with the others', async () => {
+    h.stored = { APP_ENV: 'local' };
+    await show();
+    expect(values()).toEqual(['APP_ENV', 'local']);
+    await click('add');
+    await type(2, ' QUEUE_NAME ');
+    await type(3, 'mails low');
+    expect(hasUnsavedEdits()).toBe(true);
+    await click('siteDetail.saveAndApply');
+    expect(h.saves).toEqual([{ site: 'shop', env: { APP_ENV: 'local', QUEUE_NAME: 'mails low' } }]);
+    expect(hasUnsavedEdits()).toBe(false);
+  });
+
+  it('removes the last one', async () => {
+    h.stored = { APP_ENV: 'local' };
+    await show();
+    await click('remove');
+    await click('siteDetail.saveAndApply');
+    expect(h.saves).toEqual([{ site: 'shop', env: {} }]);
+    expect(page.textContent).toContain('empty');
+  });
+
+  it('says what is wrong with a row instead of saving it', async () => {
+    await show();
+    await click('add');
+    await type(0, 'path');
+    await click('siteDetail.saveAndApply');
+    expect(page.textContent).toContain('errors.reserved');
+    await type(0, '1A');
+    expect(page.textContent).toContain('errors.name');
+    expect(h.saves).toEqual([]);
+    await type(0, 'A1');
+    expect(page.textContent).not.toContain('errors.');
+  });
+
+  it('keeps what was typed when the save fails', async () => {
+    await show();
+    await click('add');
+    await type(0, 'A');
+    h.fail = 'refused';
+    await click('siteDetail.saveAndApply');
+    expect(h.errors).toEqual(['Error: refused']);
+    expect(values()).toEqual(['A', '']);
+    expect(hasUnsavedEdits()).toBe(true);
+  });
+
+  it('shows a failed read as failed, not as an empty list', async () => {
+    h.fail = 'no answer';
+    await show();
+    expect(page.textContent).toContain('no answer');
+    expect(page.textContent).not.toContain('empty');
+    h.fail = '';
+    await click('common.retry');
+    expect(page.textContent).toContain('empty');
+  });
+
+  it('says that web requests do not get them, on a site PHP serves', async () => {
+    await show();
+    expect(page.textContent).toContain('webNote');
+    await show(false);
+    expect(page.textContent).not.toContain('webNote');
+  });
+});

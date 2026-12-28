@@ -14,6 +14,7 @@ use crate::settings::manifest::{self, Manifest};
 use crate::base::paths::DataDir;
 use crate::services::render;
 use crate::services::supervisor::{Event, Prepare, State, Supervisor, Tuning};
+use crate::sites::command_env;
 use crate::base::sync::Lock;
 
 /// Where a service install's steps go: `(message, percent)` (see `installer::Report`).
@@ -2883,7 +2884,7 @@ fn dev_server_prepare(config: Arc<ConfigStore>, data: DataDir, php: Option<Manif
             id: name.clone(),
             program,
             args,
-            env: env.into_iter().collect(),
+            env: command_env::under(s, env),
             ready_port: port,
             ports: vec![port],
             stop_signal: Signal::Term,
@@ -9432,7 +9433,7 @@ impl Engine {
             id: unit.clone(),
             program: php,
             args,
-            env: [("PHP_INI_SCAN_DIR".to_string(), String::new())].into(),
+            env: command_env::under(site, [("PHP_INI_SCAN_DIR".to_string(), String::new())]),
             ready_port: port,
             ports: vec![port],
             stop_signal: Signal::Term,
@@ -9446,7 +9447,7 @@ impl Engine {
             ready_wait: Default::default(),
             restart: Default::default(),
         };
-        let sig = json!({ "php": self.php_in_signature(site), "port": port }).to_string();
+        let sig = command_env::signature(site, json!({ "php": self.php_in_signature(site), "port": port }).to_string());
         let spec = Arc::new(spec);
         Some((unit, sig, Arc::new(move || Ok((*spec).clone()))))
     }
@@ -9540,10 +9541,10 @@ impl Engine {
         // Electron's installSiteReverb: each step and every output line reach onReverbProgress.
         let rec = crate::base::progress::Recorder::default();
         let run = |args: Vec<String>| {
-            let (php, app, phprc, rec) = (php.clone(), app.clone(), phprc.clone(), rec.clone());
+            let (php, app, phprc, rec, env) = (php.clone(), app.clone(), phprc.clone(), rec.clone(), command_env::vars(&site));
             async move {
                 let mut cmd = crate::base::process::command(&php);
-                cmd.args(&args).current_dir(&app).env("PHP_INI_SCAN_DIR", "").env("COMPOSER_NO_INTERACTION", "1").stdin(std::process::Stdio::null());
+                cmd.args(&args).current_dir(&app).envs(env).env("PHP_INI_SCAN_DIR", "").env("COMPOSER_NO_INTERACTION", "1").stdin(std::process::Stdio::null());
                 if let Some(i) = &phprc {
                     cmd.env("PHPRC", i);
                 }
@@ -9636,7 +9637,7 @@ impl Engine {
             id: unit.clone(),
             program: php,
             args: args.clone(),
-            env,
+            env: command_env::under(site, env),
             ready_port: port,
             ports: vec![port],
             stop_signal: Signal::Term,
@@ -9650,7 +9651,7 @@ impl Engine {
             ready_wait: Default::default(),
             restart: Default::default(),
         };
-        let sig = json!({ "php": self.php_in_signature(site), "args": args }).to_string();
+        let sig = command_env::signature(site, json!({ "php": self.php_in_signature(site), "args": args }).to_string());
         let spec = Arc::new(spec);
         Some((unit, sig, Arc::new(move || Ok((*spec).clone()))))
     }
@@ -9791,10 +9792,10 @@ impl Engine {
         // Electron's installSiteOctane: each step and every output line reach onOctaneProgress.
         let rec = crate::base::progress::Recorder::default();
         let run = |args: Vec<String>| {
-            let (php, app, path, phprc, rec) = (php.clone(), app.clone(), path.clone(), phprc.clone(), rec.clone());
+            let (php, app, path, phprc, rec, env) = (php.clone(), app.clone(), path.clone(), phprc.clone(), rec.clone(), command_env::vars(&site));
             async move {
                 let mut cmd = crate::base::process::command(&php);
-                cmd.args(&args).current_dir(&app).env("PATH", &path).env("PHP_INI_SCAN_DIR", "").env("COMPOSER_NO_INTERACTION", "1").stdin(std::process::Stdio::null());
+                cmd.args(&args).current_dir(&app).envs(env).env("PATH", &path).env("PHP_INI_SCAN_DIR", "").env("COMPOSER_NO_INTERACTION", "1").stdin(std::process::Stdio::null());
                 if let Some(i) = &phprc {
                     cmd.env("PHPRC", i);
                 }
@@ -9855,6 +9856,7 @@ impl Engine {
             for (k, v) in p["env"].as_object().into_iter().flatten() {
                 env.insert(k.clone(), v.as_str().unwrap_or_default().to_string());
             }
+            let env = command_env::under(site, env);
             let restart = crate::sites::site_processes::restart_policy(p);
             let (log, pid_file, u) = (logs.join(format!("process-{id}.log")), self.data.pid_file(&unit), unit.clone());
             let prepare: Prepare = Arc::new(move || {
@@ -9882,7 +9884,7 @@ impl Engine {
                     restart,
                 })
             });
-            out.push((unit, crate::sites::site_processes::signature(sig_php.as_deref(), p), prepare));
+            out.push((unit, command_env::signature(site, crate::sites::site_processes::signature(sig_php.as_deref(), p)), prepare));
         }
         out
     }
@@ -9914,7 +9916,7 @@ impl Engine {
             id: unit.to_string(),
             program,
             args,
-            env: [("PHP_INI_SCAN_DIR".to_string(), String::new())].into(),
+            env: command_env::under(site, [("PHP_INI_SCAN_DIR".to_string(), String::new())]),
             ready_port: 0,
             ports: vec![],
             stop_signal: Signal::Term,
@@ -9932,7 +9934,7 @@ impl Engine {
         let mut out = vec![];
         for w in on {
             let id = w["id"].as_str().unwrap_or_default();
-            let sig = crate::sites::queue_workers::worker_signature(sig_php.as_deref(), w);
+            let sig = command_env::signature(site, crate::sites::queue_workers::worker_signature(sig_php.as_deref(), w));
             let args: Vec<String> = ini_args.iter().cloned().chain(crate::sites::queue_workers::queue_args(w)).collect();
             for i in 0..w["processes"].as_u64().unwrap_or(1).max(1) {
                 let unit = Self::worker_unit(&site.name, id, i);
@@ -9942,7 +9944,7 @@ impl Engine {
         if site.scheduler_enabled() {
             let unit = Self::scheduler_unit(&site.name);
             let (program, args) = crate::sites::queue_workers::scheduler_command(&php, ini.as_deref(), &app);
-            let sig = json!({ "php": sig_php, "enabled": true }).to_string();
+            let sig = command_env::signature(site, json!({ "php": sig_php, "enabled": true }).to_string());
             out.push((unit.clone(), sig, spec(&unit, program, args, logs.join("scheduler.log"))));
         }
         Ok(out)
@@ -10139,6 +10141,43 @@ impl Engine {
         self.sync_workers(name).await;
         self.emit_sites();
         Ok(self.sites_json(&self.config.get()))
+    }
+
+    /// The variables of a site's commands ([`command_env`]) for the window's form. On their own,
+    /// not in `sites.list`: they can be secrets, and AI clients and scripts read that list.
+    pub fn site_command_env(&self, name: &str) -> Result<Value, String> {
+        let site = self.config.get().sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
+        Ok(Value::from_iter(site.env))
+    }
+
+    /// Replaces a site's variables. What runs for the site and is on starts again with them; a
+    /// site whose programs are stopped stays stopped, and a script or terminal that is open keeps
+    /// what it started with.
+    pub async fn set_site_command_env(&self, name: &str, env: &Value) -> Result<Value, String> {
+        let site = self.config.get().sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
+        if site.framework() == "proxy" {
+            return Err("EnvKit starts no commands for a proxy site, so it has no variables".into());
+        }
+        let next = command_env::normalize(env)?;
+        if next == site.env {
+            return self.site_command_env(name);
+        }
+        self.config.update_site(name, |s| {
+            s.env = next.clone();
+            Ok(())
+        }).map_err(|e| e.to_string())?;
+        // One that failed counts: a missing variable can be why.
+        let up = |unit: &str| self.supervisor.status(unit).is_some_and(|s| !matches!(s.state, State::Stopped | State::Stopping));
+        let units: Vec<String> = self.worker_units.guard().get(name).map(|u| u.keys().cloned().collect()).unwrap_or_default();
+        if units.iter().any(|u| up(u)) {
+            self.sync_workers(name).await;
+        }
+        // The dev server, or the production server of a Node site: either reads the config when it starts.
+        let server = dev_unit(name);
+        let restarted = if up(&server) { self.supervisor.restart(&server).await.and_then(restarted_or_stopped) } else { Ok(()) };
+        self.emit_sites();
+        restarted.map_err(|e| saved_but_down("The variables are", "the site's server", &e))?;
+        self.site_command_env(name)
     }
 
     /// assertCustomProcessStartable.
@@ -10443,7 +10482,8 @@ impl Engine {
         let (site, app) = self.laravel_site(name)?;
         let (php, ini) = self.site_php_cli(&site)?;
         tokio::task::spawn_blocking(move || {
-            let run = |a: &[String]| crate::sites::framework::artisan_once(&php, ini.as_deref(), &app, a);
+            let env = command_env::vars(&site);
+            let run = |a: &[String]| crate::sites::framework::artisan_once(&php, ini.as_deref(), &app, a, &env);
             if args.len() == 1 && args[0] == "optimize:clear" {
                 return run(&args).or_else(|e| if crate::sites::framework::is_missing_optimize_clear(&e) { crate::sites::framework::clear_caches_one_by_one(&run) } else { Err(e) });
             }
@@ -10701,8 +10741,8 @@ impl Engine {
         let command = format!("php artisan {}", args.join(" "));
         let ran = match self.site_php_cli(&site) {
             Ok((php, ini)) => {
-                let app = site.app_dir();
-                tokio::task::spawn_blocking(move || crate::sites::framework::artisan_once(&php, ini.as_deref(), &app, &args)).await.map_err(|e| e.to_string())?
+                let (app, env) = (site.app_dir(), command_env::vars(&site));
+                tokio::task::spawn_blocking(move || crate::sites::framework::artisan_once(&php, ini.as_deref(), &app, &args, &env)).await.map_err(|e| e.to_string())?
             }
             Err(e) => Err(e),
         };
@@ -10724,7 +10764,7 @@ impl Engine {
         let (site, app) = self.laravel_site(name)?;
         let (php, ini) = self.site_php_cli(&site)?;
         let code = crate::sites::framework::wrap_tinker(code);
-        tokio::task::spawn_blocking(move || crate::sites::framework::tinker_once(&php, ini.as_deref(), &app, &code)).await.map_err(|e| e.to_string())?
+        tokio::task::spawn_blocking(move || crate::sites::framework::tinker_once(&php, ini.as_deref(), &app, &code, &command_env::vars(&site))).await.map_err(|e| e.to_string())?
     }
 
     /// Electron's killCompetingServices: end other local stacks' web/PHP servers (never their
@@ -11366,7 +11406,7 @@ impl Engine {
             let root = crate::sharing::share_vite::build_dir(&site).unwrap_or_else(|| site.root.clone());
             let (node, log) = (node.clone(), log.clone());
             let script = crate::sites::prod_serve::build_script(&site);
-            let site_name = name.to_string();
+            let (site_name, env) = (name.to_string(), command_env::vars(&site));
             tokio::task::spawn_blocking(move || -> Result<(), String> {
                 std::fs::create_dir_all(log.parent().unwrap_or(&root)).map_err(|e| e.to_string())?;
                 let tool = crate::sites::site_scripts::resolve_script_tool(&root, node.as_deref());
@@ -11386,7 +11426,7 @@ impl Engine {
                     let _ = writeln!(f, "\n--- build ({}): {step} ---", crate::sites::prod_serve::status("x", None)["at"]);
                     let (program, args) = crate::base::process::shell_program(&step);
                     let mut cmd = crate::base::process::std_command(program);
-                    cmd.args(args).current_dir(&root).env("PATH", &path).stdin(std::process::Stdio::null());
+                    cmd.args(args).current_dir(&root).envs(&env).env("PATH", &path).stdin(std::process::Stdio::null());
                     for (k, v) in crate::sites::prod_serve::server_env(None) {
                         cmd.env(k, v);
                     }
@@ -13925,7 +13965,7 @@ impl Engine {
         let php = self.php_cli(site.php.as_deref()).ok().and_then(|(p, _)| p.parent().map(Path::to_path_buf));
         let note = self.missing_php_note(&site);
         let path = std::env::join_paths(node.into_iter().chain(tool.bin_dir).chain(php).chain(rest)).map_err(|e| e.to_string())?;
-        self.script_runs.start(&site.name, script, &command, note.as_deref(), &site.root, &path)
+        self.script_runs.start(&site.name, script, &command, note.as_deref(), &site.root, &path, &command_env::vars(&site))
     }
 
     /// siteTerminalContext: the site's Node, PHP (its pin), Composer on PATH (plus `extra`), the
@@ -13935,7 +13975,8 @@ impl Engine {
     /// EnvKit's Java, when installed, rides along in every site terminal: JAVA_HOME (Maven, Gradle
     /// and Tomcat's scripts read it) and its bin folder on PATH.
     fn site_terminal_context(&self, site: &crate::settings::config::Site, extra: Vec<PathBuf>) -> (Vec<PathBuf>, std::collections::BTreeMap<String, String>, String) {
-        let (mut dirs, mut env, banner) = self.site_terminal_tools(site, extra);
+        let (mut dirs, env, banner) = self.site_terminal_tools(site, extra);
+        let mut env = command_env::under(site, env);
         if let Some(home) = self.java_home() {
             let bin = home.join("bin");
             if !dirs.contains(&bin) {
@@ -13944,7 +13985,8 @@ impl Engine {
             if let Ok(joined) = std::env::join_paths(&dirs) {
                 env.insert("ENVKIT_SITE_PATH".into(), joined.to_string_lossy().into_owned());
             }
-            env.insert("JAVA_HOME".into(), home.to_string_lossy().into_owned());
+            // The site's own JAVA_HOME names the Java its project wants.
+            env.entry("JAVA_HOME".into()).or_insert_with(|| home.to_string_lossy().into_owned());
         }
         (dirs, env, banner)
     }
@@ -14713,7 +14755,7 @@ impl Engine {
             }
         }
         let _done = Done(&self.project_task_runs, key);
-        let env = self.tool_path_env(site.php.as_deref(), &site.root);
+        let env: Vec<(String, String)> = command_env::under(&site, self.tool_path_env(site.php.as_deref(), &site.root)).into_iter().collect();
         let cancel = move || -> pt::CancelFuture {
             let mut rx = rx.clone();
             Box::pin(async move {
@@ -17939,7 +17981,7 @@ Last check: {why}"));
     /// must keep its own php.ini.
     fn cron_env(&self, site: Option<&crate::settings::config::Site>) -> std::collections::BTreeMap<String, String> {
         // A PATH that isn't text can't be written back whole: the job then keeps the daemon's own.
-        let Ok(now) = std::env::var("PATH").or_else(|e| if e == std::env::VarError::NotPresent { Ok(String::new()) } else { Err(e) }) else { return Default::default() };
+        let Ok(now) = std::env::var("PATH").or_else(|e| if e == std::env::VarError::NotPresent { Ok(String::new()) } else { Err(e) }) else { return site.map(command_env::vars).unwrap_or_default() };
         let own = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
         let mut env = std::collections::BTreeMap::new();
         let (mut before, mut after) = (vec![], vec![]);
@@ -20013,6 +20055,10 @@ mod tests {
 #[cfg(test)]
 #[path = "site_php_tests.rs"]
 mod site_php_tests;
+
+#[cfg(test)]
+#[path = "command_env_tests.rs"]
+mod command_env_tests;
 
 #[cfg(test)]
 mod site_address_tests {

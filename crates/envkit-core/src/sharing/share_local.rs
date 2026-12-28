@@ -1643,8 +1643,12 @@ mod tests {
     }
 
     /// An assistant can share a site and close tools, never open one or let more people in.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_assistant_cannot_open_a_tool_to_visitors() {
+    #[test]
+    fn an_assistant_cannot_open_a_tool_to_visitors() {
+        crate::test_engine::deep(assistant_cannot_open_a_tool);
+    }
+
+    async fn assistant_cannot_open_a_tool() {
         let t = tempfile::tempdir().unwrap();
         let (engine, root) = engine_with_shop(t.path());
         let set = |allow: &[&str], mail: &[&str]| {

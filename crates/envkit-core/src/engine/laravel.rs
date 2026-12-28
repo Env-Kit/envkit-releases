@@ -179,11 +179,13 @@ impl Engine {
             .map_err(|e| e.to_string())?
     }
 
-    /// `php artisan <args>` in `app` on one PHP version, off the async threads.
+    /// `php artisan <args>` in `app` on one PHP version, off the async threads. For creating and
+    /// preparing a project, on the .env that was just written: without the site's own variables,
+    /// which could name another file or database.
     async fn artisan_on(&self, app: &Path, php: Option<&str>, args: &[&str]) -> Result<String, String> {
         let (bin, ini) = self.php_cli(php)?;
         let (app, args): (PathBuf, Vec<String>) = (app.to_path_buf(), args.iter().map(|a| a.to_string()).collect());
-        tokio::task::spawn_blocking(move || crate::sites::framework::artisan_once(&bin, ini.as_deref(), &app, &args)).await.map_err(|e| e.to_string())?
+        tokio::task::spawn_blocking(move || crate::sites::framework::artisan_once(&bin, ini.as_deref(), &app, &args, &Default::default())).await.map_err(|e| e.to_string())?
     }
 
     /// The .env values for EnvKit's servers: (host, port, user, password) of `db`.

@@ -269,12 +269,13 @@ pub fn wrap_tinker(code: &str) -> String {
     lines.join("\n")
 }
 
-fn php_command(php: &Path, ini: Option<&Path>, cwd: &Path) -> std::process::Command {
+/// `env`: the site's variables (`command_env`); what this sets itself wins.
+fn php_command(php: &Path, ini: Option<&Path>, cwd: &Path, env: &crate::sites::command_env::Vars) -> std::process::Command {
     let mut cmd = crate::base::process::std_command(php);
     if let Some(ini) = ini {
         cmd.arg("-c").arg(ini);
     }
-    cmd.current_dir(cwd).env("PHP_INI_SCAN_DIR", "").env("CI", "1").stdin(std::process::Stdio::null());
+    cmd.current_dir(cwd).envs(env).env("PHP_INI_SCAN_DIR", "").env("CI", "1").stdin(std::process::Stdio::null());
     cmd
 }
 
@@ -285,7 +286,7 @@ fn php_command(php: &Path, ini: Option<&Path>, cwd: &Path) -> std::process::Comm
 #[allow(clippy::too_many_arguments)]
 pub fn mysql_login_check(php: &Path, ini: Option<&Path>, cwd: &Path, host: &str, port: u16, user: &str, password: &str, create: Option<&str>) -> Result<bool, String> {
     const SCRIPT: &str = r#"if(!extension_loaded('pdo_mysql')){exit(3);}try{$c=new PDO('mysql:host='.getenv('EK_DB_HOST').';port='.(int)getenv('EK_DB_PORT'),(string)getenv('EK_DB_USER'),(string)getenv('EK_DB_PASS'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_TIMEOUT=>5]);$d=(string)getenv('EK_DB_NAME');if($d!==''){$c->exec('CREATE DATABASE IF NOT EXISTS `'.str_replace('`','``',$d).'`');}echo 'OK';}catch(Throwable $e){fwrite(STDERR,$e->getMessage());exit(2);}"#;
-    let out = php_command(php, ini, cwd)
+    let out = php_command(php, ini, cwd, &Default::default())
         .arg("-r")
         .arg(SCRIPT)
         .env("EK_DB_HOST", host)
@@ -307,8 +308,8 @@ pub fn mysql_login_check(php: &Path, ini: Option<&Path>, cwd: &Path, host: &str,
 }
 
 /// runArtisanOnce: stdout and stderr (each trimmed) joined; a failure carries the output.
-pub fn artisan_once(php: &Path, ini: Option<&Path>, app: &Path, args: &[String]) -> Result<String, String> {
-    let out = php_command(php, ini, app).arg("artisan").args(args).output().map_err(|e| format!("{}: {e}", php.display()))?;
+pub fn artisan_once(php: &Path, ini: Option<&Path>, app: &Path, args: &[String], env: &crate::sites::command_env::Vars) -> Result<String, String> {
+    let out = php_command(php, ini, app, env).arg("artisan").args(args).output().map_err(|e| format!("{}: {e}", php.display()))?;
     let combined = [String::from_utf8_lossy(&out.stdout).trim().to_string(), String::from_utf8_lossy(&out.stderr).trim().to_string()]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -348,8 +349,8 @@ pub fn clear_caches_one_by_one(run: &dyn Fn(&[String]) -> Result<String, String>
 }
 
 /// The tinker half of runSiteTinkerEval: output as printed; a failure with no output says so.
-pub fn tinker_once(php: &Path, ini: Option<&Path>, app: &Path, code: &str) -> Result<String, String> {
-    let out = php_command(php, ini, app)
+pub fn tinker_once(php: &Path, ini: Option<&Path>, app: &Path, code: &str, env: &crate::sites::command_env::Vars) -> Result<String, String> {
+    let out = php_command(php, ini, app, env)
         .args(["artisan", "tinker", "--execute", code])
         .env("NO_COLOR", "1")
         .env("FORCE_COLOR", "0")

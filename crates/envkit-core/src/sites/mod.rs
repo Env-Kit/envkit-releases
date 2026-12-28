@@ -32,6 +32,7 @@ pub mod project_spec;
 pub mod project_plan;
 pub mod project_needs;
 pub mod project_apply;
+pub mod command_env;
 pub mod queue_workers;
 pub mod site_processes;
 pub mod starter;

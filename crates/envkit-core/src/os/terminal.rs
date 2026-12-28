@@ -108,6 +108,23 @@ fn cmd_literal(text: &str) -> String {
     out
 }
 
+/// `value` inside `set "NAME=…"` in a batch file. A `"` in it ends the quotes for cmd, so what
+/// follows is escaped with `^` until the next one: `&`, `|` or `>` there would run as a command.
+fn batch_value(value: &str) -> String {
+    let mut quoted = true;
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '^' | '&' | '|' | '<' | '>' | '(' | ')' if !quoted => out.push('^'),
+            '%' => out.push('%'),
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// renderSiteShellRc: source the user's rc, then put the site PATH and PHP first again; never
 /// pair the site ini with another php.
 pub fn shell_rc(user_rc: &str) -> String {
@@ -178,7 +195,7 @@ pub fn windows_script(cwd: &Path, path_dirs: &[PathBuf], command: &str, title: &
         if !prepend.is_empty() {
             l.push(format!("set \"PATH={prepend};%PATH%\""));
         }
-        l.extend(env.iter().map(|(k, v)| format!("set \"{k}={}\"", batch_text(v))));
+        l.extend(env.iter().map(|(k, v)| format!("set \"{k}={}\"", batch_value(v))));
         if let Some(exe) = php {
             l.extend(windows_php_check(exe, n));
         }
@@ -225,7 +242,8 @@ pub fn write_launcher(data: &DataDir, key: &str, cwd: &Path, path_dirs: &[PathBu
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        // Only for this user: the site's own variables in it can be secrets.
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     }
     Ok(file)
 }
@@ -1108,6 +1126,26 @@ mod tests {
         }
         assert_eq!(launcher_prepend(&dirs), format!("{node};{php};{composer}"));
         assert!(windows_script(Path::new(r"C:\code\shop"), &dirs, "composer run dev", "Dev - shop", None, &env).contains(&format!("set \"PATH={node};{php};{composer};%PATH%\"")));
+    }
+
+    /// A site's own variables reach the terminal as they were typed, and nothing in a value runs.
+    #[cfg(windows)]
+    #[test]
+    fn values_reach_the_launchers_command_as_typed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path());
+        let ran = tmp.path().join("ran.txt");
+        let bad = format!("a\" & echo x> \"{}", ran.display());
+        let values = [("EK_A", ".env.local"), ("EK_B", "50% off %PATH% ^ & | <x> (y) !z!"), ("EK_C", "say \"a & b\" & c > d | (e) ^ f"), ("EK_D", "one \" quote & more"), ("EK_E", bad.as_str())];
+        let env = env(&values);
+        let launcher = write_launcher(&data, "term-values", tmp.path(), &[], "set EK_", "Terminal - values", &env).unwrap();
+        // Started without them, so that what is read back is what the launcher itself set.
+        let out = std::process::Command::new(comspec()).arg("/d").arg("/c").arg(&launcher).current_dir(tmp.path()).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        for (k, v) in values {
+            assert!(text.lines().any(|l| l == format!("{k}={v}")), "{k}={v} in {text}");
+        }
+        assert!(!ran.exists(), "a part of a value ran as a command");
     }
 
     #[test]
