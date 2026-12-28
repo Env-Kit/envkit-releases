@@ -287,7 +287,7 @@ fn caller_input_benign(text: &str) -> bool {
             // says what to pass. Only an agent's call gets this one.
             on("run_project_task", r"Pass commands: the exact list you showed the user \(from the call without confirm\)\."),
             // A branch's own database on a site without a .env: refused before anything is made.
-            on("sites:createWorktree|create_worktree_site", r"The site has no \.env, so EnvKit can't tell which database it uses\. [^\n]+"),
+            on("sites:createWorktree|create_worktree_site", r"The site has no \.env, so EnvKit can't tell which database it uses\. Its own database for a branch needs a \.env that names it \(Laravel or Bedrock\); WordPress with wp-config\.php is not supported yet\."),
             // An agent asking for caught mail with no Mailpit installed: the answer names the tools that
             // install and start it. A Mailpit that doesn't answer still pages.
             on("list_mail|read_mail", r"Mailpit is not installed\. Install it with the install_service tool \(id .mailpit.\), then start it with start_service \(name .mailpit.\)\."),
@@ -1172,6 +1172,17 @@ then something broke"));
         assert_eq!(no_env, "The site has no .env, so EnvKit can't tell which database it uses. Its own database for a branch needs a .env that names it (Laravel or Bedrock); WordPress with wp-config.php is not supported yet.");
         assert!(e("create_worktree_site", &no_env) && e("sites:createWorktree", &no_env));
         assert!(!e("sites:remove", &no_env));
+        assert!(!e("create_worktree_site", &format!("{no_env} The task failed.")));
+        // A .env that is there and can't be read is not a site without one.
+        let dir = std::env::temp_dir().join(format!("envkit-env-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = crate::sites::worktree::read_env(&dir);
+        std::fs::write(dir.join(".env"), b"DB_DATABASE=\xff\xfe").unwrap();
+        let unreadable = crate::sites::worktree::read_env(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(missing, Ok(None));
+        let unreadable = unreadable.unwrap_err();
+        assert!(!e("create_worktree_site", &unreadable) && !e("sites:createWorktree", &unreadable), "{unreadable}");
         assert!(!e("create_worktree_site", "fatal: not a git repository"));
     }
 

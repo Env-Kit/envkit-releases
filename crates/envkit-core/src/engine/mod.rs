@@ -10470,7 +10470,7 @@ impl Engine {
         let db_plan = if mode == "shared" {
             None
         } else {
-            let parent_db = crate::sites::worktree::parent_database(std::fs::read_to_string(root.join(".env")).ok().as_deref())?;
+            let parent_db = crate::sites::worktree::parent_database(crate::sites::worktree::read_env(&root)?.as_deref())?;
             // (As the pages and a delete read it: a port EnvKit can't read is not the main server's.)
             let named = self.site_config_server(&root).map_err(|at| format!("{name}: {at} — EnvKit only creates databases on its own servers."))?.or(parent_db.port);
             if !crate::sites::worktree::is_local_host(&parent_db.host) {
