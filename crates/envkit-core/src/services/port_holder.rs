@@ -270,6 +270,10 @@ pub fn close(platform: &dyn Platform, data: &Path, port: u16, exe: &str, pid: Op
         }
     }
     if !wait_free(platform, port, Duration::from_secs(if database { 20 } else { 5 })) {
+        let asked: Vec<_> = roots.iter().map(|(root, _, started)| (*root, *started)).collect();
+        if started_again(platform, port, &report.holders, &asked) {
+            return Err(took_it_back(port));
+        }
         // Unix: the TERM above was ignored. Never for a database.
         if !cfg!(windows) && !database {
             for (root, _, started) in &roots {
@@ -294,8 +298,25 @@ fn settled(platform: &dyn Platform, port: u16, closed: Vec<Holder>) -> Result<Ve
         tracing::info!("ports.close: closed {names:?} on port {port}");
         Ok(closed)
     } else {
-        Err(format!("It closed, but started again and took port {port} back. Quit its app, then try again."))
+        Err(took_it_back(port))
     }
+}
+
+fn took_it_back(port: u16) -> String {
+    format!("It closed, but started again and took port {port} back. Quit its app, then try again.")
+}
+
+/// Whether the program did close and its manager (launchd for a Homebrew service) started it
+/// again before a look at the port found it free: every process asked to stop, given with its
+/// start time, is gone, and only new ones of the same image hold the port.
+fn started_again(platform: &dyn Platform, port: u16, before: &[Holder], asked: &[(u32, Option<u64>)]) -> bool {
+    let gone = |&(pid, started): &(u32, Option<u64>)| !platform.is_alive(pid) || (started.is_some() && platform.process_started(pid) != started);
+    let PortState::InUse { pids } = platform.port_state(port) else { return false };
+    let new_one = |pid: &u32| {
+        let exe = platform.process_exe(*pid).ok().flatten().map(|e| e.display().to_string());
+        before.iter().all(|h| h.pid != *pid) && exe.is_some_and(|e| before.iter().any(|h| same_exe(&h.exe, &e)))
+    };
+    asked.iter().all(gone) && !pids.is_empty() && pids.iter().all(new_one)
 }
 
 fn same_exe(a: &str, b: &str) -> bool {
@@ -356,6 +377,8 @@ mod tests {
         protected: Vec<u32>,
         /// What EnvKit itself runs, as (pid, group).
         groups: Vec<(u32, u32)>,
+        /// Holds the port as soon as anything was signalled: a manager's new process.
+        successor: Option<u32>,
     }
 
     impl Platform for Fake {
@@ -364,7 +387,8 @@ mod tests {
         }
         fn port_state(&self, _: u16) -> PortState {
             let ended = self.ended.lock().unwrap();
-            let pids: Vec<u32> = self.holders.iter().copied().filter(|p| !ended.contains(p)).collect();
+            let mut pids: Vec<u32> = self.holders.iter().copied().filter(|p| !ended.contains(p)).collect();
+            pids.extend(self.successor.filter(|_| !ended.is_empty()));
             if pids.is_empty() { PortState::Free } else { PortState::InUse { pids } }
         }
         fn is_alive(&self, pid: u32) -> bool {
@@ -396,7 +420,7 @@ mod tests {
     }
 
     fn fake(procs: &[(u32, u32, &'static str)], holders: &[u32]) -> Fake {
-        Fake { procs: procs.to_vec(), holders: holders.to_vec(), ended: Default::default(), protected: vec![], groups: vec![] }
+        Fake { procs: procs.to_vec(), holders: holders.to_vec(), ended: Default::default(), protected: vec![], groups: vec![], successor: None }
     }
 
     #[test]
@@ -407,6 +431,29 @@ mod tests {
         close(&f, data, 80, "/x/node", Some(900_010)).unwrap();
         let ended = f.ended.lock().unwrap().clone();
         assert!(ended.contains(&900_010) && !ended.contains(&900_012) && !ended.contains(&900_013), "{ended:?}");
+    }
+
+    /// launchd starts a Homebrew service again so fast that the port never looks free: the answer
+    /// was "Close the program yourself", which only brings it back once more.
+    #[test]
+    fn a_program_its_manager_starts_again_at_once_is_named_as_such() {
+        const NGINX: &str = "/x/nginx";
+        let data = Path::new("/no/data");
+        let mut f = fake(&[(900_090, 1, NGINX), (900_091, 1, NGINX), (900_092, 1, "/x/node")], &[900_090]);
+        f.successor = Some(900_091);
+        let e = close(&f, data, 6379, NGINX, Some(900_090)).unwrap_err();
+        assert_eq!(e, "It closed, but started again and took port 6379 back. Quit its app, then try again.");
+        assert!(!f.ended.lock().unwrap().contains(&900_091), "the new one is not touched");
+
+        let before = [Holder { pid: 900_090, exe: NGINX.into() }];
+        let asked = [(900_090, None)];
+        assert!(started_again(&f, 6379, &before, &asked));
+        // Another program was waiting for the port.
+        f.successor = Some(900_092);
+        assert!(!started_again(&f, 6379, &before, &asked));
+        // The one that was asked is still there.
+        let stuck = fake(&[(900_090, 1, NGINX)], &[900_090]);
+        assert!(!started_again(&stuck, 6379, &before, &asked));
     }
 
     /// A dev server the user started from a terminal runs on EnvKit's own Node.js (it is on PATH).
