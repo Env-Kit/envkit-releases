@@ -243,25 +243,26 @@ fn a_download_bigger_than_the_memory_limit_is_whole() {
     }
 }
 
-/// WordPress: a save in the editor of the theme reloaded a dashboard tab with unsaved changes in it.
+/// WordPress: a save in the project reloaded a dashboard tab with unsaved changes in it.
 #[test]
 fn a_wordpress_dashboard_can_be_left_alone() {
     let Some(php) = Php::new() else { return };
     let home = "<html><head></head><body>home</body></html>";
-    let admin = php.root().join("wp-admin").join("post.php");
-    std::fs::create_dir_all(admin.parent().unwrap()).unwrap();
-    std::fs::write(&admin, home).unwrap();
-    let admin = admin.to_string_lossy().into_owned();
-    let has = |env: &[(&str, &str)]| String::from_utf8_lossy(&php.answer(true, home, &[], env)).contains(SCRIPT);
-    let dashboard = [("SCRIPT_FILENAME", admin.as_str())];
-    let referer = ("HTTP_REFERER", "https://shop.test/wp-admin/post.php?post=5&action=edit");
-    let frame = [("HTTP_SEC_FETCH_DEST", "iframe"), referer];
-    let link = [("HTTP_SEC_FETCH_DEST", "document"), referer];
-    let other_frame = [("HTTP_SEC_FETCH_DEST", "iframe"), ("HTTP_REFERER", "https://shop.test/?back=/wp-admin/")];
-    for skip_admin in [false, true] {
-        let site = Site { name: "shop".into(), root: php.root(), live_reload: Some(Setting { enabled: true, database: false, skip_admin }), ..Default::default() };
+    // The last site's folder has the dashboard's name itself.
+    for (folder, skip_admin) in [("shop", false), ("shop", true), ("wp-admin", true)] {
+        let root = php.root().join(folder);
+        let site = Site { name: "shop".into(), root: root.clone(), live_reload: Some(Setting { enabled: true, database: false, skip_admin }), ..Default::default() };
+        std::fs::create_dir_all(root.join("wp-admin")).unwrap();
+        std::fs::write(php.root().join("sites.php"), sites_php(std::slice::from_ref(&site))).unwrap();
         std::fs::write(php.root().join("skip-admin.php"), skip_admin_php(&[site])).unwrap();
-        assert_eq!((has(&dashboard), has(&frame)), (!skip_admin, !skip_admin), "the dashboard and what it frames, {skip_admin}");
-        assert!(has(&[]) && has(&link) && has(&other_frame), "the site itself, {skip_admin}");
+        let page = |file: &str| {
+            let file = root.join(file);
+            std::fs::write(&file, home).unwrap();
+            String::from_utf8_lossy(&php.answer(true, home, &[], &[("SCRIPT_FILENAME", &file.to_string_lossy())])).into_owned()
+        };
+        assert_eq!(page("wp-admin/post.php").contains(SCRIPT), !skip_admin, "{folder}, the dashboard, {skip_admin}");
+        // The site's own page has it, and stops by itself in a frame of the dashboard.
+        let own = page("index.php");
+        assert!(own.contains(SCRIPT) && own.contains("top.location.pathname") == skip_admin, "{folder}, {skip_admin}: {own}");
     }
 }

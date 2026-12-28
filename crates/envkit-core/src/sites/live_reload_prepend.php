@@ -13,15 +13,17 @@ if (!is_array($__envkitLiveSites) || !$__envkitLiveSites) {
 }
 $__envkitLiveFile = isset($_SERVER['SCRIPT_FILENAME']) ? str_replace('\\', '/', (string) $_SERVER['SCRIPT_FILENAME']) : '';
 $__envkitLiveSite = null;
+$__envkitLivePath = '';
 foreach ($__envkitLiveSites as $__envkitLiveRoot => $__envkitLiveName) {
     if ($__envkitLiveFile !== '' && stripos($__envkitLiveFile, rtrim((string) $__envkitLiveRoot, '/') . '/') === 0) {
         $__envkitLiveSite = (string) $__envkitLiveName;
+        $__envkitLivePath = substr($__envkitLiveFile, strlen(rtrim((string) $__envkitLiveRoot, '/')));
         break;
     }
 }
 unset($__envkitLiveSites, $__envkitLiveFile, $__envkitLiveRoot, $__envkitLiveName);
 if ($__envkitLiveSite === null) {
-    unset($__envkitLiveSite);
+    unset($__envkitLiveSite, $__envkitLivePath);
     return;
 }
 // "Reload on database changes": a write request (any response type — a
@@ -91,16 +93,12 @@ if (in_array($__envkitLiveMethod, ['POST', 'PUT', 'PATCH', 'DELETE'], true) && f
     }
     unset($__envkitLiveDb);
 }
-// "Don't reload the WordPress dashboard": its pages, and a page of the site that one of them shows
-// in a frame (a page builder's canvas), get no script, so nothing unsaved there is lost.
-$__envkitLiveAdmin = isset($_SERVER['SCRIPT_FILENAME']) && stripos(str_replace('\\', '/', (string) $_SERVER['SCRIPT_FILENAME']), '/wp-admin/') !== false
-    || isset($_SERVER['HTTP_SEC_FETCH_DEST'], $_SERVER['HTTP_REFERER']) && $_SERVER['HTTP_SEC_FETCH_DEST'] === 'iframe'
-        && stripos((string) parse_url((string) $_SERVER['HTTP_REFERER'], PHP_URL_PATH), '/wp-admin/') !== false;
-if ($__envkitLiveAdmin) {
-    $__envkitLiveSkip = @include __DIR__ . '/skip-admin.php';
-    $__envkitLiveAdmin = is_array($__envkitLiveSkip) && !empty($__envkitLiveSkip[$__envkitLiveSite]);
-    unset($__envkitLiveSkip);
-}
+// "Don't reload the WordPress dashboard": its pages get no script, so nothing unsaved there is lost.
+// A page of the site can be shown in a frame of the dashboard (a page builder's canvas); the script
+// sees that itself, since a browser says so in a header only over HTTPS.
+$__envkitLiveSkip = @include __DIR__ . '/skip-admin.php';
+$__envkitLiveSkip = is_array($__envkitLiveSkip) && !empty($__envkitLiveSkip[$__envkitLiveSite]);
+$__envkitLiveAdmin = $__envkitLiveSkip && stripos($__envkitLivePath, '/wp-admin/') !== false;
 // The reload script goes into a page the browser shows. Browsers ask for one with `text/html`; a
 // piece of a page that htmx, Livewire, Inertia, Turbo or jQuery puts into an open one is left alone.
 if (!$__envkitLiveAdmin && $__envkitLiveMethod !== 'HEAD'
@@ -125,7 +123,7 @@ if (!$__envkitLiveAdmin && $__envkitLiveMethod !== 'HEAD'
             $__envkitLiveSize = 1;
         }
     }
-    ob_start(static function ($buffer, $phase) use ($__envkitLiveSite) {
+    ob_start(static function ($buffer, $phase) use ($__envkitLiveSite, $__envkitLiveSkip) {
         static $begun = false, $done = false, $tail = '', $body = false;
         if ($phase & PHP_OUTPUT_HANDLER_CLEAN) {
             return ''; // thrown away by the app
@@ -169,6 +167,7 @@ if (!$__envkitLiveAdmin && $__envkitLiveMethod !== 'HEAD'
         $done = true;
         $name = json_encode($__envkitLiveSite, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         $script = '<script>(function(){if(window.__envkitLiveReload||!window.EventSource)return;'
+            . ($__envkitLiveSkip ? "try{if(top!==window&&top.location.pathname.indexOf('/wp-admin/')!==-1)return;}catch(x){}" : '')
             . 'window.__envkitLiveReload=true;'
             . "var es=new EventSource('/__envkit/live-reload/events?site='+encodeURIComponent(" . $name . '));'
             . "es.addEventListener('reload',function(){es.close();location.reload();});"
@@ -194,4 +193,4 @@ if (!$__envkitLiveAdmin && $__envkitLiveMethod !== 'HEAD'
     }
     unset($__envkitLiveSize, $__envkitLiveOver, $__envkitLiveOb);
 }
-unset($__envkitLiveMethod, $__envkitLiveSite, $__envkitLiveAdmin);
+unset($__envkitLiveMethod, $__envkitLiveSite, $__envkitLivePath, $__envkitLiveAdmin, $__envkitLiveSkip);

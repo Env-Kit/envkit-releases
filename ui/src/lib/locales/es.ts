@@ -3501,7 +3501,7 @@ export default {
         databaseEnabled: 'Recarga por cambios en la base de datos activada',
         databaseDisabled: 'Recarga por cambios en la base de datos desactivada',
         adminToggle: 'No recargar el escritorio de WordPress',
-        adminHint: 'Las pestañas del escritorio se quedan como están, así que no pierdes los cambios sin guardar. Las demás pestañas del sitio se siguen recargando. Actualiza una vez las pestañas del escritorio que ya estén abiertas.',
+        adminHint: 'Las pestañas del escritorio se quedan como están, así que no pierdes los cambios sin guardar. Las demás pestañas del sitio se siguen recargando. Guarda tu trabajo en las pestañas del escritorio que ya estén abiertas y luego actualízalas una vez.',
         adminSkipped: 'El escritorio de WordPress ya no se recarga',
         adminIncluded: 'El escritorio de WordPress vuelve a recargarse',
         enabled: 'Recarga automática activada',

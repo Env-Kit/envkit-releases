@@ -3476,7 +3476,7 @@ export default {
         databaseEnabled: 'Neuladen bei Datenbankänderungen eingeschaltet',
         databaseDisabled: 'Neuladen bei Datenbankänderungen ausgeschaltet',
         adminToggle: 'WordPress-Dashboard nicht neu laden',
-        adminHint: 'Tabs des Dashboards bleiben, wie sie sind, damit nicht gespeicherte Änderungen dort erhalten bleiben. Die anderen Tabs der Site werden weiterhin neu geladen. Lade bereits offene Dashboard-Tabs einmal neu.',
+        adminHint: 'Tabs des Dashboards bleiben, wie sie sind, damit nicht gespeicherte Änderungen dort erhalten bleiben. Die anderen Tabs der Site werden weiterhin neu geladen. Speichere deine Arbeit in bereits offenen Dashboard-Tabs und lade sie dann einmal neu.',
         adminSkipped: 'Das WordPress-Dashboard wird nicht mehr neu geladen',
         adminIncluded: 'Das WordPress-Dashboard wird wieder neu geladen',
         enabled: 'Automatische Aktualisierung eingeschaltet',

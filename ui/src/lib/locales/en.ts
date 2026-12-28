@@ -3477,7 +3477,7 @@ export default {
         databaseEnabled: 'Reload on database changes turned on',
         databaseDisabled: 'Reload on database changes turned off',
         adminToggle: 'Don\'t reload the WordPress dashboard',
-        adminHint: 'Tabs of the dashboard stay as they are, so changes you haven\'t saved there are kept. The site\'s other tabs still reload. Refresh dashboard tabs that are already open once.',
+        adminHint: 'Tabs of the dashboard stay as they are, so changes you haven\'t saved there are kept. The site\'s other tabs still reload. Save your work in dashboard tabs that are already open, then refresh them once.',
         adminSkipped: 'The WordPress dashboard no longer reloads',
         adminIncluded: 'The WordPress dashboard reloads again',
         enabled: 'Auto-refresh turned on',
