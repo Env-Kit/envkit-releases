@@ -2218,6 +2218,12 @@ export interface EnvKitAPI {
         env?: Record<string, string>;
       }[],
     ) => Promise<unknown>;
+    /**
+     * Replace the environment variables every command EnvKit starts for the site gets (never web
+     * requests served by PHP). Running workers, processes and the dev server start again; when one
+     * does not, the variables are saved all the same and the error names it.
+     */
+    setCommandEnv: (name: string, env: Record<string, string>) => Promise<Record<string, string>>;
     /** Configure a Node site's dev server (enable, port, npm script). */
     setDevServer: (
       name: string,
@@ -2280,6 +2286,8 @@ export interface EnvKitAPI {
     stopOctane: (name: string) => Promise<unknown>;
     installOctane: (name: string, server?: string) => Promise<{ detail: unknown }>;
     onOctaneProgress: (callback: (message: string) => void) => () => void;
+    /** The variables of `sitesActions.setCommandEnv`; not part of `detail`, they can be secrets. */
+    commandEnv: (name: string) => Promise<Record<string, string>>;
     workersStatus: (name: string) => Promise<unknown>;
     restartQueueWorker: (name: string, workerId: string) => Promise<unknown>;
     restartScheduler: (name: string) => Promise<unknown>;

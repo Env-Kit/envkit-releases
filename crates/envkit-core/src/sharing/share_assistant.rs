@@ -260,12 +260,7 @@ mod tests {
     use crate::engine::Engine;
     use crate::api::ops::OpError;
     use crate::settings::proxy_routes::Route;
-
-    /// The ops need the daemon's stack (envkitd's RUNTIME_STACK), not a test thread's 2 MB.
-    fn deep<F: std::future::Future<Output = ()>>(f: impl FnOnce() -> F + Send + 'static) {
-        let run = move || tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(16 << 20).enable_all().build().unwrap().block_on(f());
-        std::thread::Builder::new().stack_size(16 << 20).spawn(run).unwrap().join().unwrap();
-    }
+    use crate::test_engine::deep;
 
     fn login() -> Value {
         json!({ "user": "guest", "password": "hunter2hunter2", "apr1": "$apr1$x$y", "bcrypt": "$2y$x" })

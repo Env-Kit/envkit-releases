@@ -1526,6 +1526,7 @@
         await mutate('sites.setProcesses', { name, processes: Array.isArray(processes) ? processes : [] });
         return sitesResult();
       },
+      setCommandEnv: (name, env) => mutate('sites.setCommandEnv', { name, env: env || {} }),
       setScheduler: async (name, patch) => {
         await mutate('sites.setScheduler', { name, patch: patch || {} });
         return sitesResult();
@@ -1745,6 +1746,7 @@
         );
         return out;
       },
+      commandEnv: (name) => op('sites.commandEnv', { name }),
       workersStatus: async (name) => {
         const st = await op('sites.workersStatus', { name });
         return { ...st, scheduler: { ...st.scheduler, state: uiState(st.scheduler.state) } };
