@@ -67,10 +67,25 @@ async fn gone(e: &Engine, pid: u32) -> bool {
     !e.platform.is_alive(pid)
 }
 
+async fn save_now(e: Arc<Engine>, port: u16, command: String) -> Result<Value, String> {
+    e.set_dev_server("app", Some(port), Some(&command)).await
+}
+
 /// Saves `app`'s dev server on a task of its own, as a window's request runs.
 fn save(e: &Arc<Engine>, port: u16, command: String) -> tokio::task::JoinHandle<Result<Value, String>> {
-    let e = e.clone();
-    tokio::spawn(async move { e.set_dev_server("app", Some(port), Some(&command)).await })
+    tokio::spawn(save_now(e.clone(), port, command))
+}
+
+/// Runs `work` on a task of its own, once it waits in line for the lock the test holds: what is
+/// asked for after this comes behind it.
+async fn in_line<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> tokio::task::JoinHandle<T> {
+    let mut work = Box::pin(work);
+    tokio::select! {
+        biased;
+        _ = &mut work => panic!("it did not wait for the lock"),
+        _ = std::future::ready(()) => {}
+    }
+    tokio::spawn(work)
 }
 
 async fn in_time<T>(what: &str, work: impl std::future::Future<Output = T>) -> T {
@@ -129,11 +144,9 @@ async fn a_stop_or_a_turn_off_after_a_save_wins_also_before_its_start() {
     let tmp = tempfile::tempdir().unwrap();
     let e = engine(tmp.path());
     let busy = e.apply_lock.lock().await;
-    let start = save(&e, port(), never_ready().into());
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let start = in_line(save_now(e.clone(), port(), never_ready().into())).await;
     let e2 = e.clone();
-    let stop = tokio::spawn(async move { e2.stop_dev_server("app").await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let stop = in_line(async move { e2.stop_dev_server("app").await }).await;
     drop(busy);
     in_time("the stop", stop).await.unwrap().unwrap();
     assert_eq!(in_time("the save", start).await.unwrap().unwrap()["devServer"]["state"], "stopped");
@@ -141,11 +154,9 @@ async fn a_stop_or_a_turn_off_after_a_save_wins_also_before_its_start() {
 
     in_time("turning it off", e.set_dev_server("app", None, None)).await.unwrap();
     let busy = e.apply_lock.lock().await;
-    let start = save(&e, port(), never_ready().into());
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let start = in_line(save_now(e.clone(), port(), never_ready().into())).await;
     let e2 = e.clone();
-    let off = tokio::spawn(async move { e2.set_dev_server_patch("app", json!({ "enabled": false }).as_object().unwrap()).await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let off = in_line(async move { e2.set_dev_server_patch("app", json!({ "enabled": false }).as_object().unwrap()).await }).await;
     drop(busy);
     in_time("the turn-off", off).await.unwrap().unwrap();
     in_time("the save", start).await.unwrap().unwrap();

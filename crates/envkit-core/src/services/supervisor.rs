@@ -584,6 +584,12 @@ impl Supervisor {
         START_RUN.try_with(|run| *run != self.stops.count.load(Ordering::SeqCst)).unwrap_or(false)
     }
 
+    /// How often everything was stopped: a test goes on once its Stop all has ended the start runs.
+    #[cfg(test)]
+    pub(crate) fn stop_alls(&self) -> u64 {
+        self.stops.count.load(Ordering::SeqCst)
+    }
+
     /// Starts `id` on a task of its own, inside the start run of the calling task (if any).
     pub fn spawn_start(&self, id: &str) -> tokio::task::JoinHandle<Result<ServiceStatus, String>> {
         let (me, id) = (self.clone(), id.to_string());
@@ -2417,26 +2423,36 @@ mod ready_tests {
     async fn a_start_asked_for_during_a_removal_does_not_run() {
         let reads: Arc<AtomicU64> = Default::default();
         let reads2 = reads.clone();
+        // The unit is busy with its first start, so nothing is taken from its queue, until `go` is dropped.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
         let f = fixture_with(tuning(20_000, 20_000, 20_000, 20_000), |dir| {
             let mut spec = spec(dir, "silent", 0, ReadyWait::default(), false);
             spec.ports = vec![];
             Arc::new(move || {
-                // Long enough for the removal and the start behind it to be in the queue.
-                if reads2.fetch_add(1, Ordering::SeqCst) == 0 {
-                    std::thread::sleep(Duration::from_millis(1500));
-                }
+                reads2.fetch_add(1, Ordering::SeqCst);
+                let _ = wait.guard().recv_timeout(Duration::from_secs(60));
                 Ok(spec.clone())
             })
         });
         let first = f.sup.queue_start("svc").await.unwrap();
+        let soon = Duration::from_secs(20);
+        let until = Instant::now() + soon;
         while reads.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < until, "the first start never began");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        let unit = f.sup.unit("svc").unwrap();
         let sup = f.sup.clone();
         let removal = tokio::spawn(async move { sup.remove("svc").await });
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let (start, restart) = tokio::join!(f.sup.start("svc"), f.sup.restart("svc"));
+        while !unit.removed.load(Ordering::SeqCst) {
+            assert!(Instant::now() < until, "the removal never began");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let both = async { tokio::join!(f.sup.start("svc"), f.sup.restart("svc")) };
+        let (start, restart) = tokio::time::timeout(soon, both).await.expect("a start was queued behind the removal");
         assert_eq!((start.unwrap().state, restart.unwrap().state), (State::Stopped, State::Stopped));
+        drop(go);
         removal.await.unwrap().unwrap();
         assert_ne!(first.ended().await.unwrap().state, State::Starting);
         tokio::time::sleep(Duration::from_millis(300)).await;
