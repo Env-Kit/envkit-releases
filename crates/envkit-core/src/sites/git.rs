@@ -68,10 +68,14 @@ fn parse_version(out: &str) -> Option<String> {
 }
 
 fn read_version(git: &Path) -> Option<String> {
+    read_version_within(git, std::time::Duration::from_secs(10))
+}
+
+/// A git that hangs is one whose version isn't known, not a wait without end.
+fn read_version_within(git: &Path, limit: std::time::Duration) -> Option<String> {
     let mut cmd = crate::base::process::std_command(git);
     cmd.arg("--version");
-    // A git that hangs is one whose version isn't known, not a wait without end.
-    crate::base::process::output_within(cmd, std::time::Duration::from_secs(10)).ok().filter(|o| o.status.success()).and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)))
+    crate::base::process::output_within(cmd, limit).ok().filter(|o| o.status.success()).and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)))
 }
 
 pub(crate) fn older(a: &str, b: &str) -> bool {
@@ -996,6 +1000,19 @@ pub fn action(git: &Path, root: &Path, action: &str, payload: &Value, backup_dir
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_git_that_hangs_has_no_known_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let git = t.path().join("git");
+        std::fs::write(&git, "#!/bin/sh\nsleep 60\necho git version 2.55.0\n").unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let began = std::time::Instant::now();
+        assert_eq!(super::read_version_within(&git, std::time::Duration::from_millis(500)), None);
+        assert!(began.elapsed() < std::time::Duration::from_secs(30));
+    }
+
     #[test]
     fn repo_names_from_urls() {
         use super::repo_name_from_url as r;

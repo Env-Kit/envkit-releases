@@ -148,25 +148,25 @@ pub fn system_cc() -> bool {
     crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
 }
 
-/// Whether `laravel new`, run in `cwd`, finds the `curl` it downloads the starter with.
-pub fn system_curl(cwd: &Path) -> bool {
-    runs_from(&crate::base::user_path::dirs(), cwd, "curl")
+/// Whether a command started in `cwd` with `path` as its PATH may find the program `name`: a
+/// relative folder is relative to `cwd`, and a file without the execute permission is passed over.
+/// A folder that can't be read counts as having it: only a program known to be missing is refused.
+pub fn may_run(name: &str, path: &std::ffi::OsStr, cwd: &Path) -> bool {
+    std::env::split_paths(path).any(|d| match std::fs::metadata(cwd.join(d).join(name)) {
+        Ok(m) => m.is_file() && executable(&m),
+        Err(e) => !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory),
+    })
 }
 
-/// `name` in one of the PATH folders `dirs`, as a program started in `cwd` looks it up: a relative
-/// folder is relative to `cwd`, and a file without the execute permission is passed over.
-fn runs_from(dirs: &[PathBuf], cwd: &Path, name: &str) -> bool {
-    dirs.iter().map(|d| cwd.join(d).join(name)).any(|p| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        }
-        #[cfg(not(unix))]
-        {
-            p.is_file()
-        }
-    })
+#[cfg(unix)]
+fn executable(m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    m.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// What a Linux user runs to get the programs `laravel new` calls, None when both are there.
@@ -244,16 +244,29 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         let curl = projects.join("bin").join("curl");
         std::fs::write(&curl, b"x").unwrap();
+        let bin = projects.join("bin");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o644)).unwrap();
-            assert!(!runs_from(&[projects.join("bin")], &other, "curl"));
+            assert!(!may_run("curl", bin.as_os_str(), &other));
             std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        assert!(runs_from(&[projects.join("bin")], &other, "curl"));
-        assert!(runs_from(&["bin".into()], &projects, "curl"));
-        assert!(!runs_from(&["bin".into()], &other, "curl"));
+        assert!(may_run("curl", bin.as_os_str(), &other));
+        assert!(may_run("curl", "bin".as_ref(), &projects));
+        assert!(!may_run("curl", "bin".as_ref(), &other));
+    }
+
+    /// A probe that fails for another reason than "not there" is no proof that curl is missing.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_looked_into_does_not_make_curl_missing() {
+        let t = tempfile::tempdir().unwrap();
+        // A link to itself: ELOOP, for root too.
+        let looped = t.path().join("bin");
+        std::os::unix::fs::symlink(&looped, &looped).unwrap();
+        assert!(may_run("curl", looped.as_os_str(), t.path()));
+        assert!(!may_run("curl", t.path().join("none").as_os_str(), t.path()));
     }
 
     #[test]
