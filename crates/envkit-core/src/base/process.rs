@@ -658,8 +658,12 @@ mod spawn_scan_tests {
     #[test]
     fn what_outlives_the_window_leaves_its_process_group() {
         let start = regex::Regex::new(r#"\b(\w+_command)\([^;]*?(?:\.env\((?:crate::)?(?:RELAUNCH_WAIT|LOCK_RETRY),|\.arg\(&script\))[^;]*?\.spawn\(\)"#).unwrap();
+        let sources = sources();
+        if sources.is_empty() {
+            return; // sources() said why: a Windows test binary away from its source tree
+        }
         let mut helpers = vec![];
-        for (path, text) in sources() {
+        for (path, text) in sources {
             if path.components().any(|c| c.as_os_str() == "desktop") {
                 helpers.extend(start.captures_iter(&text).map(|c| (path.file_name().unwrap().to_owned(), c[1].to_string())));
             }
