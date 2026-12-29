@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   errors: [] as string[],
   savedButDown: false,
   busy: [] as string[],
+  server: 'running 41',
+  shown: '',
 }));
 
 installMiniDom();
@@ -31,6 +33,7 @@ vi.mock('@/lib/envkit', () => ({
         h.saves.push({ site, env });
         if (h.fail) throw new Error(h.fail);
         h.stored = env;
+        if (h.savedButDown) h.server = 'failed';
         if (h.savedButDown) throw new Error('The variables are saved, but');
         return env;
       },
@@ -48,7 +51,7 @@ const { CommandEnvSection } = await import('../CommandEnvSection');
 
 let page: MiniElement;
 let root: ReturnType<typeof createRoot>;
-const show = (php = true) => act(async () => root.render(createElement(CommandEnvSection, { name: 'shop', php })));
+const show = (php = true) => act(async () => root.render(createElement(CommandEnvSection, { name: 'shop', php, onApplied: () => void (h.shown = h.server) })));
 const byTag = (tag: string) => elementsIn(page).filter((e) => e.tagName === tag);
 const values = () => byTag('INPUT').map((e) => propsOf(e).value);
 const type = (i: number, value: string) =>
@@ -61,7 +64,7 @@ const click = (label: string) =>
   });
 
 beforeEach(() => {
-  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [], savedButDown: false, busy: [] });
+  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [], savedButDown: false, busy: [], server: 'running 41', shown: 'running 41' });
   page = new MiniElement('div');
   root = createRoot(page as unknown as HTMLElement);
 });
@@ -123,6 +126,20 @@ describe('Site → Environment variables for commands', () => {
     expect(h.errors).toEqual(['Error: The variables are saved, but']);
     expect(values()).toEqual(['A', '']);
     expect(hasUnsavedEdits()).toBe(false);
+  });
+
+  it('has the page read the site again after a save, also when the server did not come back', async () => {
+    await show();
+    await click('add');
+    await type(0, 'A');
+    h.server = 'running 42';
+    await click('siteDetail.saveAndApply');
+    expect(h.shown).toBe('running 42');
+    await type(1, 'b');
+    h.savedButDown = true;
+    await click('siteDetail.saveAndApply');
+    expect(h.errors).toHaveLength(1);
+    expect(h.shown).toBe('failed');
   });
 
   it('takes no second save while one is on its way', async () => {

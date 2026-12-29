@@ -220,7 +220,7 @@ pub fn enhanced_terminal_off(config_toml: &str) -> bool {
 
 /// A launcher is for this user only from its first byte: the site's own variables in it can be secrets.
 fn write_private(file: &Path, script: &str) -> std::io::Result<()> {
-    crate::base::atomic::write_atomic_mode(file, script.as_bytes(), Some(0o700))
+    crate::base::atomic::write_atomic_secret(file, script.as_bytes(), 0o700)
 }
 
 /// Writes the launcher for `key` and returns its path (`.bat` on Windows, `.command` with its
@@ -545,6 +545,11 @@ pub struct WinLaunch {
     pub new_console: bool,
 }
 
+/// A launcher is written for a cmd without delayed expansion. With it (a registry setting can turn it
+/// on for every cmd) a `!` in a site's variable, or in a folder's name, would be read as `!name!`.
+/// Not a `setlocal` in the launcher: that ends with it, and takes the PATH and the variables along.
+const PLAIN_CMD: &str = "/V:OFF";
+
 /// The ways to open `launcher` on Windows, in order: Windows Terminal (a new window), the classic
 /// console, both running the launcher with `cmd /k` (it keeps the launcher's PATH and Cmder), then
 /// PowerShell running the launcher (for a PC where cmd is
@@ -561,15 +566,15 @@ pub fn windows_launches(launcher: &Path, wt: Option<&Path>, comspec: &Path, powe
     let file = format!(".\\{}", launcher.file_name().unwrap_or_default().to_string_lossy());
     let mut out = Vec::new();
     if let Some(wt) = wt {
-        let args = [wt.to_string_lossy().into_owned(), "-w".into(), "new".into(), "-d".into(), ".".into(), cmd.clone(), "/k".into(), file.clone()];
+        let args = [wt.to_string_lossy().into_owned(), "-w".into(), "new".into(), "-d".into(), ".".into(), cmd.clone(), PLAIN_CMD.into(), "/k".into(), file.clone()];
         let line = args.iter().map(|a| quote_arg(&wt_escape(a))).collect::<Vec<_>>().join(" ");
         out.push(WinLaunch { name: "Windows Terminal", command_line: line, dir: dir.clone(), new_console: false });
     }
-    out.push(WinLaunch { name: "Command Prompt", command_line: format!("{} /s /k \"{}\"", quote_arg(&cmd), crate::base::process::cmd_word(&file)), dir, new_console: true });
+    out.push(WinLaunch { name: "Command Prompt", command_line: format!("{} {PLAIN_CMD} /s /k \"{}\"", quote_arg(&cmd), crate::base::process::cmd_word(&file)), dir, new_console: true });
     if let Some(ps) = powershell {
         let q = |t: &str| t.replace('\'', "''");
         let folder = q(&launcher.parent().unwrap_or(launcher).to_string_lossy());
-        let script = format!("Push-Location -LiteralPath '{folder}'; & '{}' /d /c {file}; Pop-Location; if ($env:ENVKIT_SITE_PATH) {{ $env:Path = $env:ENVKIT_SITE_PATH + ';' + $env:Path }}", q(&cmd));
+        let script = format!("Push-Location -LiteralPath '{folder}'; & '{}' {PLAIN_CMD} /d /c {file}; Pop-Location; if ($env:ENVKIT_SITE_PATH) {{ $env:Path = $env:ENVKIT_SITE_PATH + ';' + $env:Path }}", q(&cmd));
         let args = [ps.to_string_lossy().into_owned(), "-NoLogo".into(), "-NoExit".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-Command".into(), script];
         let line = args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
         out.push(WinLaunch { name: "PowerShell", command_line: line, dir: None, new_console: true });
@@ -604,7 +609,7 @@ pub fn cmder_launch(conemu: &Path, cfg: Option<&Path>, launcher: &Path, cwd: &Pa
     args.extend(["-Dir".into(), cwd.to_string_lossy().into_owned()]);
     let head = args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
     // `-run` takes the rest of the line as the console's command, so it comes last.
-    let line = format!("{head} -run {} /s /k \"\"{}\"\"", quote_arg(&comspec.to_string_lossy()), launcher.to_string_lossy());
+    let line = format!("{head} -run {} {PLAIN_CMD} /s /k \"\"{}\"\"", quote_arg(&comspec.to_string_lossy()), launcher.to_string_lossy());
     WinLaunch { name: "Cmder", command_line: line, dir: None, new_console: false }
 }
 
@@ -861,7 +866,7 @@ mod tests {
         assert!(!l.new_console);
         assert_eq!(
             l.command_line,
-            r#"C:\cmder\vendor\conemu-maximus5\ConEmu64.exe -LoadCfgFile C:\cmder\config\user-ConEmu.xml -Dir "C:\www\my site" -run C:\Windows\System32\cmd.exe /s /k ""C:\d\launchers\term-a b.cmd"""#
+            r#"C:\cmder\vendor\conemu-maximus5\ConEmu64.exe -LoadCfgFile C:\cmder\config\user-ConEmu.xml -Dir "C:\www\my site" -run C:\Windows\System32\cmd.exe /V:OFF /s /k ""C:\d\launchers\term-a b.cmd"""#
         );
 
         let rest = super::windows_launches(Path::new(r"C:\d\l.cmd"), None, Path::new("cmd.exe"), None);
@@ -981,20 +986,20 @@ mod tests {
         let launcher = Path::new("C:\\Users\\Jo Ann\\envkit\\launchers\\term-x.bat");
         let all = windows_launches(launcher, Some(wt), cmd, Some(ps));
         assert_eq!(all.iter().map(|l| (l.name, l.new_console)).collect::<Vec<_>>(), [("Windows Terminal", false), ("Command Prompt", true), ("PowerShell", true)]);
-        assert_eq!(all[0].command_line, "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe -w new -d . C:\\Windows\\system32\\cmd.exe /k .\\term-x.bat");
-        assert_eq!(all[1].command_line, "C:\\Windows\\system32\\cmd.exe /s /k \"\".\\term-x.bat\"\"");
+        assert_eq!(all[0].command_line, "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe -w new -d . C:\\Windows\\system32\\cmd.exe /V:OFF /k .\\term-x.bat");
+        assert_eq!(all[1].command_line, "C:\\Windows\\system32\\cmd.exe /V:OFF /s /k \"\".\\term-x.bat\"\"");
         assert!(all[..2].iter().all(|l| l.dir.as_deref() == launcher.parent()) && all[2].dir.is_none());
-        assert_eq!(all[2].command_line, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoExit -ExecutionPolicy Bypass -Command \"Push-Location -LiteralPath 'C:\\Users\\Jo Ann\\envkit\\launchers'; & 'C:\\Windows\\system32\\cmd.exe' /d /c .\\term-x.bat; Pop-Location; if ($env:ENVKIT_SITE_PATH) { $env:Path = $env:ENVKIT_SITE_PATH + ';' + $env:Path }\"");
+        assert_eq!(all[2].command_line, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoExit -ExecutionPolicy Bypass -Command \"Push-Location -LiteralPath 'C:\\Users\\Jo Ann\\envkit\\launchers'; & 'C:\\Windows\\system32\\cmd.exe' /V:OFF /d /c .\\term-x.bat; Pop-Location; if ($env:ENVKIT_SITE_PATH) { $env:Path = $env:ENVKIT_SITE_PATH + ';' + $env:Path }\"");
 
         // Unicode and a quote in the launcher path.
         let l = Path::new("C:\\Données\\O'Neil & Co\\term-ü.bat");
         let r = windows_launches(l, None, cmd, Some(ps));
-        assert!(r[1].command_line.contains("-Command \"Push-Location -LiteralPath 'C:\\Données\\O''Neil & Co'; & 'C:\\Windows\\system32\\cmd.exe' /d /c .\\term-ü.bat; Pop-Location; "), "{}", r[1].command_line);
+        assert!(r[1].command_line.contains("-Command \"Push-Location -LiteralPath 'C:\\Données\\O''Neil & Co'; & 'C:\\Windows\\system32\\cmd.exe' /V:OFF /d /c .\\term-ü.bat; Pop-Location; "), "{}", r[1].command_line);
 
         // No Windows Terminal, no PowerShell: the console only. A ComSpec with a space is quoted.
         let only = windows_launches(launcher, None, Path::new("C:\\Program Files\\cmd.exe"), None);
         assert_eq!(only.len(), 1);
-        assert_eq!(only[0].command_line, "\"C:\\Program Files\\cmd.exe\" /s /k \"\".\\term-x.bat\"\"");
+        assert_eq!(only[0].command_line, "\"C:\\Program Files\\cmd.exe\" /V:OFF /s /k \"\".\\term-x.bat\"\"");
     }
 
     #[test]
@@ -1175,11 +1180,13 @@ mod tests {
         let env = env(&values);
         let launcher = write_launcher(&data, "term-values", tmp.path(), &[], "set EK_", "Terminal - values", &env).unwrap();
         // Started without them, so that what is read back is what the launcher itself set.
-        let out = std::process::Command::new(comspec()).arg("/d").arg("/c").arg(&launcher).current_dir(tmp.path()).output().unwrap();
-        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let run = |switch: &str| String::from_utf8_lossy(&std::process::Command::new(comspec()).args([switch, "/d", "/c"]).arg(&launcher).current_dir(tmp.path()).output().unwrap().stdout).into_owned();
+        let text = run(PLAIN_CMD);
         for (k, v) in values {
             assert!(text.lines().any(|l| l == format!("{k}={v}")), "{k}={v} in {text}");
         }
+        // What the switch is for.
+        assert!(!run("/V:ON").contains("(y) !z!"));
         assert!(!ran.exists(), "a part of a value ran as a command");
     }
 

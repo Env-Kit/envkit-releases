@@ -19,7 +19,6 @@ import { useAction } from '@/lib/action';
 import { envkit } from '@/lib/envkit';
 import { revealFolderLabelKey } from '@/lib/reveal-folder';
 import { prettifyError } from '@/lib/pretty-error';
-import { errorMessage } from '@/lib/error-text';
 import { useConfirm } from '@/lib/use-confirm';
 import { mayLeaveForms, useDirtyFlag } from '@/lib/dirty-guard';
 import { portBoxValid } from '@/lib/port-text';
@@ -91,6 +90,7 @@ import { PARKED_START_FEATURE, SiteStartButton, useStartHint } from '@/component
 import { laravelToolsAvailable } from '@/lib/laravel-tools';
 import { FrankenphpWorkerSection } from './site-detail/FrankenphpWorkerSection';
 import type { SiteDetail as SiteDetailData } from '@/lib/types';
+import { siteDetailLoader } from './site-detail/detail-load';
 import type { SiteFramework } from '@shared/ipc';
 import { nextQueueWorkerLabel } from '../../../shared/queue-worker-labels';
 import { copyText } from '@/lib/clipboard';
@@ -351,25 +351,26 @@ function SiteDetailPage({ name }: { name: string }) {
     })();
   }, []);
 
-  const load = useCallback(async () => {
-    try {
-      const d = (await envkit.site.detail(name)) as SiteDetailData;
-      setDetail(d);
-      setNotFound(false);
-      setLoadError(null);
-    } catch (e) {
-      // Only the engine's own "Site not found: <name>" means the site is gone. Anything else (the
-      // engine restarting, a timeout) is a failed read: say why and offer Retry.
-      const reason = errorMessage(e);
-      if (/site not found/i.test(reason)) setNotFound(true);
-      else setLoadError(reason);
-    }
-    try {
-      setNodeInfo(await envkit.node.siteInfo(name));
-    } catch {
-      // ignore — Node info is best-effort
-    }
-  }, [name]);
+  const load = useMemo(
+    () =>
+      siteDetailLoader(
+        {
+          detail: async () => (await envkit.site.detail(name)) as SiteDetailData,
+          node: () => envkit.node.siteInfo(name),
+        },
+        {
+          detail: (d) => {
+            setDetail(d);
+            setNotFound(false);
+            setLoadError(null);
+          },
+          notFound: () => setNotFound(true),
+          failed: setLoadError,
+          node: setNodeInfo,
+        },
+      ),
+    [name],
+  );
 
   useEffect(() => {
     void load();
@@ -1485,7 +1486,7 @@ function SiteDetailPage({ name }: { name: string }) {
           {laravelTools && <LaravelDevSection name={name} detail={detail} onSaved={load} />}
           {isLaravel && <WorkersSection name={name} detail={detail} onSaved={load} />}
           {!isProxy && <ProcessesSection name={name} detail={detail} onSaved={load} />}
-          {!isProxy && <CommandEnvSection key={name} name={name} php={!isNode} />}
+          {!isProxy && <CommandEnvSection key={name} name={name} php={!isNode} onApplied={load} />}
           {!isNode && !isProxy && <LiveReloadSection name={name} detail={detail} onSaved={load} />}
           {!isNode && !isProxy && <XdebugBreakpointsSection detail={detail} onSaved={load} />}
           {workerModeOffered(detail) && (

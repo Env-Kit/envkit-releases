@@ -3636,7 +3636,7 @@ export default {
       },
       commandEnv: {
         title: 'Variables de entorno para comandos',
-        intro: 'Todos los comandos que EnvKit inicia para este sitio reciben estas variables: workers, programador, procesos, Reverb, Octane, servidor de desarrollo, scripts, tareas cron, artisan y la terminal. Solo composer install se ejecuta sin ellas cuando EnvKit prepara un proyecto.',
+        intro: 'Todos los comandos que EnvKit inicia para este sitio reciben estas variables: workers, programador, procesos, Reverb, Octane, servidor de desarrollo, scripts, tareas cron, artisan y la terminal. Solo se ejecuta sin ellas lo que EnvKit usa para preparar un proyecto: composer install y, en Laravel, artisan key:generate, migrate y storage:link.',
         webNote: 'Las peticiones web no las reciben. Las páginas que sirve PHP siguen leyendo el archivo .env del proyecto, así que el sitio y sus workers pueden acabar con ajustes distintos. Solo Octane y la vista previa en vivo de HydePHP, que son comandos, responden también a las peticiones con ellas.',
         empty: 'Aún no hay variables. Añade una, por ejemplo APP_ENV=local, que hace que los comandos de Laravel lean .env.local.',
         add: 'Añadir variable',
@@ -3646,7 +3646,7 @@ export default {
         saved: 'Variables guardadas.',
         hint: 'Al guardar se reinician los workers, los procesos y el servidor de desarrollo que estén en marcha. Las terminales abiertas y los scripts en ejecución reciben el cambio la próxima vez que los inicies. Las variables propias de un proceso tienen prioridad. Los valores se quedan en este equipo y no se escriben en envkit.json.',
         errors: {
-          name: 'Usa solo letras sin acentos, dígitos y guiones bajos, 128 caracteres como máximo, y no empieces por un dígito.',
+          name: 'Usa solo las letras A–Z y a–z, dígitos y guiones bajos, 128 caracteres como máximo, y no empieces por un dígito.',
           reserved: 'EnvKit define esta variable: los comandos la necesitan para encontrar PHP, Node.js y otros programas.',
           duplicate: 'Esta variable ya está en la lista.',
           value: 'El valor debe ser una sola línea de 4000 caracteres como máximo.',
