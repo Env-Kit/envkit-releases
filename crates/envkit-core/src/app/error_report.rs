@@ -235,6 +235,8 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r"{p}[^\n]+: [\w.-]+/[\w.-]+ has no release [^\s]+ on GitHub$"),
             // A start refused because EnvKit is quitting.
             format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
+            // laravel_rust::console_error: the mailer the user's .env picks.
+            format!(r"{p}(?:[^\n:]+ failed: )?cargo exited with code -?\d+: (?s:.*)\n\nThe app's \.env picks a mailer the app doesn't have, so none of its commands start\. [^\n]+$"),
             // The AI agent's own account (also OpenCode's free tier used up).
             r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b)".to_string(),
             // Antivirus quarantining pgAdmin's Python, and a full disk.
@@ -1249,6 +1251,18 @@ then something broke"));
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:laravelRustPreparePlan': Error: {}", crate::sites::laravel_rust::not_an_app("shop"))));
         // `laravel new` leaving no app behind is a create that failed, not a refusal.
         assert!(!is_benign(r"Error occurred in handler for 'envkit:sites:createLaravelGo': Error: laravel new failed: C:\www\shop is not a Laravel for Go app (no go.mod requiring go.laravel.com)."));
+    }
+
+    #[test]
+    fn a_mailer_a_laravel_rust_app_does_not_have_is_benign_with_its_next_step() {
+        let cargo = "cargo exited with code 1: the application's mailers are invalid: default mailer `smtp` isn't defined";
+        let said = crate::sites::laravel_rust::console_error(cargo.into());
+        for step in ["Writing .env failed: ", "migrate failed: ", ""] {
+            let ipc = format!("Error occurred in handler for 'envkit:sites:laravelRustPrepare': Error: {step}");
+            assert!(!is_benign(&format!("{ipc}{cargo}")), "without its next step");
+            assert!(is_benign(&format!("{ipc}{said}")), "{step}");
+        }
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:laravelRustPrepare': Error: migrate failed: cargo exited with code 101: thread 'main' panicked"));
     }
 
     #[test]
