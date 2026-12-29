@@ -510,10 +510,10 @@ impl Engine {
     /// Git for `laravel new`: EnvKit's or the system's, else EnvKit's installed (Windows/macOS).
     /// On Linux both come from the distribution, so a missing git or curl (which the CLI
     /// downloads the starter with) is named before anything is made.
-    pub(super) async fn ensure_git(&self) -> Result<(), String> {
+    pub(super) async fn ensure_git(&self, projects: &Path) -> Result<(), String> {
         if cfg!(not(any(windows, target_os = "macos"))) {
-            let data = self.data.clone();
-            let missing = tokio::task::spawn_blocking(move || crate::services::build_tools::linux_cli_tools_missing(crate::sites::git::exe(&data).is_ok(), crate::services::build_tools::system_curl())).await.map_err(|e| e.to_string())?;
+            let (data, projects) = (self.data.clone(), projects.to_path_buf());
+            let missing = tokio::task::spawn_blocking(move || crate::services::build_tools::linux_cli_tools_missing(crate::sites::git::exe(&data).is_ok(), crate::services::build_tools::system_curl(&projects))).await.map_err(|e| e.to_string())?;
             return missing.map_or(Ok(()), Err);
         }
         if crate::sites::git::exe(&self.data).is_ok() {
@@ -599,7 +599,7 @@ impl Engine {
         self.ensure_installed(step::NODE, "nodejs", "Node.js").await.map_err(|e| at(step::NODE, e))?;
         self.rstep(step::NODE, "Node.js ready");
         self.rstep(step::GIT, "Checking Git…");
-        self.ensure_git().await.map_err(|e| at(step::GIT, e))?;
+        self.ensure_git(&projects).await.map_err(|e| at(step::GIT, e))?;
         self.rstep(step::GIT, "Git ready");
         self.rstep(step::CLI, "Checking the Laravel CLI…");
         let cli = self.ensure_laravel_cli().await.map_err(|e| at(step::CLI, e))?;

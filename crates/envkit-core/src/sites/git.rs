@@ -70,7 +70,8 @@ fn parse_version(out: &str) -> Option<String> {
 fn read_version(git: &Path) -> Option<String> {
     let mut cmd = crate::base::process::std_command(git);
     cmd.arg("--version");
-    cmd.output().ok().filter(|o| o.status.success()).and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)))
+    // A git that hangs is one whose version isn't known, not a wait without end.
+    crate::base::process::output_within(cmd, std::time::Duration::from_secs(10)).ok().filter(|o| o.status.success()).and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)))
 }
 
 pub(crate) fn older(a: &str, b: &str) -> bool {

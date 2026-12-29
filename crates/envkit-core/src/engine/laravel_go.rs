@@ -274,7 +274,7 @@ impl Engine {
         self.ensure_installed(step::NODE, "nodejs", "Node.js").await.map_err(|e| at(step::NODE, e))?;
         self.rstep(step::NODE, "Node.js ready");
         self.rstep(step::GIT, "Checking Git…");
-        self.ensure_git().await.map_err(|e| at(step::GIT, e))?;
+        self.ensure_git(&projects).await.map_err(|e| at(step::GIT, e))?;
         self.rstep(step::GIT, "Git ready");
         self.rstep(step::CLI, "Checking the Laravel CLI…");
         let cli = self.ensure_laravel_cli().await.map_err(|e| at(step::CLI, e))?;

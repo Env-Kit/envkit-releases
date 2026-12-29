@@ -145,17 +145,28 @@ fn install_artifact(art: &Artifact, data: &DataDir, fetch: &dyn Fetch, say: &dyn
 
 /// A C compiler on PATH (macOS/Linux).
 pub fn system_cc() -> bool {
-    on_path(&["cc", "gcc", "clang"])
+    crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
 }
 
-/// Any of these programs on PATH (macOS/Linux names).
-fn on_path(names: &[&str]) -> bool {
-    crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| names.iter().any(|c| d.join(c).is_file()))
+/// Whether `laravel new`, run in `cwd`, finds the `curl` it downloads the starter with.
+pub fn system_curl(cwd: &Path) -> bool {
+    runs_from(&crate::base::user_path::dirs(), cwd, "curl")
 }
 
-/// Whether `laravel new` finds the `curl` it runs to download the starter.
-pub fn system_curl() -> bool {
-    on_path(&["curl"])
+/// `name` in one of the PATH folders `dirs`, as a program started in `cwd` looks it up: a relative
+/// folder is relative to `cwd`, and a file without the execute permission is passed over.
+fn runs_from(dirs: &[PathBuf], cwd: &Path, name: &str) -> bool {
+    dirs.iter().map(|d| cwd.join(d).join(name)).any(|p| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        {
+            p.is_file()
+        }
+    })
 }
 
 /// What a Linux user runs to get the programs `laravel new` calls, None when both are there.
@@ -223,6 +234,26 @@ mod tests {
             let said = linux_cli_tools_missing(git, curl).unwrap();
             assert!(said.starts_with(start) && said.contains(install), "{said}");
         }
+    }
+
+    #[test]
+    fn curl_is_looked_up_from_the_projects_folder_and_must_be_executable() {
+        let t = tempfile::tempdir().unwrap();
+        let (projects, other) = (t.path().join("projects"), t.path().join("other"));
+        std::fs::create_dir_all(projects.join("bin")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let curl = projects.join("bin").join("curl");
+        std::fs::write(&curl, b"x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(!runs_from(&[projects.join("bin")], &other, "curl"));
+            std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(runs_from(&[projects.join("bin")], &other, "curl"));
+        assert!(runs_from(&["bin".into()], &projects, "curl"));
+        assert!(!runs_from(&["bin".into()], &other, "curl"));
     }
 
     #[test]
