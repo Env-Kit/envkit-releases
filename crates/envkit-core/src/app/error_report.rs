@@ -235,6 +235,9 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r"{p}[^\n]+: [\w.-]+/[\w.-]+ has no release [^\s]+ on GitHub$"),
             // A start refused because EnvKit is quitting.
             format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
+            // db::pg_role_message: another PostgreSQL on the port, or a data folder another tool made.
+            // EnvKit's own cluster always has the role; the Databases page says what to do.
+            format!(r"{p}PostgreSQL has no role named postgres, the one EnvKit connects as\. (?:Its data folder \(|Another PostgreSQL is answering on port \d+\. |Either another PostgreSQL is answering on port \d+, )"),
             // The AI agent's own account (also OpenCode's free tier used up).
             r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b)".to_string(),
             // Antivirus quarantining pgAdmin's Python, and a full disk.
@@ -1041,6 +1044,17 @@ exit status 1";
         assert!(is_benign("\"99.1\" is not a valid version number (or partial version number)."));
         assert!(!is_benign("Error occurred in handler for 'envkit:node:nvmInstall': Error: Invalid Node version: abc"));
         assert!(!is_benign("Error occurred in handler for 'envkit:node:nvmInstall': Error: nvm install exited with code 1."));
+    }
+
+    #[test]
+    fn a_postgres_without_the_postgres_role_is_benign_once_explained() {
+        for op in ["list", "listUsers"] {
+            let text = format!("Error occurred in handler for 'envkit:db:{op}': Error: PostgreSQL has no role named postgres, the one EnvKit connects as. Its data folder (~\\AppData\\Local\\envkit\\services\\postgres\\16.15/data) was set up with another superuser. Connect with the superuser it does have (often the name of the account that set it up) and run: CREATE ROLE postgres SUPERUSER LOGIN;");
+            assert!(is_benign(&text), "{text}");
+        }
+        // Not explained, or another role: still reported.
+        assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: psql: error: FATAL:  role \"postgres\" does not exist"));
+        assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: PostgreSQL has no role named app"));
     }
 
     #[test]
