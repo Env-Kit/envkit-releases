@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   errors: [] as string[],
   savedButDown: false,
   busy: [] as string[],
+  /** Set: a save is stored when the test says so, and answered (or refused) later. */
+  slow: null as null | { store: () => void; answer: () => void; refuse: () => void },
   server: 'running 41',
   shown: '',
 }));
@@ -31,6 +33,14 @@ vi.mock('@/lib/envkit', () => ({
     sitesActions: {
       setCommandEnv: async (site: string, env: Record<string, string>) => {
         h.saves.push({ site, env });
+        const slow = h.slow;
+        if (slow) {
+          slow.store = () => void (h.stored = env);
+          return new Promise((resolve, reject) => {
+            slow.answer = () => resolve(env);
+            slow.refuse = () => reject(new Error('not saved'));
+          });
+        }
         if (h.fail) throw new Error(h.fail);
         h.stored = env;
         if (h.savedButDown) h.server = 'failed';
@@ -64,7 +74,7 @@ const click = (label: string) =>
   });
 
 beforeEach(() => {
-  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [], savedButDown: false, busy: [], server: 'running 41', shown: 'running 41' });
+  Object.assign(h, { stored: {}, saves: [], fail: '', errors: [], savedButDown: false, busy: [], slow: null, server: 'running 41', shown: 'running 41' });
   page = new MiniElement('div');
   root = createRoot(page as unknown as HTMLElement);
 });
@@ -140,6 +150,36 @@ describe('Site → Environment variables for commands', () => {
     await click('siteDetail.saveAndApply');
     expect(h.errors).toHaveLength(1);
     expect(h.shown).toBe('failed');
+  });
+
+  it('asks nothing once the variables are stored, while the programs still start again', async () => {
+    vi.useFakeTimers();
+    try {
+      const second = () => act(async () => void (await vi.advanceTimersByTimeAsync(1100)));
+      const slow = (h.slow = { store: () => {}, answer: () => {}, refuse: () => {} });
+      await show();
+      await click('add');
+      await type(0, 'A');
+      await click('siteDetail.saveAndApply');
+      await second();
+      expect(hasUnsavedEdits(), 'not stored yet').toBe(true);
+      slow.store();
+      await second();
+      expect(hasUnsavedEdits(), 'stored').toBe(false);
+      await type(1, 'typed since');
+      await second();
+      expect(hasUnsavedEdits(), 'typed since').toBe(true);
+      await act(async () => slow.answer());
+      expect([values(), hasUnsavedEdits()]).toEqual([['A', 'typed since'], true]);
+
+      await click('siteDetail.saveAndApply');
+      await second();
+      await act(async () => slow.refuse());
+      await second();
+      expect([h.errors, hasUnsavedEdits()]).toEqual([['Error: not saved'], true]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('takes no second save while one is on its way', async () => {
