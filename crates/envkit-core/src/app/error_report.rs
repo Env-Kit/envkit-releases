@@ -169,11 +169,12 @@ fn same_web_port_refusal(text: &str) -> bool {
         .is_some_and(|r| r.is_match(text))
 }
 
-/// Settings → Ports refusing a port another of EnvKit's services has (`Engine::ports_set`): the
-/// user's own input, and the answer says what to do.
+/// Settings → Ports, or MySQL's Settings tab, refusing a port another of EnvKit's services has
+/// (`Engine::ports_set`, `Engine::save_mysql_settings`): the user's own input, and the answer says
+/// what to do.
 fn own_port_refusal(text: &str) -> bool {
     static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"^Error occurred in handler for 'envkit:ports:set': Error: [^\n:]+ port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+ in Settings → Ports\.$").ok()).as_ref().is_some_and(|r| r.is_match(text))
+    R.get_or_init(|| regex::Regex::new(r"^Error occurred in handler for 'envkit:(?:ports:set|mysql:saveSettings)': Error: [^\n:]+ port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+\.$").ok()).as_ref().is_some_and(|r| r.is_match(text))
 }
 
 /// Site → Run refusing a dev server port below 1024 (`engine::dev_port_out_of_range`).
