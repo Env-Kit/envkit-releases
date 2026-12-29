@@ -76,7 +76,7 @@ fn filters() -> &'static Filters {
 /// BENIGN_RE.test.
 pub fn is_benign(text: &str) -> bool {
     let f = filters();
-    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || port_held_benign(text) || start_failure_benign(text)
+    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || apache_custom_file_refusal(text) || port_held_benign(text) || start_failure_benign(text)
 }
 
 /// What the user typed or picked is wrong, and the window says what: a refused nginx value, a
@@ -124,6 +124,17 @@ fn user_input_benign(text: &str) -> bool {
     })
     .as_ref()
     .is_some_and(|r| r.is_match(text))
+}
+
+/// A line Apache can't read in a file of its custom folder: the user's own, as nginx's in
+/// [`user_input_benign`]. A directive Apache doesn't know (a module EnvKit didn't load), one in
+/// the wrong place and a certificate it can't use may be EnvKit's doing: those still report.
+fn apache_custom_file_refusal(text: &str) -> bool {
+    static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"Apache refused the new config: (?:[^\n]*: )?Syntax error on line \d+ of [^\n]*[\\/]conf[\\/]apache[\\/]custom[\\/][^\\/\n]+\.conf:\s*(\S[^\n]*)").ok())
+        .as_ref()
+        .and_then(|r| r.captures(text))
+        .is_some_and(|c| !c[1].starts_with("Invalid command ") && !c[1].starts_with("SSL") && !c[1].contains("not allowed here"))
 }
 
 /// A web server switch or a port save that failed only because the user's own program (or Windows)
@@ -839,6 +850,27 @@ mod tests {
         ] {
             assert!(!is_benign(&m), "{m}");
         }
+    }
+
+    /// A Custom config file with a line Apache can't read was reported as EnvKit's error; the same
+    /// mistake in an nginx file was not.
+    #[test]
+    fn a_line_apache_cannot_read_in_the_users_own_file_is_benign() {
+        let refused = |file: &str, why: &str| format!("Error occurred in handler for 'envkit:reloadAll': Error: Apache refused the new config: AH00526: Syntax error on line 11 of {file}:\n{why}");
+        let options = "Either all Options must start with + or -, or no Option may.";
+        for file in ["~/AppData/Local/envkit/conf/apache/custom/shop.conf", r"C:\d\conf\apache\custom\shop.conf", "/home/me/envkit/conf/apache/custom/shop.conf"] {
+            assert!(is_benign(&refused(file, options)), "{file}");
+            for why in [
+                "Invalid command 'FcgidWrapper', perhaps misspelled or defined by a module not included in the server configuration",
+                "SSLCertificateFile: file 'C:/d/certs/sites/shop.crt' does not exist or is empty",
+                "<Directory not allowed here",
+            ] {
+                assert!(!is_benign(&refused(file, why)), "{why}");
+            }
+        }
+        // EnvKit's own files.
+        assert!(!is_benign(&refused("C:/d/conf/apache/envkit-apache.conf", options)));
+        assert!(!is_benign(&refused("C:/d/services/apache/2.4.68/Apache24/conf/httpd.conf", options)));
     }
 
     #[test]
