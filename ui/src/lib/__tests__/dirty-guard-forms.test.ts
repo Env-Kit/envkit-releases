@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   store: { status: null as unknown, config: null as unknown },
   errors: [] as string[],
   confirm: (async () => false) as () => Promise<boolean>,
+  /** The running actions' keys, for a test that needs them; the others see nothing busy. */
+  busy: null as Set<string> | null,
 }));
 
 installMiniDom();
@@ -24,10 +26,13 @@ vi.mock('react-i18next', async (original) => {
 vi.mock('@/lib/envkit', () => ({ envkit: h.envkit }));
 vi.mock('@/lib/action', () => ({
   useAction: () => ({
-    runAction: async (o: { run: () => Promise<unknown> }) => {
+    runAction: async (o: { key: string; run: () => Promise<unknown> }) => {
+      if (h.busy?.has(o.key)) return;
+      h.busy?.add(o.key);
       await o.run().catch((e: unknown) => h.errors.push(String(e)));
+      h.busy?.delete(o.key);
     },
-    isBusy: () => false,
+    isBusy: (key: string) => h.busy?.has(key) ?? false,
   }),
 }));
 vi.mock('@/lib/toast', () => {
@@ -91,6 +96,7 @@ const merged = (s: object, patch: object) => ({ ...s, ...patch });
 
 beforeEach(() => {
   h.errors.length = 0;
+  h.busy = null;
   h.store.status = null;
   page = new MiniElement('div');
   root = createRoot(page as unknown as HTMLElement);
@@ -534,5 +540,78 @@ describe('the site page', () => {
     expect(site.send).toHaveBeenLastCalledWith('shop', { enabled: true, port: null, script: 'dev', runtime: 'node' });
     expect(hasUnsavedEdits()).toBe(false);
     expect(h.errors).toEqual([]);
+  });
+
+  it('dev server: while it starts, Stop is there and another Save & restart goes to the engine', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    const site = await open(
+      DevServerSection as ComponentType<never>,
+      'setDevServer',
+      { url: 'https://shop.test', devServer: { enabled: true, port: 3000, script: 'dev', runtime: 'node' }, devServerStatus: { name: 'site-shop', state: 'stopped' } },
+      (patch: object) => ({ devServer: { enabled: true, ...patch } }),
+    );
+    h.busy = new Set();
+    const stop = vi.fn(async () => ({}));
+    h.envkit.site = { stopDevServer: stop };
+    expect(() => button('siteDetail.stop')).toThrow();
+    await type(0, '4000');
+    await click('siteDetail.ds.saveRestart');
+    await site.poll();
+    await type(0, '4001');
+    await click('siteDetail.ds.saveRestart');
+    expect(site.send.mock.calls.map(([, patch]) => (patch as { port: number }).port)).toEqual([4000, 4001]);
+    await site.poll();
+    await click('siteDetail.stop');
+    expect(stop).toHaveBeenCalledWith('shop');
+  });
+
+  it('dev server: a port saved before the page knows it was turned on does not keep it from being turned off', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    let devServer = { enabled: false, port: 3000, script: 'dev', runtime: 'node' };
+    // No save answers: each start is still under way.
+    const send = vi.fn((_name: string, _patch: object) => new Promise<void>(() => {}));
+    h.envkit.sitesActions = { setDevServer: send };
+    const render = () => act(async () => draw(DevServerSection as ComponentType<never>, { name: 'shop', detail: { url: 'https://shop.test', devServer }, onSaved: () => {} }));
+    const turn = (checked: boolean) =>
+      act(async () => {
+        (propsOf(byTag('INPUT').find((e) => propsOf(e).type === 'checkbox')!).onChange as (e: object) => void)({ target: { checked } });
+      });
+    h.busy = new Set();
+    await render();
+    await turn(true);
+    await render();
+    await type(0, '4000');
+    await click('siteDetail.ds.save');
+    devServer = { ...devServer, enabled: true, port: 4000 };
+    await render();
+    await turn(false);
+    expect(send.mock.calls.map(([, patch]) => patch)).toMatchObject([{ enabled: true }, { port: 4000 }, { enabled: false }]);
+  });
+
+  it('dev server: an older save that ends late does not take newer text for saved', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    let devServer = { enabled: true, port: 3000, script: 'dev', runtime: 'node' };
+    const answers: (() => void)[] = [];
+    // The engine keeps the last save from the moment it was asked, and answers when told.
+    h.envkit.sitesActions = {
+      setDevServer: (_name: string, patch: object) => {
+        devServer = { ...devServer, ...patch };
+        return new Promise<void>((resolve) => answers.push(resolve));
+      },
+    };
+    const render = () => draw(DevServerSection as ComponentType<never>, { name: 'shop', detail: { url: 'https://shop.test', devServer }, onSaved: render });
+    h.busy = new Set();
+    await act(async () => render());
+    await type(0, '4000');
+    await click('siteDetail.ds.saveRestart');
+    await act(async () => render());
+    await type(0, '4001');
+    await click('siteDetail.ds.saveRestart');
+    await act(async () => answers[1]());
+    expect([text(0), hasUnsavedEdits()]).toEqual(['4001', false]);
+    await type(0, '4000');
+    expect(hasUnsavedEdits()).toBe(true);
+    await act(async () => answers[0]());
+    expect([devServer.port, text(0), hasUnsavedEdits()]).toEqual([4001, '4000', true]);
   });
 });

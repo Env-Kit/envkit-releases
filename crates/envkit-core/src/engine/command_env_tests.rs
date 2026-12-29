@@ -374,11 +374,13 @@ async fn a_save_does_not_undo_a_stop_all() {
     let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = starts.clone();
     let began = move || starts.load(std::sync::atomic::Ordering::SeqCst);
-    // A dev server whose start takes a moment before it can serve the Stop.
+    // A dev server whose start serves no Stop until `go` is dropped.
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
     let prepare = move || {
-        if count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-        }
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // `block_in_place`: a machine with one core has one worker, and the test runs on it too.
+        let _ = tokio::task::block_in_place(|| wait.lock().unwrap().recv_timeout(std::time::Duration::from_secs(120)));
         Err("no command here".to_string())
     };
     e.supervisor.add(&dev_unit("shop"), Arc::new(prepare));
@@ -396,12 +398,23 @@ async fn a_save_does_not_undo_a_stop_all() {
     let (sup, unit) = (e.supervisor.clone(), dev_unit("shop"));
     let start = tokio::spawn(async move { sup.start(&unit).await });
     until("the dev server's start", || began() == 1).await;
-    let sup = e.supervisor.clone();
+    let (sup, before) = (e.supervisor.clone(), e.supervisor.stop_alls());
     let stop = tokio::spawn(async move { sup.stop_all().await });
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    until("the Stop all", || e.supervisor.stop_alls() > before).await;
     drop(sync);
 
-    assert_eq!(save.await.unwrap(), env, "saved, and what the user stopped is no failure");
+    // The dev server is still starting when the save gets to it. The save ends without asking for
+    // another start; one that asks waits for it, and is let go to be seen below.
+    let saved = tokio::select! {
+        saved = &mut save => Some(saved),
+        _ = until("the save", || e.supervisor.starts(&dev_unit("shop")) > 1) => None,
+    };
+    drop(go);
+    let saved = match saved {
+        Some(saved) => saved,
+        None => save.await,
+    };
+    assert_eq!(saved.unwrap(), env, "saved, and what the user stopped is no failure");
     assert_eq!(stop.await.unwrap(), Vec::<String>::new());
     start.await.unwrap().unwrap();
     assert_eq!((began(), e.supervisor.status(&dev_unit("shop")).map(|s| s.state)), (1, Some(State::Stopped)));

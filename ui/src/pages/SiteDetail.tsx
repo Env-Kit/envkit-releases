@@ -36,7 +36,7 @@ import { runningPhp, sitePhpLabel, sitePhpOptions } from '@/lib/site-php';
 import { SiteGroupModal } from '@/components/SiteGroupModal';
 import { RemoveSiteModal } from '@/components/RemoveSiteModal';
 import { CloneSiteModal } from '@/components/CloneSiteModal';
-import { SiteAsleepControls, SiteAwakeUntil } from '@/components/SiteUsagePill';
+import { SiteAsleepControls, SiteAwakeUntil, siteWakeKey } from '@/components/SiteUsagePill';
 import { useMinuteNow } from '@/lib/site-usage';
 import { sleepFocus } from '@/lib/sleep-focus';
 import { coerceWebServer, isCaddyFamily, webServerLabel } from '../../../shared/web-server';
@@ -71,7 +71,7 @@ import { GitSection } from './site-detail/GitSection';
 import { OverviewLogs } from './site-detail/OverviewLogs';
 import { HydeSection } from './site-detail/HydeSection';
 import { ServingSection } from './site-detail/ServingSection';
-import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, devServerState, devServerTone } from './site-detail/DevServerStatus';
+import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, freeDevSaveKey, devServerState, devServerTone } from './site-detail/DevServerStatus';
 import { SslSection } from './site-detail/SslSection';
 import { BackupsSection } from './site-detail/BackupsSection';
 import { ProjectConfigSection } from './site-detail/ProjectConfigSection';
@@ -372,13 +372,16 @@ function SiteDetailPage({ name }: { name: string }) {
     [name],
   );
 
+  // Also read when a wake ends, whichever way: the button that began it may be gone by then.
+  const waking = isBusy(siteWakeKey(name));
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, waking]);
 
   // A dev server on its way up (its start can take minutes) is read again until it runs or failed.
+  // A wake is answered only after that start, and the site is awake long before.
   const devStarting = devServerStarting(name, isBusy);
-  const devSettling = devStarting || isBusy(devSaveKey(name, false)) || detail?.devServerStatus?.state === 'starting';
+  const devSettling = waking || devStarting || isBusy(devSaveKey(name, false)) || detail?.devServerStatus?.state === 'starting';
   useVisibilityPausedInterval(() => {
     if (devSettling) void load();
   }, 2000);
@@ -2218,16 +2221,22 @@ export function DevServerSection({
       run: () => envkit.site.devTerminal(name),
     });
 
+  // Saves of the form overlap while a start runs, and only the last one's text stays stored: an
+  // older one that ends late says nothing about what the form shows by then.
+  const lastSave = useRef(0);
   const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) => {
-    // One save at a time, though the two kinds have keys of their own.
-    if (isBusy(devSaveKey(name, true)) || isBusy(devSaveKey(name, false))) return undefined;
+    // A save that leaves the switch alone starts the server again when it is on, and during a
+    // start it is, also while the page still holds the site from before that start.
+    const key = freeDevSaveKey(name, patch.enabled ?? starting, isBusy);
+    if (!key) return undefined;
     return runAction({
-      key: devSaveKey(name, Boolean(patch.enabled)),
+      key,
       label: t('siteDetail.saveDevServer'),
       global: true,
       run: async () => {
+        const mine = done ? ++lastSave.current : 0;
         await envkit.sitesActions.setDevServer(name, patch);
-        done?.();
+        if (mine === lastSave.current) done?.();
         await refresh();
         await onSaved();
       },
@@ -2305,6 +2314,12 @@ export function DevServerSection({
             {t('siteDetail.ds.start')}
           </Button>
         )}
+        {status === 'starting' && (
+          <Button size="sm" variant="danger" busy={isBusy(`devserver-stop-${name}`)} onClick={() => void devAction('stop', t('siteDetail.stopDevServer'), () => envkit.site.stopDevServer(name))}>
+            <Icon name="stop" size={13} />
+            {t('siteDetail.stop')}
+          </Button>
+        )}
         <Button
           busy={isBusy(`devserver-output-${name}`)}
           size="sm"
@@ -2361,7 +2376,7 @@ export function DevServerSection({
         <p className="text-xs text-text-muted @xl:col-span-3">{t('siteDetail.ds.portHint')}</p>
         {dirty && (
           <div className="flex items-center gap-2 @xl:col-span-3">
-            <Button size="sm" variant="primary" onClick={() => save()}>
+            <Button size="sm" variant="primary" busy={freeDevSaveKey(name, enabled || starting, isBusy) === null} onClick={() => save()}>
               {enabled ? t('siteDetail.ds.saveRestart') : t('siteDetail.ds.save')}
             </Button>
             <Button

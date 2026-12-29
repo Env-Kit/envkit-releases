@@ -264,8 +264,20 @@ struct Unit {
     stop_ms: Arc<AtomicU64>,
     /// How often it was asked to start or restart ([`Supervisor::starts`]).
     starts: AtomicU64,
+    /// It is being removed: a start asked for now would run a program nothing can stop any more.
+    removed: AtomicBool,
     /// The log of the unit's last start and whether it was opened for append ([`open_log`]).
     log: Arc<Mutex<Option<(std::path::PathBuf, bool)>>>,
+}
+
+/// A start its unit has in its queue ([`Supervisor::queue_start`]).
+pub struct QueuedStart(oneshot::Receiver<ServiceStatus>);
+
+impl QueuedStart {
+    /// How it ended. Stopped: a Stop, or the unit's removal, ended it.
+    pub async fn ended(self) -> Result<ServiceStatus, String> {
+        self.0.await.map_err(|_| "supervisor stopped".to_string())
+    }
 }
 
 /// Asked before a running unit is restarted; an Err refuses the restart with that reason.
@@ -364,16 +376,35 @@ impl Supervisor {
             start_exit: None,
         };
         tokio::spawn(worker.run(rx));
-        units.insert(id.to_string(), Arc::new(Unit { tx, status, live, stop_ms, starts: AtomicU64::new(0), log }));
+        units.insert(id.to_string(), Arc::new(Unit { tx, status, live, stop_ms, starts: AtomicU64::new(0), removed: AtomicBool::new(false), log }));
         true
     }
 
-    /// Stops a runtime unit and forgets it (its worker ends when the channel closes).
+    /// Stops a runtime unit and forgets it (its worker ends when the channel closes). A start or
+    /// restart asked for meanwhile is answered with Stopped: queued behind the Stop, it would run
+    /// on after the unit is forgotten and keep the port from the one that takes its place.
     pub async fn remove(&self, id: &str) -> Result<(), String> {
-        if self.units.read_guard().contains_key(id) {
-            self.stop(id).await?;
+        let Ok(unit) = self.unit(id) else { return Ok(()) };
+        if let Some(why) = self.held(id) {
+            return Err(why);
         }
-        self.units.write_guard().remove(id);
+        {
+            let _handover = self.stops.handover.write().await;
+            unit.removed.store(true, Ordering::SeqCst);
+        }
+        if let Err(e) = self.stop(id).await {
+            // Forgotten by another removal while this one waited: done. Else it stays.
+            if self.unit(id).is_ok_and(|u| Arc::ptr_eq(&u, &unit)) {
+                unit.removed.store(false, Ordering::SeqCst);
+                return Err(e);
+            }
+            return Ok(());
+        }
+        let mut units = self.units.write_guard();
+        // Two removals at once: the second must not take what was added after the first.
+        if units.get(id).is_some_and(|u| Arc::ptr_eq(u, &unit)) {
+            units.remove(id);
+        }
         Ok(())
     }
 
@@ -448,7 +479,7 @@ impl Supervisor {
 
     /// A start or restart: handed to the unit unless the daemon is ending, or this task
     /// belongs to a start run that a Stop all has ended since.
-    async fn send_start(&self, id: &str, make: impl FnOnce(oneshot::Sender<ServiceStatus>) -> Cmd) -> Result<ServiceStatus, String> {
+    async fn send_start(&self, id: &str, make: impl FnOnce(oneshot::Sender<ServiceStatus>) -> Cmd) -> Result<QueuedStart, String> {
         if let Some(why) = self.held(id) {
             return Err(why);
         }
@@ -462,10 +493,14 @@ impl Supervisor {
             if self.run_cancelled() {
                 return Err(format!("{id} was not started: everything was stopped (Stop all) while the others were starting."));
             }
+            if unit.removed.load(Ordering::SeqCst) {
+                let _ = tx.send(ServiceStatus::stopped(id));
+                return Ok(QueuedStart(rx));
+            }
             unit.starts.fetch_add(1, Ordering::SeqCst);
             unit.tx.send(make(tx)).await.map_err(|_| "supervisor stopped".to_string())?;
         }
-        rx.await.map_err(|_| "supervisor stopped".to_string())
+        Ok(QueuedStart(rx))
     }
 
     /// How often `id` was asked to start or restart, a unit that runs already included. Whoever
@@ -475,6 +510,11 @@ impl Supervisor {
     }
 
     pub async fn start(&self, id: &str) -> Result<ServiceStatus, String> {
+        self.queue_start(id).await?.ended().await
+    }
+    /// [`Self::start`] that returns once the start is in the unit's queue: a caller that holds a
+    /// lock lets it go before it waits for the end. Every Stop asked for from then on ends it.
+    pub async fn queue_start(&self, id: &str) -> Result<QueuedStart, String> {
         self.send_start(id, Cmd::Start).await
     }
     pub async fn stop(&self, id: &str) -> Result<ServiceStatus, String> {
@@ -503,6 +543,10 @@ impl Supervisor {
     /// Stop, then start. A running unit is asked about first ([`RestartCheck`]): refused, it is
     /// never stopped. One that isn't running has nothing to lose and just starts.
     pub async fn restart(&self, id: &str) -> Result<ServiceStatus, String> {
+        self.queue_restart(id).await?.ended().await
+    }
+    /// [`Self::restart`], as [`Self::queue_start`].
+    pub async fn queue_restart(&self, id: &str) -> Result<QueuedStart, String> {
         if let Some(why) = self.held(id) {
             return Err(why);
         }
@@ -538,6 +582,12 @@ impl Supervisor {
     /// run): the run's loop ends instead of asking for starts that are refused.
     pub fn run_cancelled(&self) -> bool {
         START_RUN.try_with(|run| *run != self.stops.count.load(Ordering::SeqCst)).unwrap_or(false)
+    }
+
+    /// How often everything was stopped: a test goes on once its Stop all has ended the start runs.
+    #[cfg(test)]
+    pub(crate) fn stop_alls(&self) -> u64 {
+        self.stops.count.load(Ordering::SeqCst)
     }
 
     /// Starts `id` on a task of its own, inside the start run of the calling task (if any).
@@ -2365,6 +2415,50 @@ mod ready_tests {
         f.sup.restart_up("svc").await.unwrap();
         assert_eq!(*seen.guard(), [State::Starting; 4]);
         f.sup.stop("svc").await.unwrap();
+    }
+
+    /// A start or restart asked for while the unit is being removed ran after the removal: a
+    /// program of a unit nobody knew any more, on the port of the one added in its place.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_asked_for_during_a_removal_does_not_run() {
+        let reads: Arc<AtomicU64> = Default::default();
+        let reads2 = reads.clone();
+        // The unit is busy with its first start, so nothing is taken from its queue, until `go` is dropped.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let f = fixture_with(tuning(20_000, 20_000, 20_000, 20_000), |dir| {
+            let mut spec = spec(dir, "silent", 0, ReadyWait::default(), false);
+            spec.ports = vec![];
+            Arc::new(move || {
+                reads2.fetch_add(1, Ordering::SeqCst);
+                // `block_in_place`: a machine with one core has one worker, and the test runs on it too.
+                let _ = tokio::task::block_in_place(|| wait.guard().recv_timeout(Duration::from_secs(60)));
+                Ok(spec.clone())
+            })
+        });
+        let first = f.sup.queue_start("svc").await.unwrap();
+        let soon = Duration::from_secs(20);
+        let until = Instant::now() + soon;
+        while reads.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < until, "the first start never began");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let unit = f.sup.unit("svc").unwrap();
+        let sup = f.sup.clone();
+        let removal = tokio::spawn(async move { sup.remove("svc").await });
+        while !unit.removed.load(Ordering::SeqCst) {
+            assert!(Instant::now() < until, "the removal never began");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let both = async { tokio::join!(f.sup.start("svc"), f.sup.restart("svc")) };
+        let (start, restart) = tokio::time::timeout(soon, both).await.expect("a start was queued behind the removal");
+        assert_eq!((start.unwrap().state, restart.unwrap().state), (State::Stopped, State::Stopped));
+        drop(go);
+        removal.await.unwrap().unwrap();
+        assert_ne!(first.ended().await.unwrap().state, State::Starting);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(f.sup.status("svc").is_none());
     }
 
     /// Starting a share failed with "Error occurred in

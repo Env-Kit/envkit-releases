@@ -10606,7 +10606,10 @@ impl Engine {
             if self.worker_units.guard().get(&site.name).is_some_and(|u| !u.is_empty()) {
                 Box::pin(self.sync_workers(&site.name)).await;
             }
-            Box::pin(self.hyde_follow_php(&site.name)).await;
+            // Not waited for: this runs with `apply_lock` held.
+            if let Some(start) = self.queue_hyde_restart(&site.name).await {
+                tokio::spawn(hyde_flow::restart_ended(site.name.clone(), start));
+            }
         }
     }
 
@@ -11212,20 +11215,51 @@ impl Engine {
         if site.asleep {
             self.wake_site(name, None).await?;
         }
-        self.supervisor.add(&dev_unit(name), dev_server_prepare(self.config.clone(), self.data.clone(), self.php_manifest().cloned(), name.to_string()));
-        let _ = self.supervisor.stop(&dev_unit(name)).await;
-        Ok(json!(self.supervisor.start(&dev_unit(name)).await?))
+        // One that runs, or is still starting, ends first.
+        let start = {
+            let _g = self.apply_lock.lock().await;
+            let cfg = self.config.get();
+            // Asked again under the lock: the site may have been removed, or the server turned off.
+            let now = cfg.sites.iter().find(|s| s.name == name).ok_or_else(|| format!("Site not found: {name}"))?;
+            if !wants_site_server(&cfg, now, &self.data) {
+                return Err(format!("{name} has no dev server"));
+            }
+            // Put to sleep or turned off meanwhile: that ended its dev server, and it stays ended.
+            if now.asleep || (now.disabled && !site.disabled) {
+                return Ok(json!(crate::services::supervisor::ServiceStatus::stopped(&dev_unit(name))));
+            }
+            let _ = self.supervisor.stop(&dev_unit(name)).await;
+            self.queue_dev_start(name).await?
+        };
+        Ok(json!(start.ended().await?))
     }
 
-    /// Electron's stopSiteDevServer: stopped until restarted (or the app starts it again).
+    /// Queues the start of a site's server, with `apply_lock` held: whatever changes the site next
+    /// finds the start and ends it. Its end is waited for with the lock let go, as a dev server
+    /// can take minutes to answer and every other save would wait with it.
+    async fn queue_dev_start(&self, name: &str) -> Result<crate::services::supervisor::QueuedStart, String> {
+        self.supervisor.add(&dev_unit(name), dev_server_prepare(self.config.clone(), self.data.clone(), self.php_manifest().cloned(), name.to_string()));
+        self.supervisor.queue_start(&dev_unit(name)).await
+    }
+
+    /// Electron's stopSiteDevServer: stopped until restarted (or the app starts it again). A start
+    /// under way ends as well.
     pub async fn stop_dev_server(&self, name: &str) -> Result<Value, String> {
         if !self.config.get().sites.iter().any(|s| s.name == name) {
             return Err(format!("Site not found: {name}"));
         }
-        match self.supervisor.status(&dev_unit(name)) {
-            Some(_) => Ok(json!(self.supervisor.stop(&dev_unit(name)).await?)),
-            None => Ok(Value::Null),
-        }
+        let unit = dev_unit(name);
+        let stop = || async {
+            match self.supervisor.status(&unit) {
+                Some(_) => self.supervisor.stop(&unit).await.map(Some),
+                None => Ok(None),
+            }
+        };
+        // At once, and again when it is this Stop's turn: a save that was under way has queued its
+        // start by then. In line from now on, so a start asked for after this Stop stays.
+        let (_g, stopped) = tokio::join!(self.apply_lock.lock(), stop());
+        let stopped = stopped?;
+        Ok(json!(stop().await?.or(stopped)))
     }
 
     /// What the Sites list's Dev button runs for a site (bridge sitesDevStatus): a Node site's
@@ -11353,8 +11387,10 @@ impl Engine {
             });
         })
         .await?;
-        self.sync_dev_server(name).await?;
+        self.sync_workers(name).await;
+        let start = self.queue_dev_sync(name).await?;
         drop(guard);
+        self.dev_sync_ended(name, start).await?;
         // A disabled site's real internet names leave the hosts file and come back when it is
         // enabled again (Config::hosts_plan); its local names stay either way.
         let _ = self.sync_hosts_if_needed().await;
@@ -11397,8 +11433,9 @@ impl Engine {
                 Ok(())
             });
         };
-        let slept = match self.sync_dev_server(name).await {
-            Ok(()) => self.apply_and_reload(undo).await,
+        self.sync_workers(name).await;
+        let slept = match self.queue_dev_sync(name).await {
+            Ok(_) => self.apply_and_reload(undo).await,
             Err(e) => {
                 undo();
                 Err(e)
@@ -11410,7 +11447,14 @@ impl Engine {
                 let prefix = Self::process_unit(name, "");
                 s.extend(by_hand.into_iter().filter(|u| u.starts_with(&prefix)));
             }
-            if let Err(again) = Box::pin(self.sync_dev_server(name)).await {
+            self.sync_workers(name).await;
+            let start = self.queue_dev_sync(name).await;
+            drop(_g);
+            let back = match start {
+                Ok(start) => self.dev_sync_ended(name, start).await,
+                Err(again) => Err(again),
+            };
+            if let Err(again) = back {
                 tracing::warn!(site = name, "its dev server did not come back after a sleep that failed: {again}");
             }
             return Err(e);
@@ -11487,13 +11531,16 @@ impl Engine {
         }
         self.sync_workers(name).await;
         step(woken.as_ref().filter(|w| w.command.is_some()).map(|_| "Dev server"));
-        self.sync_dev_only(name).await?;
+        let start = self.queue_dev_sync(name).await?;
+        drop(_g);
+        self.dev_sync_ended(name, start).await?;
         self.wake_states.clear_failed(name);
         Ok(self.sites_json(&self.config.get()))
     }
 
     /// A site's dev server runs while it is configured, enabled and awake (Electron's
-    /// syncDevServers for one site); its queue workers and scheduler follow the same rule.
+    /// syncDevServers for one site); its queue workers and scheduler follow the same rule. Takes
+    /// `apply_lock`; a caller that holds it uses [`Self::queue_dev_sync`].
     async fn sync_dev_server(&self, name: &str) -> Result<(), String> {
         self.sync_workers(name).await;
         self.sync_dev_only(name).await
@@ -11501,17 +11548,34 @@ impl Engine {
 
     /// The dev-server half of [`Self::sync_dev_server`].
     async fn sync_dev_only(&self, name: &str) -> Result<(), String> {
+        let start = {
+            let _g = self.apply_lock.lock().await;
+            self.queue_dev_sync(name).await?
+        };
+        self.dev_sync_ended(name, start).await
+    }
+
+    /// [`Self::sync_dev_only`] with `apply_lock` held: stops the server, or queues its start for
+    /// [`Self::dev_sync_ended`], which waits with the lock let go.
+    async fn queue_dev_sync(&self, name: &str) -> Result<Option<crate::services::supervisor::QueuedStart>, String> {
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).cloned();
         let wanted = site.is_some_and(|s| wants_site_server(&cfg, &s, &self.data) && !s.disabled && !s.asleep);
         if wanted {
-            self.supervisor.add(&dev_unit(name), dev_server_prepare(self.config.clone(), self.data.clone(), self.php_manifest().cloned(), name.to_string()));
+            return self.queue_dev_start(name).await.map(Some);
+        }
+        if self.supervisor.status(&dev_unit(name)).is_some() {
+            self.supervisor.stop(&dev_unit(name)).await?;
+        }
+        Ok(None)
+    }
+
+    async fn dev_sync_ended(&self, name: &str, start: Option<crate::services::supervisor::QueuedStart>) -> Result<(), String> {
+        if let Some(start) = start {
             // The change that led here is done; the site's page shows the dev server's state.
-            if let Err(e) = self.supervisor.start(&dev_unit(name)).await?.started() {
+            if let Err(e) = start.ended().await?.started() {
                 tracing::warn!(site = name, "the dev server did not start: {e}");
             }
-        } else if self.supervisor.status(&dev_unit(name)).is_some() {
-            self.supervisor.stop(&dev_unit(name)).await?;
         }
         Ok(())
     }
@@ -11614,9 +11678,10 @@ impl Engine {
             self.build_site(name).await?;
         }
         let port = if mode == "prod" { self.new_prod_port(name)? } else { None };
-        self.supervisor.remove(&dev_unit(name)).await?;
         {
             let _g = self.apply_lock.lock().await;
+            // Under the lock: a start queued before the mode changes would stay in the old one.
+            self.supervisor.remove(&dev_unit(name)).await?;
             self.config.update_site(name, |s| {
                 s.serve_mode = Some(mode.to_string());
                 s.prod_port = s.prod_port.or(port);
@@ -11667,11 +11732,13 @@ impl Engine {
                     continue;
                 }
             }
-            self.supervisor.remove(&dev_unit(&s.name)).await?;
             switched.push(s.name.clone());
         }
         {
             let _g = self.apply_lock.lock().await;
+            for name in &switched {
+                self.supervisor.remove(&dev_unit(name)).await?;
+            }
             let m = mode.to_string();
             let names = switched.clone();
             let kept: Vec<String> = failed.iter().filter_map(|f| f["site"].as_str().map(str::to_string)).collect();
@@ -11716,14 +11783,18 @@ impl Engine {
 
     /// Sets (or clears, with port None) a site's dev server and (re)starts its command.
     pub async fn set_dev_server(&self, name: &str, port: Option<u16>, command: Option<&str>) -> Result<Value, String> {
-        Box::pin(self.set_dev_server_with(name, port, command, None)).await
+        let lock = self.apply_lock.lock().await;
+        Box::pin(self.set_dev_server_with(lock, name, port, command, None)).await
     }
 
     /// `set_dev_server`, with `classic` the dev server in classic's shape (Electron's
     /// setSiteDevServer patch: a script name, its runtime) that the launch builds the command
     /// for, instead of a command line of this build's own.
-    async fn set_dev_server_with(&self, name: &str, port: Option<u16>, command: Option<&str>, classic: Option<crate::settings::config::ClassicDev>) -> Result<Value, String> {
-        let _g = self.apply_lock.lock().await;
+    ///
+    /// `lock` is `apply_lock`, held until the start is queued and not while the server comes up. A
+    /// later save of the site replaces a start under way: it ends that one first, which is then
+    /// answered as stopped.
+    async fn set_dev_server_with(&self, lock: tokio::sync::MutexGuard<'_, ()>, name: &str, port: Option<u16>, command: Option<&str>, classic: Option<crate::settings::config::ClassicDev>) -> Result<Value, String> {
         let cfg = self.config.get();
         let before = cfg.sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("no site named {name:?}"))?;
         if let Some(e) = port.and_then(|p| dev_port_problem(&cfg, name, p)) {
@@ -11770,8 +11841,9 @@ impl Engine {
         .await?;
         let mut out = json!({ "ok": true, "site": name, "port": port, "command": command });
         if command.is_some() {
-            self.supervisor.add(&dev_unit(name), dev_server_prepare(self.config.clone(), self.data.clone(), self.php_manifest().cloned(), name.to_string()));
-            out["devServer"] = json!(self.supervisor.start(&dev_unit(name)).await?);
+            let start = self.queue_dev_start(name).await?;
+            drop(lock);
+            out["devServer"] = json!(start.ended().await?);
         }
         Ok(out)
     }
@@ -11788,6 +11860,9 @@ impl Engine {
     /// (empty clears) and `prod_port` (null clears) are stored for production serving, after the
     /// port is checked, so a refused patch saves nothing.
     pub async fn set_dev_server_patch(&self, name: &str, patch: &serde_json::Map<String, Value>) -> Result<Value, String> {
+        // From the first read on: what a patch means depends on whether the dev server is on, which
+        // a save still under way may be changing.
+        let lock = self.apply_lock.lock().await;
         let site = self.config.get().sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
         let framework = site.framework();
         if !crate::sites::framework::NODE_FRAMEWORKS.contains(&framework.as_str()) {
@@ -11916,12 +11991,12 @@ impl Engine {
 
         if enabled == Some(false) {
             if running {
-                self.set_dev_server(name, None, None).await?;
+                Box::pin(self.set_dev_server_with(lock, name, None, None, None)).await?;
             }
         } else if let Some(new_port) = new_port {
             if !dev_args.is_empty() {
                 let command = format!("npm run {} -- {}", script.as_deref().unwrap_or("dev"), dev_args.join(" "));
-                self.set_dev_server(name, Some(new_port), Some(&command)).await?;
+                Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&command), None)).await?;
                 return Ok(self.sites_json(&self.config.get()));
             }
             if !keep_own {
@@ -11936,7 +12011,7 @@ impl Engine {
                 };
                 let placeholder = script.clone().unwrap_or_else(|| "dev".into());
                 let cd = crate::settings::config::ClassicDev { enabled: true, port: Some(new_port), script, runtime };
-                Box::pin(self.set_dev_server_with(name, Some(new_port), Some(&placeholder), Some(cd))).await?;
+                Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&placeholder), Some(cd))).await?;
                 return Ok(self.sites_json(&self.config.get()));
             }
             // A command EnvKit made for the old port follows the new one.
@@ -11945,22 +12020,20 @@ impl Engine {
                 Some((c, _)) if !c.trim().is_empty() => c,
                 _ => crate::services::node_runtime::dev_command(&framework, new_port),
             };
-            self.set_dev_server(name, Some(new_port), Some(&command)).await?;
+            Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&command), None)).await?;
         } else if extras {
-            {
-                let _g = self.apply_lock.lock().await;
-                let (store, n) = (self.config.clone(), name.to_string());
-                self.apply_and_reload(move || {
-                    if site.not_started {
-                        let _ = store.update_site(&n, |s| {
-                            s.not_started = true;
-                            Ok(())
-                        });
-                    }
-                })
-                .await?;
-            }
+            let (store, n) = (self.config.clone(), name.to_string());
+            self.apply_and_reload(move || {
+                if site.not_started {
+                    let _ = store.update_site(&n, |s| {
+                        s.not_started = true;
+                        Ok(())
+                    });
+                }
+            })
+            .await?;
             self.supervisor.remove(&dev_unit(name)).await?;
+            drop(lock);
             self.sync_dev_server(name).await?;
         }
         Ok(self.sites_json(&self.config.get()))
@@ -14384,10 +14457,10 @@ impl Engine {
             s.node_pin_written = written.clone();
             Ok(())
         }).map_err(|e| e.to_string())?;
-        if self.supervisor.status(&dev_unit(name)).is_some_and(|s| s.state == State::Running) {
-            let _ = self.supervisor.stop(&dev_unit(name)).await;
+        // One still starting took the old Node with it.
+        if self.supervisor.status(&dev_unit(name)).is_some_and(|s| matches!(s.state, State::Running | State::Starting)) {
             // The site's page shows its state; the version itself is saved.
-            if let Err(e) = self.supervisor.start_up(&dev_unit(name)).await {
+            if let Err(e) = self.supervisor.restart_up(&dev_unit(name)).await {
                 tracing::warn!(site = name, "the dev server did not start on its new Node version: {e}");
             }
         }
@@ -15639,9 +15712,10 @@ impl Engine {
             return Err(r.to_string());
         }
         self.script_runs.stop_all(Some(name));
-        self.supervisor.remove(&dev_unit(name)).await?;
         {
             let _g = self.apply_lock.lock().await;
+            // Under the lock: a start queued before the folder changes would run in the old one.
+            self.supervisor.remove(&dev_unit(name)).await?;
             // Again: a delete that held the lock may have taken the folder, or is at it.
             let free = if resolved.is_dir() { self.refuse_folder_being_deleted(&resolved) } else { Err(format!("Path not found: {}", resolved.display())) };
             if let Err(e) = free {
@@ -20280,6 +20354,9 @@ mod site_php_tests;
 #[cfg(test)]
 #[path = "command_env_tests.rs"]
 mod command_env_tests;
+#[cfg(test)]
+#[path = "dev_start_tests.rs"]
+mod dev_start_tests;
 
 #[cfg(test)]
 mod site_address_tests {

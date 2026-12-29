@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/components/Icon';
 import { Button, Empty, FieldError, IconButton, Input, Section } from '@/components/ui/primitives';
@@ -8,6 +8,7 @@ import { envkit } from '@/lib/envkit';
 import { errorMessage } from '@/lib/error-text';
 import { useSavedDraft } from '@/lib/saved-draft';
 import { useToast } from '@/lib/toast';
+import { useVisibilityPausedInterval } from '@/lib/use-visibility-paused-interval';
 import { commandVarProblems, MAX_COMMAND_VARS, type CommandVar } from '@shared/command-env';
 
 interface VarDraft extends CommandVar {
@@ -85,6 +86,20 @@ function CommandEnvForm({
   const dirty = draftText !== asText(toDrafts(saved));
   const stored = useDirtyFlag(dirty, undefined, draftText);
 
+  // A save is answered only once the site's programs run again, which can take minutes, and the
+  // variables are stored long before. From then on leaving loses nothing, so it doesn't ask.
+  const saving = useRef<{ sent: string; stored: () => void } | null>(null);
+  useVisibilityPausedInterval(() => {
+    const save = saving.current;
+    if (!save) return;
+    envkit.site.commandEnv(name).then(
+      (now) => {
+        if (saving.current === save && asText(toDrafts(now)) === save.sent) save.stored();
+      },
+      () => {}, // not known: it still asks
+    );
+  }, 1000);
+
   const update = (key: string, patch: Partial<CommandVar>) =>
     setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
 
@@ -110,6 +125,7 @@ function CommandEnvForm({
           draftsStored();
           onSaved(now);
         };
+        saving.current = { sent: asText(toDrafts(sent)), stored };
         try {
           took(await envkit.sitesActions.setCommandEnv(name, sent));
         } catch (e) {
@@ -118,6 +134,7 @@ function CommandEnvForm({
           if (now && asText(toDrafts(now)) === asText(toDrafts(sent))) took(now);
           throw e;
         } finally {
+          saving.current = null;
           // Also after an error: a server that ran and did not come back is no longer running.
           void onApplied();
         }
