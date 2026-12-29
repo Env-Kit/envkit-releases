@@ -273,6 +273,13 @@ pub fn host_usable(host: &str, windows: bool, tools: ToolsAvailable) -> bool {
     }
 }
 
+/// Whether the build tools step still has something to do. Rust alone links nothing: on
+/// macOS/Linux it runs the system's `cc`, which a found toolchain says nothing about
+/// ([`host_usable`] has already checked them on Windows).
+pub fn build_tools_needed(toolchain_found: bool, system_ready: bool) -> bool {
+    !toolchain_found || !system_ready
+}
+
 /// The Laravel CLI release EnvKit installs (cargo-dist archives of laravel/cli-releases).
 pub const CLI_VERSION: &str = "0.4.0";
 
@@ -587,6 +594,11 @@ debug = "line-tables-only"
         assert!(host_usable("x86_64-pc-windows-msvc", true, vs), "a user's rustup with Visual Studio");
         assert!(!host_usable("x86_64-pc-windows-msvc", true, mingw));
         assert!(host_usable("aarch64-apple-darwin", false, none));
+        // A Linux with Rust and no C compiler stopped inside `laravel new`: "linker `cc` not found".
+        assert!(host_usable("x86_64-unknown-linux-gnu", false, none));
+        assert!(build_tools_needed(true, false), "Rust is there, its linker isn't");
+        assert!(build_tools_needed(false, true));
+        assert!(!build_tools_needed(true, true));
         assert!(is_gnu_host("x86_64-pc-windows-gnu") && !is_gnu_host("x86_64-pc-windows-msvc"));
         assert!(needs_msvc("x86_64-pc-windows-msvc", true) && !needs_msvc("x86_64-pc-windows-gnu", true) && !needs_msvc("x86_64-pc-windows-msvc", false));
     }

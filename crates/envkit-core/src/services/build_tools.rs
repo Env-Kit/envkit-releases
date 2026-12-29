@@ -153,6 +153,21 @@ pub fn xcode_clt() -> bool {
     crate::base::process::std_command("xcode-select").arg("-p").output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
 }
 
+/// The C compiler and linker the system provides are there (macOS/Linux). On Windows they are part
+/// of what makes a toolchain usable (laravel_rust.rs, `host_usable`), so there is nothing to add.
+pub fn system_ready() -> bool {
+    if cfg!(windows) {
+        true
+    } else if cfg!(target_os = "macos") {
+        xcode_clt()
+    } else {
+        system_cc()
+    }
+}
+
+/// What a macOS user does once Apple's installer has opened.
+pub const XCODE_HINT: &str = "Rust on macOS needs Apple's Command Line Tools. Apple's installer has opened: click Install, wait for it to finish, then click Retry.";
+
 /// What a Linux user runs to get a C compiler.
 pub const LINUX_HINT: &str = "Laravel for Rust needs a C compiler. Install it with `sudo apt install build-essential` (Debian/Ubuntu), `sudo dnf install gcc` (Fedora) or `sudo pacman -S base-devel` (Arch), then try again.";
 
