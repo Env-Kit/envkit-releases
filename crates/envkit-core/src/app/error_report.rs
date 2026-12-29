@@ -131,10 +131,10 @@ fn user_input_benign(text: &str) -> bool {
 /// the wrong place and a certificate it can't use may be EnvKit's doing: those still report.
 fn apache_custom_file_refusal(text: &str) -> bool {
     static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"Apache refused the new config: (?:[^\n]*: )?Syntax error on line \d+ of [^\n]*[\\/]conf[\\/]apache[\\/]custom[\\/][^\\/\n]+\.conf:\s*(\S[^\n]*)").ok())
+    R.get_or_init(|| regex::Regex::new(r"Apache refused the new config: (?:[^\n]*\n)*?(?:[^\n]*: )?Syntax error on line \d+ of [^\n]*[\\/]conf[\\/]apache[\\/]custom[\\/][^\\/\n]+\.conf:\s*(\S[^\n]*)").ok())
         .as_ref()
         .and_then(|r| r.captures(text))
-        .is_some_and(|c| !c[1].starts_with("Invalid command ") && !c[1].starts_with("SSL") && !c[1].contains("not allowed here"))
+        .is_some_and(|c| !c[1].starts_with("Invalid command ") && !c[1].starts_with("SSL") && !c[1].contains("not allowed here") && !c[1].contains("cannot occur within"))
 }
 
 /// A web server switch or a port save that failed only because the user's own program (or Windows)
@@ -864,10 +864,15 @@ mod tests {
                 "Invalid command 'FcgidWrapper', perhaps misspelled or defined by a module not included in the server configuration",
                 "SSLCertificateFile: file 'C:/d/certs/sites/shop.crt' does not exist or is empty",
                 "<Directory not allowed here",
+                "Listen cannot occur within <VirtualHost> section",
             ] {
                 assert!(!is_benign(&refused(file, why)), "{why}");
             }
         }
+        // Apache's warnings come before the refusal.
+        let warned = |file: &str| refused(file, options).replace("config: ", "config: AH00112: Warning: DocumentRoot [C:/sites/old] does not exist\n");
+        assert!(is_benign(&warned("C:/d/conf/apache/custom/shop.conf")));
+        assert!(!is_benign(&warned("C:/d/conf/apache/envkit-apache.conf")));
         // EnvKit's own files.
         assert!(!is_benign(&refused("C:/d/conf/apache/envkit-apache.conf", options)));
         assert!(!is_benign(&refused("C:/d/services/apache/2.4.68/Apache24/conf/httpd.conf", options)));
