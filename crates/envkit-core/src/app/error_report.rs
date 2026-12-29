@@ -236,8 +236,9 @@ fn shown_answer_benign(text: &str) -> bool {
             // A start refused because EnvKit is quitting.
             format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
             // db::pg_role_message: another PostgreSQL on the port, or a data folder another tool made.
-            // EnvKit's own cluster always has the role; the Databases page says what to do.
-            format!(r"{p}PostgreSQL has no role named postgres, the one EnvKit connects as\. (?:Its data folder \(|Another PostgreSQL is answering on port \d+\. |Either another PostgreSQL is answering on port \d+, )"),
+            // EnvKit's own cluster always has the role; the Databases page says what to do. An
+            // export or import puts its own words in front.
+            format!(r#"{p}(?:Failed to (?:export|import [^\n]+ into) "[^"\n]+": )?PostgreSQL has no role named postgres, the one EnvKit connects as\. (?:Its data folder \(|Another PostgreSQL is answering on port \d+\. |Either another PostgreSQL is answering on port \d+, )"#),
             // The AI agent's own account (also OpenCode's free tier used up).
             r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b)".to_string(),
             // Antivirus quarantining pgAdmin's Python, and a full disk.
@@ -1052,6 +1053,10 @@ exit status 1";
             let text = format!("Error occurred in handler for 'envkit:db:{op}': Error: PostgreSQL has no role named postgres, the one EnvKit connects as. Its data folder (~\\AppData\\Local\\envkit\\services\\postgres\\16.15/data) was set up with another superuser. Connect with the superuser it does have (often the name of the account that set it up) and run: CREATE ROLE postgres SUPERUSER LOGIN;");
             assert!(is_benign(&text), "{text}");
         }
+        let why = "PostgreSQL has no role named postgres, the one EnvKit connects as. Another PostgreSQL is answering on port 5432. Stop that server, or give EnvKit's PostgreSQL another port in Settings → Ports.";
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:export': Error: Failed to export \"shop\": {why}")));
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:import': Error: Failed to import shop (1).sql into \"shop\": {why}")));
+        assert!(!is_benign("Error occurred in handler for 'envkit:db:export': Error: Failed to export \"shop\": pg_dump: error: FATAL:  role \"postgres\" does not exist"));
         // Not explained, or another role: still reported.
         assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: psql: error: FATAL:  role \"postgres\" does not exist"));
         assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: PostgreSQL has no role named app"));
