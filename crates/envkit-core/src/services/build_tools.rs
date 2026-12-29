@@ -145,8 +145,33 @@ fn install_artifact(art: &Artifact, data: &DataDir, fetch: &dyn Fetch, say: &dyn
 
 /// A C compiler on PATH (macOS/Linux).
 pub fn system_cc() -> bool {
-    crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
+    on_path(&["cc", "gcc", "clang"])
 }
+
+/// Any of these programs on PATH (macOS/Linux names).
+fn on_path(names: &[&str]) -> bool {
+    crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| names.iter().any(|c| d.join(c).is_file()))
+}
+
+/// Whether `laravel new` finds the `curl` it runs to download the starter.
+pub fn system_curl() -> bool {
+    on_path(&["curl"])
+}
+
+/// What a Linux user runs to get the programs `laravel new` calls, None when both are there.
+/// EnvKit installs its own Git on Windows and macOS only, and both of those come with curl.
+pub fn linux_cli_tools_missing(git: bool, curl: bool) -> Option<String> {
+    let tools = match (git, curl) {
+        (true, true) => return None,
+        (false, true) => "git",
+        (true, false) => "curl",
+        (false, false) => "git curl",
+    };
+    Some(format!("{} {} Install with `sudo apt install {tools}` (Debian/Ubuntu), `sudo dnf install {tools}` (Fedora) or `sudo pacman -S {tools}` (Arch), then try again.", tools.replace(' ', " and "), LINUX_CLI_TOOLS))
+}
+
+/// The fixed part of [`linux_cli_tools_missing`], which the error report recognises.
+pub const LINUX_CLI_TOOLS: &str = "not found: the Laravel CLI needs git and curl to create an app.";
 
 /// macOS: Apple's Command Line Tools (`xcode-select -p` names a folder).
 pub fn xcode_clt() -> bool {
@@ -189,6 +214,15 @@ mod tests {
         // MSVCRT, the C runtime Rust's windows-gnu target links against (not UCRT).
         assert!(a.mirror.contains("msvcrt") && !a.mirror.contains("ucrt"));
         assert!(mingw_artifact("aarch64").is_none());
+    }
+
+    #[test]
+    fn linux_names_the_missing_programs_of_the_laravel_cli() {
+        assert_eq!(linux_cli_tools_missing(true, true), None);
+        for (git, curl, start, install) in [(false, true, "git not found: ", "apt install git`"), (true, false, "curl not found: ", "apt install curl`"), (false, false, "git and curl not found: ", "apt install git curl`")] {
+            let said = linux_cli_tools_missing(git, curl).unwrap();
+            assert!(said.starts_with(start) && said.contains(install), "{said}");
+        }
     }
 
     #[test]

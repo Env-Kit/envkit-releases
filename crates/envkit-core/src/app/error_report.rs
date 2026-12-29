@@ -200,6 +200,8 @@ fn shown_answer_benign(text: &str) -> bool {
     R.get_or_init(|| {
         let p = r"^(?:Error occurred in handler for '[^'\n]*': Error: )?";
         let alts = [
+            // Laravel for Rust or Go on a Linux without git or curl: the answer has the command.
+            format!(r"{p}Git failed: (?:git|curl|git and curl) {}", regex::escape(crate::services::build_tools::LINUX_CLI_TOOLS)),
             // nvm-windows' administrator prompt declined.
             format!(r"{p}{}", regex::escape(crate::services::nvm::NVM_UAC_DECLINED)),
             // A dump that can't load into this database as it is: its foreign keys out of order,
@@ -1041,6 +1043,19 @@ exit status 1";
         assert!(is_benign("\"99.1\" is not a valid version number (or partial version number)."));
         assert!(!is_benign("Error occurred in handler for 'envkit:node:nvmInstall': Error: Invalid Node version: abc"));
         assert!(!is_benign("Error occurred in handler for 'envkit:node:nvmInstall': Error: nvm install exited with code 1."));
+    }
+
+    #[test]
+    fn laravel_new_on_a_linux_without_git_or_curl_is_benign_with_its_next_step() {
+        // What was reported: neither says what to do.
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: Git failed: Git install is only supported on Windows and macOS."));
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: laravel new failed: laravel new exited with code 1: couldn't run `curl`: No such file or directory (os error 2)"));
+        for (git, curl) in [(false, true), (true, false), (false, false)] {
+            let said = crate::services::build_tools::linux_cli_tools_missing(git, curl).unwrap();
+            for op in ["createLaravelRust", "createLaravelGo"] {
+                assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:{op}': Error: Git failed: {said}")), "{said}");
+            }
+        }
     }
 
     #[test]
