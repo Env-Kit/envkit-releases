@@ -8,11 +8,15 @@ type DevStatus = SiteDetail['devServerStatus'];
 /** Busy key of the page's Start and Restart. */
 export const devRestartKey = (siteName: string) => `devserver-restart-${siteName}`;
 
-/** Busy key of a save: one that leaves the dev server on also starts it, one that doesn't only stores. */
-export const devSaveKey = (siteName: string, starts: boolean) => `site-devserver-${starts ? 'start-' : ''}${siteName}`;
+/**
+ * Busy key of a save: one that leaves the dev server on also starts it, one that doesn't only stores.
+ * Every page sees the busy keys, so what is added to the name is set off by a `:`, which no site
+ * name has: `shop-next` can be a site of its own.
+ */
+export const devSaveKey = (siteName: string, starts: boolean) => `site-devserver${starts ? '-start' : ''}:${siteName}`;
 
 /** Busy keys of the saves that start the dev server: the one that waits for its start, and the next, which replaces that start. */
-const devStartKeys = (siteName: string) => [devSaveKey(siteName, true), `${devSaveKey(siteName, true)}-next`];
+const devStartKeys = (siteName: string) => [devSaveKey(siteName, true), `${devSaveKey(siteName, true)}:next`];
 
 /**
  * The busy key for a save now, or null while it has to wait. Only a start may be under way

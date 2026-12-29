@@ -36,7 +36,7 @@ import { runningPhp, sitePhpLabel, sitePhpOptions } from '@/lib/site-php';
 import { SiteGroupModal } from '@/components/SiteGroupModal';
 import { RemoveSiteModal } from '@/components/RemoveSiteModal';
 import { CloneSiteModal } from '@/components/CloneSiteModal';
-import { SiteAsleepControls, SiteAwakeUntil } from '@/components/SiteUsagePill';
+import { SiteAsleepControls, SiteAwakeUntil, siteWakeKey } from '@/components/SiteUsagePill';
 import { useMinuteNow } from '@/lib/site-usage';
 import { sleepFocus } from '@/lib/sleep-focus';
 import { coerceWebServer, isCaddyFamily, webServerLabel } from '../../../shared/web-server';
@@ -372,13 +372,16 @@ function SiteDetailPage({ name }: { name: string }) {
     [name],
   );
 
+  // Also read when a wake ends, whichever way: the button that began it may be gone by then.
+  const waking = isBusy(siteWakeKey(name));
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, waking]);
 
   // A dev server on its way up (its start can take minutes) is read again until it runs or failed.
+  // A wake is answered only after that start, and the site is awake long before.
   const devStarting = devServerStarting(name, isBusy);
-  const devSettling = devStarting || isBusy(devSaveKey(name, false)) || detail?.devServerStatus?.state === 'starting';
+  const devSettling = waking || devStarting || isBusy(devSaveKey(name, false)) || detail?.devServerStatus?.state === 'starting';
   useVisibilityPausedInterval(() => {
     if (devSettling) void load();
   }, 2000);
@@ -2218,6 +2221,9 @@ export function DevServerSection({
       run: () => envkit.site.devTerminal(name),
     });
 
+  // Saves of the form overlap while a start runs, and only the last one's text stays stored: an
+  // older one that ends late says nothing about what the form shows by then.
+  const lastSave = useRef(0);
   const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) => {
     const key = freeDevSaveKey(name, Boolean(patch.enabled), isBusy);
     if (!key) return undefined;
@@ -2226,8 +2232,9 @@ export function DevServerSection({
       label: t('siteDetail.saveDevServer'),
       global: true,
       run: async () => {
+        const mine = done ? ++lastSave.current : 0;
         await envkit.sitesActions.setDevServer(name, patch);
-        done?.();
+        if (mine === lastSave.current) done?.();
         await refresh();
         await onSaved();
       },

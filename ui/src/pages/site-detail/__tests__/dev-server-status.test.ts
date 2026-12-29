@@ -59,6 +59,19 @@ describe('Site → Run → Dev server', () => {
     expect([freeDevSaveKey('shop', true, (k) => k === devSaveKey('shop', false)), freeDevSaveKey('shop', false, (k) => k === devSaveKey('shop', false))]).toEqual([null, null]);
   });
 
+  it('keeps the saves of two sites apart whose names differ by what a key adds', () => {
+    const keys = (site: string) => {
+      const busy = new Set<string>();
+      for (let key = freeDevSaveKey(site, true, (k) => busy.has(k)); key; key = freeDevSaveKey(site, true, (k) => busy.has(k))) busy.add(key);
+      return [...busy, devSaveKey(site, false)];
+    };
+    expect(keys('shop')).toHaveLength(3);
+    for (const other of ['shop-next', 'start-shop']) {
+      expect(keys('shop').filter((key) => keys(other).includes(key)), other).toEqual([]);
+      expect(devServerStarting('shop', (k) => keys(other).includes(k)), other).toBe(false);
+    }
+  });
+
   it('takes the port the engine tells the user to set', () => {
     for (const port of ['1024', '3000', '43123', '65535']) expect(portBoxValid(port, 1024), port).toBe(true);
     for (const port of ['80', '1023', '65536', '3000x']) expect(portBoxValid(port, 1024), port).toBe(false);

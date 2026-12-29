@@ -564,4 +564,31 @@ describe('the site page', () => {
     await click('siteDetail.stop');
     expect(stop).toHaveBeenCalledWith('shop');
   });
+
+  it('dev server: an older save that ends late does not take newer text for saved', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    let devServer = { enabled: true, port: 3000, script: 'dev', runtime: 'node' };
+    const answers: (() => void)[] = [];
+    // The engine keeps the last save from the moment it was asked, and answers when told.
+    h.envkit.sitesActions = {
+      setDevServer: (_name: string, patch: object) => {
+        devServer = { ...devServer, ...patch };
+        return new Promise<void>((resolve) => answers.push(resolve));
+      },
+    };
+    const render = () => draw(DevServerSection as ComponentType<never>, { name: 'shop', detail: { url: 'https://shop.test', devServer }, onSaved: render });
+    h.busy = new Set();
+    await act(async () => render());
+    await type(0, '4000');
+    await click('siteDetail.ds.saveRestart');
+    await act(async () => render());
+    await type(0, '4001');
+    await click('siteDetail.ds.saveRestart');
+    await act(async () => answers[1]());
+    expect([text(0), hasUnsavedEdits()]).toEqual(['4001', false]);
+    await type(0, '4000');
+    expect(hasUnsavedEdits()).toBe(true);
+    await act(async () => answers[0]());
+    expect([devServer.port, text(0), hasUnsavedEdits()]).toEqual([4001, '4000', true]);
+  });
 });

@@ -420,6 +420,9 @@ export function SiteUsagePill({
   );
 }
 
+/** Busy key of a site's wake. Its page reads the site again while it runs. */
+export const siteWakeKey = (siteName: string) => `wake-${siteName}`;
+
 /** "Asleep · 3 days" + Wake. Used on the site card and the site header. */
 export function SiteAsleepControls({
   siteName,
@@ -440,7 +443,7 @@ export function SiteAsleepControls({
   const { runAction, isBusy } = useAction();
   const { refresh } = useStore();
   const duration = asleepSince ? durationSince(asleepSince, now ?? new Date(), i18n.language || 'en') : null;
-  const wakeKey = `wake-${siteName}`;
+  const wakeKey = siteWakeKey(siteName);
   const wakeRef = useRef<HTMLButtonElement>(null);
   // Just put to sleep by the user: the control they pressed is gone, so focus Wake.
   useEffect(() => {
