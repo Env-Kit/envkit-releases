@@ -235,8 +235,8 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r"{p}[^\n]+: [\w.-]+/[\w.-]+ has no release [^\s]+ on GitHub$"),
             // A start refused because EnvKit is quitting.
             format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
-            // The AI agent's own account (also OpenCode's free tier used up).
-            r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b)".to_string(),
+            // The AI agent's own account (also OpenCode's free tier used up, or its provider's credits).
+            r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b|You're out of credits\b)".to_string(),
             // Antivirus quarantining pgAdmin's Python, and a full disk.
             r"its files may be getting quarantined\. Add an antivirus exclusion".to_string(),
             r"There is not enough space on the disk\. \(os error 112\)|No space left on device \(os error 28\)".to_string(),
@@ -1547,6 +1547,8 @@ then something broke"));
             "Error occurred in handler for 'envkit:service:explain': Error: OpenCode could not answer: Insufficient Balance (request_id: 00000000-0000-4000-8000-000000000002)",
             // A real message.
             "Error occurred in handler for 'envkit:service:explain': Error: OpenCode could not answer: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+            // A real message.
+            "Error occurred in handler for 'envkit:service:explain': Error: OpenCode could not answer: You're out of credits — this request needs $0.17. Add credits to keep going: https://example.com/console/billing?… (request id: 00000000000000000000)",
             "Error occurred in handler for 'envkit:service:explain': Error: Claude Code could not answer: Claude Code is not logged in. Open a terminal, run `claude`, and use /login — then try again.",
             "Error occurred in handler for 'envkit:adminUi:setPgAdmin': Error: pgAdmin's embedded Python failed to start after a fresh install — its files may be getting quarantined. Add an antivirus exclusion for the EnvKit data directory, then enable pgAdmin again.",
             r"Error occurred in handler for 'envkit:services:install': Error: extract C:\envkit\services\postgres\.tmp-18.4-32444\unpacked\pgsql/pgAdmin 4/runtime/pgAdmin4.exe: There is not enough space on the disk. (os error 112)",
