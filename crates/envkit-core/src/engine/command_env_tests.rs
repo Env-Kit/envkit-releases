@@ -379,7 +379,8 @@ async fn a_save_does_not_undo_a_stop_all() {
     let wait = std::sync::Mutex::new(wait);
     let prepare = move || {
         count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let _ = wait.lock().unwrap().recv_timeout(std::time::Duration::from_secs(120));
+        // `block_in_place`: a machine with one core has one worker, and the test runs on it too.
+        let _ = tokio::task::block_in_place(|| wait.lock().unwrap().recv_timeout(std::time::Duration::from_secs(120)));
         Err("no command here".to_string())
     };
     e.supervisor.add(&dev_unit("shop"), Arc::new(prepare));

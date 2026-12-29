@@ -565,6 +565,29 @@ describe('the site page', () => {
     expect(stop).toHaveBeenCalledWith('shop');
   });
 
+  it('dev server: a port saved before the page knows it was turned on does not keep it from being turned off', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    let devServer = { enabled: false, port: 3000, script: 'dev', runtime: 'node' };
+    // No save answers: each start is still under way.
+    const send = vi.fn((_name: string, _patch: object) => new Promise<void>(() => {}));
+    h.envkit.sitesActions = { setDevServer: send };
+    const render = () => act(async () => draw(DevServerSection as ComponentType<never>, { name: 'shop', detail: { url: 'https://shop.test', devServer }, onSaved: () => {} }));
+    const turn = (checked: boolean) =>
+      act(async () => {
+        (propsOf(byTag('INPUT').find((e) => propsOf(e).type === 'checkbox')!).onChange as (e: object) => void)({ target: { checked } });
+      });
+    h.busy = new Set();
+    await render();
+    await turn(true);
+    await render();
+    await type(0, '4000');
+    await click('siteDetail.ds.save');
+    devServer = { ...devServer, enabled: true, port: 4000 };
+    await render();
+    await turn(false);
+    expect(send.mock.calls.map(([, patch]) => patch)).toMatchObject([{ enabled: true }, { port: 4000 }, { enabled: false }]);
+  });
+
   it('dev server: an older save that ends late does not take newer text for saved', async () => {
     const { DevServerSection } = await import('@/pages/SiteDetail');
     let devServer = { enabled: true, port: 3000, script: 'dev', runtime: 'node' };

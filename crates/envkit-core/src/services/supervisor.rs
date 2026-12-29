@@ -2431,7 +2431,8 @@ mod ready_tests {
             spec.ports = vec![];
             Arc::new(move || {
                 reads2.fetch_add(1, Ordering::SeqCst);
-                let _ = wait.guard().recv_timeout(Duration::from_secs(60));
+                // `block_in_place`: a machine with one core has one worker, and the test runs on it too.
+                let _ = tokio::task::block_in_place(|| wait.guard().recv_timeout(Duration::from_secs(60)));
                 Ok(spec.clone())
             })
         });

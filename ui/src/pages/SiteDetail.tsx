@@ -2225,7 +2225,9 @@ export function DevServerSection({
   // older one that ends late says nothing about what the form shows by then.
   const lastSave = useRef(0);
   const apply = (patch: { enabled?: boolean; port?: number | null; script?: string; runtime?: DevRuntime }, done?: () => void) => {
-    const key = freeDevSaveKey(name, Boolean(patch.enabled), isBusy);
+    // A save that leaves the switch alone starts the server again when it is on, and during a
+    // start it is, also while the page still holds the site from before that start.
+    const key = freeDevSaveKey(name, patch.enabled ?? starting, isBusy);
     if (!key) return undefined;
     return runAction({
       key,
@@ -2374,7 +2376,7 @@ export function DevServerSection({
         <p className="text-xs text-text-muted @xl:col-span-3">{t('siteDetail.ds.portHint')}</p>
         {dirty && (
           <div className="flex items-center gap-2 @xl:col-span-3">
-            <Button size="sm" variant="primary" busy={freeDevSaveKey(name, enabled, isBusy) === null} onClick={() => save()}>
+            <Button size="sm" variant="primary" busy={freeDevSaveKey(name, enabled || starting, isBusy) === null} onClick={() => save()}>
               {enabled ? t('siteDetail.ds.saveRestart') : t('siteDetail.ds.save')}
             </Button>
             <Button
