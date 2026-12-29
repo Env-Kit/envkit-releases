@@ -88,10 +88,10 @@ const DEV_PORT_REFUSAL_RE = /Port \d+ is outside the range for a dev server\. |p
 const SAME_WEB_PORT_REFUSAL_RE = /(Nginx|Apache|Caddy|FrankenPHP) HTTP port \d+ is also \1 HTTPS's port\. /;
 
 /**
- * Settings → Ports refused a port another EnvKit service has (engine.rs `ports_set`): the user's
- * input again, and filtered from telemetry the same way.
+ * Settings → Ports or MySQL's Settings tab refused a port another EnvKit service has (engine.rs
+ * `ports_set`, `save_mysql_settings`): the user's input again, and filtered from telemetry the same way.
  */
-const OWN_PORT_REFUSAL_RE = / port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+ in Settings → Ports\./;
+const OWN_PORT_REFUSAL_RE = / port \d+ is also [^\n:]+'s port\. Pick another port for [^\n:]+\./;
 
 /** True for an environment problem (see the module comment), bare or wrapped by Electron's IPC prefix. */
 export function isEnvironmentError(message: string): boolean {

@@ -38,6 +38,12 @@ describe('environment errors drop "our team has been notified"', () => {
     expect(errorToastIsReported("nginx didn't start on port 8000: port 8000 is in use by pid 14548 (~\\AppData\\Local\\envkit\\services\\mysql\\11.8.10\\bin\\mariadbd.exe)")).toBe(true);
   });
 
+  it('leaves out a MySQL port refused because another EnvKit service has it', () => {
+    const refused = "MySQL/MariaDB 8.4.3 port 80 is also Apache's port. Pick another port for MySQL/MariaDB 8.4.3.";
+    expect(errorToastIsReported(`Error invoking remote method 'envkit:mysql:saveSettings': Error: ${refused}`)).toBe(false);
+    expect(prettifyError(new Error(refused))).toBe(refused);
+  });
+
   it('leaves out a refused LAN access change (#184)', () => {
     expect(
       errorToastIsReported(

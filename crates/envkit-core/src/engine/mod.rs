@@ -5679,6 +5679,10 @@ impl Engine {
         if let Some(p) = patch.get("port").filter(|p| !p.is_null()) {
             let p = p.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).ok_or("The port must be a number from 1 to 65535.")?;
             if p != port {
+                if let Some(holder) = self.running_holder_of_mysql_port(p) {
+                    let name = format!("MySQL/MariaDB {ver}");
+                    return Err(format!("{name} port {p} is also {holder}'s port. Pick another port for {name}."));
+                }
                 let main = unit == "mariadb";
                 self.config
                     .update(|c| {
@@ -5714,6 +5718,16 @@ impl Engine {
         let mut saved = self.mysql_settings(Some(&ver))?;
         saved["restartNeeded"] = json!(starting);
         Ok(saved)
+    }
+
+    /// The running EnvKit service that has `port`, for a MySQL/MariaDB about to move there: that
+    /// start could only fail, so the save is refused first, as Settings → Ports does.
+    fn running_holder_of_mysql_port(&self, port: u16) -> Option<&str> {
+        let before = self.ports_get();
+        let mut next = before.clone();
+        next["mysql"] = json!(port);
+        let runs = |id: &str| self.supervisor.status(id).is_some_and(|s| s.state == State::Running);
+        moved_onto_running(&before, &next, &runs, &|_| false).map(|(.., holder)| self.unit_label(holder))
     }
 
     /// Electron's restartMysql: stop, then start (a stopped server starts).
@@ -19466,6 +19480,40 @@ mod tests {
             assert!(r.unwrap_err().contains("UTF-16"));
         }
         assert_eq!(std::fs::read(&ini).unwrap(), utf16);
+    }
+
+    /// MySQL moved to port 80, where EnvKit's own Apache ran: the port was saved and MySQL stayed
+    /// down. Refused before anything is written; a stopped service's port may be the same.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mysql_is_not_moved_onto_the_port_of_a_running_service() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = crate::test_engine::engine(tmp.path());
+        for ver in ["8.4.3", "8.0.25"] {
+            let bin = crate::services::installer::install_dir(&e.data, "mysql", ver).join("bin");
+            crate::test_engine::program_file(&bin.join(if cfg!(windows) { "mysqld.exe" } else { "mysqld" }));
+        }
+        crate::services::installer::set_active(&e.data, "mysql", "8.4.3").unwrap();
+        crate::test_engine::stand_in(&e, tmp.path(), "apache").await;
+        let port = u16::try_from(e.ports_get()["apacheHttp"].as_u64().unwrap()).unwrap();
+        let patch = serde_json::json!({ "port": port, "max_connections": 42 });
+        let save = |ver: Option<&'static str>| e.save_mysql_settings(patch.as_object().unwrap(), ver);
+
+        e.supervisor.start_up("apache").await.unwrap();
+        let before = e.ports_get();
+        for (ver, name) in [(None, "8.4.3"), (Some("8.0.25"), "8.0.25")] {
+            let said = save(ver).await.unwrap_err();
+            assert_eq!(said, format!("MySQL/MariaDB {name} port {port} is also {}'s port. Pick another port for MySQL/MariaDB {name}.", e.unit_label("apache")));
+            assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:mysql:saveSettings': Error: {said}")), "{said}");
+            assert_ne!(e.mysql_settings(ver).unwrap()["settings"]["max_connections"], 42, "nothing written");
+        }
+        assert_eq!(e.ports_get(), before, "nothing saved");
+        assert!(e.config.get().mysql_instances.values().all(|i| i.port != port));
+
+        e.supervisor.stop("apache").await.unwrap();
+        assert_eq!(save(None).await.unwrap()["port"], port);
+        // The failure as it was reported stays an error.
+        assert!(!crate::app::error_report::is_benign(r"Error occurred in handler for 'envkit:mysql:saveSettings': Error: The settings are saved, but MySQL/MariaDB 8.4.3 did not start: port 80 is in use by pid 4242 (~\AppData\Local\envkit\services\apache\2.4.68\Apache24\bin\httpd.exe)"));
     }
 
     /// A save restarts a running server itself. One still starting (a long recovery) keeps the
