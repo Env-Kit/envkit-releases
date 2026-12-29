@@ -170,7 +170,7 @@ function ReadyChip({ ready, label, title }: { ready: boolean; label: string; tit
  */
 function Toolchain({ plan, spec }: { plan: CreatePlan; spec: LangSpec }) {
   const { t } = useTranslation();
-  const bt = 'buildTools' in plan && plan.buildTools.needed ? plan.buildTools.status : null;
+  const bt = 'buildTools' in plan && plan.buildTools.needed && plan.buildTools.status.installed !== null ? plan.buildTools.status : null;
   const rt = runtimeOf(plan);
   const rustSentence = rt.found ? t(spec.found, { version: rt.version }) : t(spec.willInstall, { min: rt.min });
   const cliSentence = plan.cli.found ? t('laravelRust.cliFound') : t('laravelRust.cliWillInstall', { version: plan.cli.version });
@@ -179,7 +179,7 @@ function Toolchain({ plan, spec }: { plan: CreatePlan; spec: LangSpec }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <ReadyChip ready={rt.found} label={rt.found ? `${spec.runtime} ${rt.version}` : `${spec.runtime} ${rt.min}+`} title={rustSentence} />
         <ReadyChip ready={plan.cli.found} label="Laravel CLI" title={cliSentence} />
-        {bt && <ReadyChip ready={bt.installed} label={bt.label} title={bt.installed ? t('laravelRust.buildToolsReady', { name: bt.label }) : ''} />}
+        {bt && <ReadyChip ready={bt.installed === true} label={bt.label} title={bt.installed ? t('laravelRust.buildToolsReady', { name: bt.label }) : ''} />}
         <ReadyChip ready={plan.node} label="Node.js" title={plan.node ? 'Node.js' : t('laravelRust.nodeWillInstall')} />
       </div>
       {(!rt.found || !plan.cli.found || (bt && !bt.installed) || !plan.node) && (

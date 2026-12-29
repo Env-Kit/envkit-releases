@@ -191,10 +191,15 @@ pub fn status(data: &DataDir) -> Value {
             "dir": mingw_dir(data),
         })
     } else if cfg!(target_os = "macos") {
-        json!({ "kind": "xcode", "installed": xcode_clt() == Some(true), "installable": true, "label": "Command Line Tools for Xcode" })
+        xcode_status(xcode_clt())
     } else {
         json!({ "kind": "cc", "installed": system_cc(), "installable": false, "label": "gcc / cc", "hint": LINUX_HINT })
     }
+}
+
+/// [`status`] on macOS. `installed` is null while unknown, so no window promises Apple's installer.
+fn xcode_status(tools: Option<bool>) -> Value {
+    json!({ "kind": "xcode", "installed": tools, "installable": true, "label": "Command Line Tools for Xcode" })
 }
 
 #[cfg(test)]
@@ -220,6 +225,9 @@ mod tests {
         assert!(may_build(Some(true)));
         assert!(may_build(None), "xcode-select hung: Apple's installer stays closed");
         assert!(!may_build(Some(false)));
+        assert_eq!(xcode_status(None)["installed"], Value::Null, "neither installed nor missing");
+        assert_eq!(xcode_status(Some(false))["installed"], json!(false));
+        assert_eq!(xcode_status(Some(true))["installed"], json!(true));
     }
 
     #[test]

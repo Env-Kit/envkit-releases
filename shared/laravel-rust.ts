@@ -41,7 +41,8 @@ export interface LaravelRustCreatePlan {
 /** Tools → Build tools (buildTools.status, crates/envkit-core/src/services/build_tools.rs). */
 export interface BuildToolsStatus {
   kind: 'mingw' | 'xcode' | 'cc';
-  installed: boolean;
+  /** null: the system didn't answer, so neither installed nor missing. */
+  installed: boolean | null;
   installable: boolean;
   label: string;
   version?: string;

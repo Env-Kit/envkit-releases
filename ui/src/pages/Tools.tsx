@@ -1599,8 +1599,8 @@ function GitBashContextMenuRow({
 }
 
 interface CliToolApi {
-  status: () => Promise<{ installed: boolean }>;
-  install: () => Promise<{ installed: boolean }>;
+  status: () => Promise<{ installed: boolean | null }>;
+  install: () => Promise<{ installed: boolean | null }>;
   onProgress: (callback: (message: string) => void) => () => void;
 }
 
@@ -1708,8 +1708,8 @@ function CliToolRow({
     setProgress('');
     try {
       const result = await api.install();
-      onInstalledChange(result.installed);
-      toast.success(t('settings.cli.installedToast', { name }));
+      onInstalledChange(result.installed === true);
+      if (result.installed !== null) toast.success(t('settings.cli.installedToast', { name }));
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
