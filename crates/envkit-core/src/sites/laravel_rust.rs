@@ -345,7 +345,7 @@ pub fn is_locked_binary(output: &str) -> bool {
 }
 
 /// What to do about [`mailer_missing`].
-pub const MAILER_HINT: &str = "The app's .env picks a mailer the app doesn't have, so none of its commands start. Set MAIL_MAILER in .env to one it has (`log` writes mail to the app's log), then try again.";
+pub const MAILER_HINT: &str = "The app's .env picks a mailer the app doesn't have, so none of its commands start. Set MAIL_MAILER in .env (in .env.example when there is no .env yet) to one it has (`log` writes mail to the app's log), then try again.";
 
 /// The app refused to start because MAIL_MAILER names a mailer it doesn't define: `smtp`, from a
 /// PHP Laravel .env or Mailpit's settings, which the framework has no transport for.
