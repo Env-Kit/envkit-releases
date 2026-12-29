@@ -148,9 +148,18 @@ pub fn system_cc() -> bool {
     crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
 }
 
-/// macOS: Apple's Command Line Tools (`xcode-select -p` names a folder).
-pub fn xcode_clt() -> bool {
-    crate::base::process::std_command("xcode-select").arg("-p").output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+/// macOS: Apple's Command Line Tools (`xcode-select -p` names a folder). None when it could not
+/// be asked or didn't answer in time: that is no proof that they are missing.
+pub fn xcode_clt() -> Option<bool> {
+    let mut cmd = crate::base::process::std_command("xcode-select");
+    cmd.arg("-p");
+    let out = crate::base::process::output_within(cmd, std::time::Duration::from_secs(10)).ok()?;
+    Some(out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty())
+}
+
+/// Only tools known to be missing are asked for: Apple's installer never opens on a guess.
+pub fn may_build(tools: Option<bool>) -> bool {
+    tools != Some(false)
 }
 
 /// The C compiler and linker the system provides are there (macOS/Linux). On Windows they are part
@@ -159,7 +168,7 @@ pub fn system_ready() -> bool {
     if cfg!(windows) {
         true
     } else if cfg!(target_os = "macos") {
-        xcode_clt()
+        may_build(xcode_clt())
     } else {
         system_cc()
     }
@@ -182,7 +191,7 @@ pub fn status(data: &DataDir) -> Value {
             "dir": mingw_dir(data),
         })
     } else if cfg!(target_os = "macos") {
-        json!({ "kind": "xcode", "installed": xcode_clt(), "installable": true, "label": "Command Line Tools for Xcode" })
+        json!({ "kind": "xcode", "installed": xcode_clt() == Some(true), "installable": true, "label": "Command Line Tools for Xcode" })
     } else {
         json!({ "kind": "cc", "installed": system_cc(), "installable": false, "label": "gcc / cc", "hint": LINUX_HINT })
     }
@@ -204,6 +213,13 @@ mod tests {
         // MSVCRT, the C runtime Rust's windows-gnu target links against (not UCRT).
         assert!(a.mirror.contains("msvcrt") && !a.mirror.contains("ucrt"));
         assert!(mingw_artifact("aarch64").is_none());
+    }
+
+    #[test]
+    fn a_check_without_an_answer_does_not_make_the_tools_missing() {
+        assert!(may_build(Some(true)));
+        assert!(may_build(None), "xcode-select hung: Apple's installer stays closed");
+        assert!(!may_build(Some(false)));
     }
 
     #[test]

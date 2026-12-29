@@ -421,7 +421,7 @@ impl Engine {
             return Ok(());
         }
         if cfg!(target_os = "macos") {
-            if tokio::task::spawn_blocking(crate::services::build_tools::xcode_clt).await.unwrap_or(false) {
+            if tokio::task::spawn_blocking(crate::services::build_tools::system_ready).await.unwrap_or(false) {
                 self.rstep(step::TOOLS, "Command Line Tools ready");
                 return Ok(());
             }
