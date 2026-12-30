@@ -867,6 +867,9 @@ mod tests {
             assert!(is_benign(&e) && is_benign(&ipc(&e)), "{e}");
         }
         assert!(is_benign(&ipc("That folder doesn't look like an EnvKit data directory (no config.toml, services, or certs). Pick the folder a previous install used, or use \"Move data directory\" to start fresh there.")));
+        // A folder that couldn't be looked at: what it holds is unknown.
+        let e = std::io::Error::other("The request failed due to a fatal device hardware error.");
+        assert!(!is_benign(&ipc(&crate::app::data_dir::unreadable_folder(Path::new("/home/me/envkit"), &e))));
         // The folder EnvKit runs on lost its config: not something the user picked.
         assert!(!is_benign(&ipc("/home/me/envkit doesn't look like an EnvKit data folder (no config.toml). Nothing was changed.")));
     }

@@ -1265,16 +1265,38 @@ fn remove_tree_best_effort(root: &Path, expected: &dyn Fn(&Path) -> bool) -> Vec
     left
 }
 
+/// Whether one of the probed names is there. A probe that failed is not "missing": with no name
+/// found, its error is the answer.
+fn any_present(probes: impl IntoIterator<Item = std::io::Result<bool>>) -> std::io::Result<bool> {
+    let mut failed = None;
+    for p in probes {
+        match p {
+            Ok(true) => return Ok(true),
+            Ok(false) => {}
+            Err(e) => failed = failed.or(Some(e)),
+        }
+    }
+    failed.map_or(Ok(false), Err)
+}
+
+/// The picked folder couldn't be looked at, so what it holds is unknown.
+pub(crate) fn unreadable_folder(target: &Path, e: &std::io::Error) -> String {
+    format!("EnvKit can't read {} ({e}), so it doesn't know whether EnvKit data is there. Check that your user may open that folder, then try again.", target.display())
+}
+
 /// useExistingDataDir's checks: the folder exists and looks like EnvKit data.
 pub fn check_existing(current: &Path, target: &Path) -> Result<Option<String>, String> {
     assert_outside_install(target)?;
-    if !target.is_dir() {
-        return Err("That folder does not exist. Pick the data folder from your previous install.".into());
+    match std::fs::metadata(target) {
+        Ok(m) if m.is_dir() => {}
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(unreadable_folder(target, &e)),
+        _ => return Err("That folder does not exist. Pick the data folder from your previous install.".into()),
     }
     if current == target {
         return Ok(Some("EnvKit is already using that data directory.".into()));
     }
-    let looks = ["config.toml", "services", "certs", "sites.json", "generated"].iter().any(|m| target.join(m).exists());
+    let markers = ["config.toml", "services", "certs", "sites.json", "generated"];
+    let looks = any_present(markers.iter().map(|m| target.join(m).try_exists())).map_err(|e| unreadable_folder(target, &e))?;
     if !looks {
         return Err("That folder doesn't look like an EnvKit data directory (no config.toml, services, or certs). Pick the folder a previous install used, or use \"Move data directory\" to start fresh there.".into());
     }
@@ -1341,6 +1363,33 @@ mod tests {
         assert!(check_existing(&cur, &full).unwrap_err().starts_with("That folder doesn't look like an EnvKit data directory"));
         std::fs::write(full.join("config.toml"), "").unwrap();
         assert_eq!(check_existing(&cur, &full).unwrap(), None);
+    }
+
+    /// "Not there" is only said when every probe answered.
+    #[test]
+    fn a_failed_probe_is_not_a_missing_marker() {
+        let denied = || Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert!(!any_present([Ok(false), Ok(false)]).unwrap());
+        assert!(any_present([denied(), Ok(true)]).unwrap());
+        assert_eq!(any_present([Ok(false), denied(), Ok(false)]).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
+    /// Another user's data folder: it can be named, but not looked into.
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_folder_is_not_called_a_folder_without_data() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let closed = d.path().join("closed");
+        std::fs::create_dir_all(closed.join("services")).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let root = std::fs::read_dir(&closed).is_ok(); // root opens it anyway
+        let r = check_existing(&d.path().join("data"), &closed);
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if !root {
+            let e = r.unwrap_err();
+            assert!(e.starts_with("EnvKit can't read "), "{e}");
+        }
     }
 
     /// A data folder at the top of a drive (the classic app accepted one): a move would copy the
