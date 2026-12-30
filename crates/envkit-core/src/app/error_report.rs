@@ -119,6 +119,8 @@ fn user_input_benign(text: &str) -> bool {
             format!(r"{p}(?:MySQL|MariaDB) \S+ is not set up in EnvKit\."),
             // php_ini.
             format!(r"{p}[^\n]+: it is saved as UTF-16, so EnvKit left it alone\."),
+            // data_dir::check_existing: the picked folder. Electron's pattern has other wording.
+            format!(r"{p}That folder (?:does not exist\. Pick the data folder |doesn't look like an EnvKit data directory \()"),
         ];
         regex::Regex::new(&alts.map(|a| format!("(?:{a})")).join("|")).ok()
     })
@@ -851,6 +853,22 @@ mod tests {
         ] {
             assert!(!is_benign(&m), "{m}");
         }
+    }
+
+    /// The folder picked for "Use existing" is not a data folder. The texts come from the check
+    /// itself, so a new wording there can't bring the report back.
+    #[test]
+    fn a_picked_folder_without_envkit_data_is_benign() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ipc = |e: &str| format!("Error occurred in handler for 'envkit:settings:useExistingDataDir': Error: {e}");
+        for picked in [tmp.path().to_path_buf(), tmp.path().join("gone")] {
+            let e = crate::app::data_dir::check_existing(Path::new("current"), &picked).unwrap_err();
+            assert!(e.starts_with("That folder "), "{e}");
+            assert!(is_benign(&e) && is_benign(&ipc(&e)), "{e}");
+        }
+        assert!(is_benign(&ipc("That folder doesn't look like an EnvKit data directory (no config.toml, services, or certs). Pick the folder a previous install used, or use \"Move data directory\" to start fresh there.")));
+        // The folder EnvKit runs on lost its config: not something the user picked.
+        assert!(!is_benign(&ipc("/home/me/envkit doesn't look like an EnvKit data folder (no config.toml). Nothing was changed.")));
     }
 
     /// A Custom config file with a line Apache can't read was reported as EnvKit's error; the same
