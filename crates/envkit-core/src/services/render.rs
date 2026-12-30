@@ -527,6 +527,19 @@ pub fn rewrite_try_files(site: &Site) -> &'static str {
     }
 }
 
+/// An address of the app that is also a folder on the disk (a route `/web` next to
+/// `public/web/assets`): `$uri/` finds the folder, and without an index file in it nginx answers
+/// 403. The front controller comes last in the index list, as Caddy does it. Not when the site's
+/// own nginx directives list folders: an index that is always there would replace the listing.
+fn front_controller_index(site: &Site, block: &str) -> String {
+    let lists_folders = site.nginx_extra.as_deref().is_some_and(|e| e.contains("autoindex"));
+    if lists_folders || !rewrite_try_files(site).ends_with(" /index.php?$query_string;") {
+        return block.to_string();
+    }
+    let index = "        index index.php index.html index.htm;\n";
+    block.replacen(index, &format!("{index}        index /index.php;\n"), 1)
+}
+
 /// phpBB (the `phpbb` rewrite template): its private folders and files refused (phpBB's own
 /// nginx sample; a shared board must not serve `store/` or `files/` directly), and the PHP
 /// location taking a PATH_INFO (`/app.php/help/faq`): the script part is checked to exist as
@@ -960,6 +973,7 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
                 let xdebug = if share.is_some() { None } else { crate::services::xdebug::route_port(cfg, data, port) };
                 let bp = if xdebug.is_some() && crate::sites::xdebug_breakpoints::setting_on(cfg) && !site.custom_config { Some(nginx_path(&crate::sites::xdebug_breakpoints::flag_path(data, &site.name))?) } else { None };
                 let block = php_locations_share(port, &crate::services::nginx_opts::merge(&cfg.nginx_options), rewrite_try_files(site), &env, xdebug, loc.as_deref(), hmr, bp.as_deref());
+                let block = front_controller_index(site, &block);
                 let block = if site.rewrite.as_deref() == Some("phpbb") { phpbb_locations(&block) } else { block };
                 // `$server_name` would be the pattern itself: PHP gets the address that was asked for.
                 let block = if lan == Some(Lan::Ip) { block.replace("fastcgi_param SERVER_NAME $server_name;", "fastcgi_param SERVER_NAME $host;") } else { block };
@@ -1068,6 +1082,33 @@ mod tests {
             ports: Ports { http: 8080, https: 8443, php_fpm: 9001, redis: 6380, ..Ports::default() },
             sites: vec![Site { name: "hello".into(), root: root.into(), ..Default::default() }],
             ..Config::default()
+        }
+    }
+
+    #[test]
+    fn a_folder_without_an_index_goes_to_the_front_controller() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path());
+        let out = |rewrite: Option<&str>, extra: Option<&str>| {
+            let mut cfg = cfg_with_site("/srv/hello");
+            (cfg.sites[0].rewrite, cfg.sites[0].nginx_extra) = (rewrite.map(Into::into), extra.map(Into::into));
+            nginx_main(&cfg, &data).unwrap()
+        };
+        let both = "        index index.php index.html index.htm;\n        index /index.php;\n";
+        for (rewrite, extra) in [(None, None), (Some("laravel"), None), (None, Some("index home.php;"))] {
+            let s = out(rewrite, extra);
+            assert!(s.contains(both), "{rewrite:?} {extra:?}: {s}");
+        }
+        for (rewrite, extra) in [
+            (Some("wordpress"), None),
+            (Some("static"), None),
+            (Some("spa"), None),
+            (Some("thinkphp"), None),
+            (Some("phpbb"), None),
+            (None, Some("location /files/ { autoindex on; }")),
+        ] {
+            let s = out(rewrite, extra);
+            assert!(!s.contains("index /index.php;"), "{rewrite:?} {extra:?}: {s}");
         }
     }
 
