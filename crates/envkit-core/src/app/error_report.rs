@@ -247,8 +247,8 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
             // db::pg_role_message: another PostgreSQL on the port, or a data folder another tool made.
             // EnvKit's own cluster always has the role; the Databases page says what to do. An
-            // export or import puts its own words in front.
-            format!(r#"{p}(?:Failed to (?:export|import [^\n]+ into) "[^"\n]+": )?PostgreSQL has no role named postgres, the one EnvKit connects as\. (?:Its data folder \(|Another PostgreSQL is answering on port \d+\. |Either another PostgreSQL is answering on port \d+, )"#),
+            // export, import, snapshot or ER diagram puts its own words in front.
+            format!(r#"{p}(?:Failed to (?:export|snapshot|read the structure of|import [^\n]+ into) "[^"\n]+": )?PostgreSQL has no role named postgres, the one EnvKit connects as\. (?:Its data folder \(|Another PostgreSQL is answering on port \d+\. |Either another PostgreSQL is answering on port \d+, )"#),
             // laravel_rust::console_error: the mailer the user's .env picks.
             format!(r"{p}(?:[^\n:]+ failed: )?cargo exited with code -?\d+: (?s:.*)\n\nThe app's \.env picks a mailer the app doesn't have, so none of its commands start\. [^\n]+$"),
             // The AI agent's own account (also OpenCode's free tier used up, or its provider's credits).
@@ -1101,6 +1101,11 @@ exit status 1";
         let why = "PostgreSQL has no role named postgres, the one EnvKit connects as. Another PostgreSQL is answering on port 5432. Stop that server, or give EnvKit's PostgreSQL another port in Settings → Ports.";
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:export': Error: Failed to export \"shop\": {why}")));
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:import': Error: Failed to import shop (1).sql into \"shop\": {why}")));
+        for op in ["schema", "schemaOpen"] {
+            assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:{op}': Error: Failed to read the structure of \"shop\": {why}")), "{op}");
+        }
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:snapshot': Error: Failed to snapshot \"shop\": {why}")));
+        assert!(!is_benign("Error occurred in handler for 'envkit:db:schema': Error: Failed to read the structure of \"shop\": pg_dump: error: FATAL:  role \"postgres\" does not exist"));
         assert!(!is_benign("Error occurred in handler for 'envkit:db:export': Error: Failed to export \"shop\": pg_dump: error: FATAL:  role \"postgres\" does not exist"));
         // Not explained, or another role: still reported.
         assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: psql: error: FATAL:  role \"postgres\" does not exist"));
