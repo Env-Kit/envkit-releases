@@ -130,6 +130,40 @@ async fn a_dev_server_that_is_off_keeps_what_is_saved() {
     }
     assert!(e.config.get().sites.iter().all(|s| s.name == "other" || s.command.is_none()), "nothing was turned on");
 
+    // From an AI app, a runtime alone: the script the command runs stays.
+    for command in ["npm run serve", "npm run serve -- --port 43130"] {
+        e.config.update_site("own", |s| { s.saved_dev = saved(43130, command); Ok(()) }).unwrap();
+        save("own", json!({ "runtime": "node" })).await.unwrap();
+        assert_eq!(stored("own"), json!({ "enabled": false, "port": 43130, "script": command, "command": command }));
+    }
+    // A port alone: not another one than the command names.
+    let refused = async |patch: serde_json::Value, says: &str| {
+        let before = stored("own");
+        let why = save("own", patch).await.unwrap_err();
+        assert!(why.contains(says) && crate::app::error_report::is_benign(&why), "{why}");
+        assert_eq!(stored("own"), before);
+    };
+    refused(json!({ "port": 43131 }), "--port 43130 isn't the dev server's port 43131").await;
+    refused(json!({ "runtime": "bun" }), "run with the Node runtime only").await;
+    save("own", json!({ "port": null })).await.unwrap();
+    assert_eq!(stored("own")["port"], 43130);
+    e.config.update_site("own", |s| { s.saved_dev = saved(43130, "npm run serve"); Ok(()) }).unwrap();
+    save("own", json!({ "runtime": "bun" })).await.unwrap();
+    assert_eq!(stored("own"), json!({ "enabled": false, "port": 43130, "script": "serve", "runtime": "bun" }));
+    e.config.update_site("own", |s| { (s.classic_dev, s.saved_dev) = (None, saved(43130, "./serve.sh")); Ok(()) }).unwrap();
+    refused(json!({ "runtime": "bun" }), "its own command line, `./serve.sh`").await;
+
+    // Other windows are told what was saved.
+    let mut events = e.subscribe();
+    save("app", json!({ "port": 43132 })).await.unwrap();
+    let mut told = vec![];
+    while let Ok(event) = events.try_recv() {
+        if let crate::engine::Event::Sites(sites) = event {
+            told.push(sites.as_array().unwrap().iter().find(|s| s["name"] == "app").unwrap()["classicDev"]["port"].clone());
+        }
+    }
+    assert_eq!(told, [json!(43132)]);
+
     // Turned off and changed at once.
     save("other", json!({ "enabled": false, "port": 43129 })).await.unwrap();
     assert_eq!(stored("other"), json!({ "enabled": false, "port": 43129, "script": "node b.js", "command": "node b.js" }));

@@ -2544,11 +2544,26 @@ impl DevRecord {
     }
 }
 
-/// Whether Site → Run shows `command` as a script name, with the arguments after ` -- `.
-fn shown_as_script(command: &str) -> bool {
-    let Some(rest) = ["npm run ", "pnpm run ", "yarn run ", "bun run "].iter().find_map(|r| command.strip_prefix(r)) else { return false };
-    let (name, args) = rest.split_once(' ').unwrap_or((rest, "-- x"));
-    !name.is_empty() && args.strip_prefix("-- ").is_some_and(|a| !a.trim().is_empty())
+/// The script name Site → Run shows for `command`, and whether arguments follow it after ` -- `.
+/// None for a command line that is no package.json script.
+fn shown_script(command: &str) -> Option<(&str, bool)> {
+    let rest = ["npm run ", "pnpm run ", "yarn run ", "bun run "].iter().find_map(|r| command.strip_prefix(r))?;
+    let (name, args) = rest.split_once(' ').map_or((rest, None), |(n, a)| (n, Some(a)));
+    let plain = args.is_none_or(|a| a.strip_prefix("-- ").is_some_and(|a| !a.trim().is_empty()));
+    (!name.is_empty() && plain).then_some((name, args.is_some()))
+}
+
+/// The `--port` in a kept command line. None for one that runs several programs or quotes a
+/// part: the port can be another program's.
+fn command_port(command: &str) -> Option<u16> {
+    let words: Vec<String> = command.split_whitespace().map(str::to_string).collect();
+    dev_args_port(&words).ok().flatten().filter(|_| !command.contains(['&', '|', ';', '"', '\'']))
+}
+
+const ARGS_NEED_NODE: &str = "Arguments after the script name run with the Node runtime only.";
+
+fn port_mismatch(inside: u16, port: u16) -> String {
+    format!("The script's --port {inside} isn't the dev server's port {port}. Set Port to {inside}, or take --port out of the script.")
 }
 
 fn dev_port_problem(cfg: &Config, name: &str, p: u16) -> Option<String> {
@@ -11937,7 +11952,7 @@ impl Engine {
         if !dev_args.is_empty() {
             let rt = runtime.clone().or_else(|| site.classic_dev.as_ref().and_then(|cd| cd.runtime.clone())).unwrap_or_default();
             if matches!(rt.as_str(), "bun" | "deno") {
-                return Err(format!("Arguments after the script name run with the Node runtime only. Put them in package.json's \"{}\" script instead.", script.as_deref().unwrap_or_default()));
+                return Err(format!("{ARGS_NEED_NODE} Put them in package.json's \"{}\" script instead.", script.as_deref().unwrap_or_default()));
             }
         }
         // Empty clears; anything else is a script name the way classic stores one (no leading `-`
@@ -11964,7 +11979,7 @@ impl Engine {
         let args_port = dev_args_port(&dev_args)?;
         let port = match (port, args_port) {
             (None | Some(None), Some(p)) => Some(Some(p)),
-            (Some(Some(p)), Some(a)) if p != a => return Err(format!("The script's --port {a} isn't the dev server's port {p}. Set Port to {a}, or take --port out of the script.")),
+            (Some(Some(p)), Some(a)) if p != a => return Err(port_mismatch(a, p)),
             (p, _) => p,
         };
         let enabled = match patch.get("enabled") {
@@ -11982,17 +11997,41 @@ impl Engine {
         let own = if running && site.classic_dev.is_none() { site.command.clone().map(|c| (c, site.proxy_port)) } else { site.saved_dev.as_ref().filter(|_| !running).map(|sd| (sd.command.clone(), sd.port)) };
         // Hyde's preview is never a package.json script (classic's shape).
         let own = own.or_else(|| hyde.then(|| (crate::sites::hyde::SERVE.to_string(), site.proxy_port)));
-        let keep_own = own.is_some() && script.is_none() && runtime.is_none();
+        // Node.js named on its own changes nothing for a command that Bun doesn't run.
+        let same_runtime = |c: &str| runtime.as_deref().is_none_or(|r| r == "node" && !c.starts_with("bun "));
+        let keep_own = own.as_ref().is_some_and(|(c, _)| {
+            (script.is_none() && same_runtime(c))
+                // The form sends every field it has. For a command line it can't show as a script
+                // (the bridge's NPM_RUN), no script and Node.js is "nothing chosen".
+                || (!turn_on && shown_script(c).is_none() && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"))
+        });
+        // A command EnvKit made for its port follows a new one.
+        let made = |p: u16| crate::services::node_runtime::dev_command(&framework, p);
+        let follows = |c: &str, old: Option<u16>| old.is_some_and(|p| c == made(p));
+        // A kept command line that names its port listens there, whatever Port says.
+        let inside = own.as_ref().filter(|(c, old)| keep_own && !follows(c, *old)).and_then(|(c, old)| Some((command_port(c)?, *old)));
+        let port = match (port, inside) {
+            (Some(None), Some((a, _))) => Some(Some(a)),
+            (Some(Some(p)), Some((a, old))) if p != a && old != Some(p) => return Err(port_mismatch(a, p)),
+            (p, _) => p,
+        };
+        // Another runtime alone keeps the script a kept command line runs.
+        let own_script = match &own {
+            Some((c, old)) if !keep_own && script.is_none() && !c.trim().is_empty() && !follows(c, *old) => match shown_script(c) {
+                Some((s, false)) => Some(s.to_string()),
+                Some((s, true)) if runtime.as_deref() != Some("node") => return Err(format!("{ARGS_NEED_NODE} Put them in package.json's \"{s}\" script instead.")),
+                _ => return Err(format!("This dev server runs its own command line, `{c}`. Choose the package.json script to run with {}.", runtime.as_deref().unwrap_or("node"))),
+            },
+            _ => None,
+        };
         // What is stored on `port`, running or kept.
         let record = |on: bool, keep_own: bool, port: Option<u16>| -> DevRecord {
             if !dev_args.is_empty() {
                 return DevRecord::Own(SavedDev { port, command: format!("npm run {} -- {}", script.as_deref().unwrap_or("dev"), dev_args.join(" ")) });
             }
             if keep_own {
-                // A command EnvKit made for the old port follows the new one.
-                let made = |p: u16| crate::services::node_runtime::dev_command(&framework, p);
                 let command = match (&own, port) {
-                    (Some((c, Some(old))), Some(p)) if *c == made(*old) => made(p),
+                    (Some((c, old)), Some(p)) if follows(c, *old) => made(p),
                     (Some((c, _)), _) if !c.trim().is_empty() => c.clone(),
                     _ => made(port.unwrap_or(3000)),
                 };
@@ -12004,7 +12043,7 @@ impl Engine {
                 port,
                 script: match &script {
                     Some(s) => Some(s.clone()).filter(|s| !s.is_empty()),
-                    None => saved.and_then(|cd| cd.script.clone()),
+                    None => own_script.clone().or_else(|| saved.and_then(|cd| cd.script.clone())),
                 },
                 runtime: match &runtime {
                     Some(r) => Some(r.clone()).filter(|r| r != "node"),
@@ -12042,9 +12081,6 @@ impl Engine {
                     return Err(format!("{name} has no dev server yet. Prepare the site first (Sites → {name}), then change its dev server."));
                 }
             }
-            // The form sends every field it has. For a command line it can't show as a script (the
-            // bridge's NPM_RUN), no script and Node.js is "nothing chosen": the command stays.
-            let keep_own = keep_own || (own.as_ref().is_some_and(|(c, _)| !shown_as_script(c)) && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"));
             let port = match port {
                 Some(Some(p)) if !known(p) => Some(self.new_dev_port_problem(&self.config.get(), name, p).map_or(Ok(p), Err)?),
                 Some(Some(p)) => Some(p),
