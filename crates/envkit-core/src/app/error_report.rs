@@ -311,6 +311,9 @@ fn caller_input_benign(text: &str) -> bool {
             on("list_mail|read_mail", r"Mailpit is not installed\. Install it with the install_service tool \(id .mailpit.\), then start it with start_service \(name .mailpit.\)\."),
             // Not runtimes, and the window never asks for them: a script on the daemon's socket.
             on("runtimeTool:info", r"Unknown runtime tool: (?:composer|mysql|git|php|node|nginx)"),
+            // No HTTPS at all is not a mode, and the window sends only the two that exist: a script on
+            // the daemon's socket. Any other value still pages.
+            on("sites:setSsl", r#"Unknown SSL mode: "(?:off|none|disabled)" \(local or letsencrypt\)"#),
             // A typed hostname with a character none may have.
             on("sites:setDomain|set_site_domain", r"Invalid hostname: [^\n]+\. A hostname has only letters, digits and dashes between its dots[^\n]*\."),
             // npm can't replace a pnpm/yarn in use.
@@ -1172,6 +1175,7 @@ then something broke"));
             ("sites:gitRun", "A local branch \"main\" already exists and tracks origin/main, so sandbox/main can't be checked out under the same name. Switch to \"main\" instead."),
             ("add_site", "folder C:\\Users\\u\\Documents\\myblog does not exist"),
             ("runtimeTool:info", "Unknown runtime tool: composer"),
+            ("sites:setSsl", "Unknown SSL mode: \"off\" (local or letsencrypt)"),
             ("sites:laravelPrepare", "php artisan key:generate failed: TypeError \n\n  Cannot assign null to property App\\Services\\X::$apiToken of type string\n\n  at app\\Services\\X.php:36\n     32▕ "),
             ("sites:laravelPrepare", "php artisan migrate failed: INFO  Running migrations.  \n\n  2017_08_24_000000_modify_users_table ... 424.44ms FAIL\n\n   PDOException \n\n  There is no active transaction\n\n  at vendor/laravel/x.php:54"),
         ] {
@@ -1185,6 +1189,8 @@ then something broke"));
         for (ch, m) in [
             ("sites:setFramework", "Unknown framework: rust (one of laravel, generic)."),
             ("runtimeTool:info", "Unknown runtime tool: java"),
+            ("sites:setSsl", "Unknown SSL mode: \"lets-encrypt\" (local or letsencrypt)"),
+            ("sites:setSsl", "Unknown SSL mode: true (local or letsencrypt)"),
             ("sites:add", "folder C:\\x does not exist"),
             ("sites:laravelPrepare", "php artisan key:generate failed: TypeError \n\n  Unsupported operand types\n\n  at vendor/laravel/x.php:54"),
             ("node:pmInstall", "npm error code E404"),
