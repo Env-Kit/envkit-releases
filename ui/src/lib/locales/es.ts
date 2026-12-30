@@ -2436,6 +2436,8 @@ export default {
         installed: 'Instalado',
         notInstalled: 'No instalado',
         checking: 'verificando…',
+        checkFailed: "No se pudo comprobar",
+        retry: "Reintentar",
         save: 'Guardar',
       },
       paths: {

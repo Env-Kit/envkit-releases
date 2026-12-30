@@ -144,8 +144,21 @@ fn install_artifact(art: &Artifact, data: &DataDir, fetch: &dyn Fetch, say: &dyn
 }
 
 /// A C compiler on PATH (macOS/Linux).
-pub fn system_cc() -> bool {
-    crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
+/// None when a folder that may hold one can't be looked into and no other has it.
+pub fn system_cc() -> Option<bool> {
+    cc_in(crate::base::user_path::dirs().into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())))
+}
+
+fn cc_in(dirs: impl Iterator<Item = PathBuf>) -> Option<bool> {
+    let mut answer = Some(false);
+    for file in dirs.flat_map(|d| ["cc", "gcc", "clang"].map(|c| d.join(c))) {
+        match std::fs::metadata(file) {
+            Ok(m) if m.is_file() => return Some(true),
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => answer = None,
+            _ => {}
+        }
+    }
+    answer
 }
 
 /// Whether a command started in `cwd` with `path` as its PATH may find the program `name`: a
@@ -184,10 +197,43 @@ pub fn linux_cli_tools_missing(git: bool, curl: bool) -> Option<String> {
 /// The fixed part of [`linux_cli_tools_missing`], which the error report recognises.
 pub const LINUX_CLI_TOOLS: &str = "not found: the Laravel CLI needs git and curl to create an app.";
 
-/// macOS: Apple's Command Line Tools (`xcode-select -p` names a folder).
-pub fn xcode_clt() -> bool {
-    crate::base::process::std_command("xcode-select").arg("-p").output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+/// macOS: Apple's Command Line Tools (`xcode-select -p` names a folder). None when it could not
+/// be asked or didn't answer in time: that is no proof that they are missing.
+pub fn xcode_clt() -> Option<bool> {
+    let mut cmd = crate::base::process::std_command("xcode-select");
+    cmd.arg("-p");
+    let out = crate::base::process::output_within(cmd, std::time::Duration::from_secs(10)).ok()?;
+    Some(out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty())
 }
+
+/// Only tools known to be missing are asked for: Apple's installer never opens on a guess.
+pub fn may_build(tools: Option<bool>) -> bool {
+    tools != Some(false)
+}
+
+/// The C compiler and linker the system provides are there (macOS/Linux), None when the check had
+/// no answer. On Windows they are part of what makes a toolchain usable (laravel_rust.rs,
+/// `host_usable`), so there is nothing to add.
+pub fn system_tools() -> Option<bool> {
+    if cfg!(windows) {
+        Some(true)
+    } else if cfg!(target_os = "macos") {
+        xcode_clt()
+    } else {
+        system_cc()
+    }
+}
+
+/// The step's line once the setup goes on: "ready" only when the check said so.
+pub fn checked_line(name: &str, tools: Option<bool>) -> String {
+    match tools {
+        Some(true) => format!("{name} ready"),
+        _ => format!("Couldn't check the {name}, going on without an answer"),
+    }
+}
+
+/// What a macOS user does once Apple's installer has opened.
+pub const XCODE_HINT: &str = "Rust on macOS needs Apple's Command Line Tools. Apple's installer has opened: click Install, wait for it to finish, then click Retry.";
 
 /// What a Linux user runs to get a C compiler.
 pub const LINUX_HINT: &str = "Laravel for Rust needs a C compiler. Install it with `sudo apt install build-essential` (Debian/Ubuntu), `sudo dnf install gcc` (Fedora) or `sudo pacman -S base-devel` (Arch), then try again.";
@@ -203,10 +249,15 @@ pub fn status(data: &DataDir) -> Value {
             "dir": mingw_dir(data),
         })
     } else if cfg!(target_os = "macos") {
-        json!({ "kind": "xcode", "installed": xcode_clt(), "installable": true, "label": "Command Line Tools for Xcode" })
+        xcode_status(xcode_clt())
     } else {
         json!({ "kind": "cc", "installed": system_cc(), "installable": false, "label": "gcc / cc", "hint": LINUX_HINT })
     }
+}
+
+/// [`status`] on macOS. `installed` is null while unknown, so no window promises Apple's installer.
+fn xcode_status(tools: Option<bool>) -> Value {
+    json!({ "kind": "xcode", "installed": tools, "installable": true, "label": "Command Line Tools for Xcode" })
 }
 
 #[cfg(test)]
@@ -225,6 +276,18 @@ mod tests {
         // MSVCRT, the C runtime Rust's windows-gnu target links against (not UCRT).
         assert!(a.mirror.contains("msvcrt") && !a.mirror.contains("ucrt"));
         assert!(mingw_artifact("aarch64").is_none());
+    }
+
+    #[test]
+    fn a_check_without_an_answer_does_not_make_the_tools_missing() {
+        assert!(may_build(Some(true)));
+        assert!(may_build(None), "xcode-select hung: Apple's installer stays closed");
+        assert!(!may_build(Some(false)));
+        assert_eq!(checked_line("Command Line Tools", Some(true)), "Command Line Tools ready");
+        assert_eq!(checked_line("Command Line Tools", None), "Couldn't check the Command Line Tools, going on without an answer");
+        assert_eq!(xcode_status(None)["installed"], Value::Null, "neither installed nor missing");
+        assert_eq!(xcode_status(Some(false))["installed"], json!(false));
+        assert_eq!(xcode_status(Some(true))["installed"], json!(true));
     }
 
     #[test]
@@ -267,6 +330,26 @@ mod tests {
         std::os::unix::fs::symlink(&looped, &looped).unwrap();
         assert!(may_run("curl", looped.as_os_str(), t.path()));
         assert!(!may_run("curl", t.path().join("none").as_os_str(), t.path()));
+    }
+
+    #[test]
+    fn a_c_compiler_is_missing_only_when_every_folder_answered() {
+        let t = tempfile::tempdir().unwrap();
+        let (empty, bin) = (t.path().join("empty"), t.path().join("bin"));
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("gcc"), b"x").unwrap();
+        let gone = t.path().join("gone");
+        assert_eq!(cc_in([empty.clone(), gone].into_iter()), Some(false));
+        assert_eq!(cc_in([empty.clone(), bin.clone()].into_iter()), Some(true));
+        #[cfg(unix)]
+        {
+            // A link to itself: ELOOP, for root too.
+            let looped = t.path().join("looped");
+            std::os::unix::fs::symlink(&looped, &looped).unwrap();
+            assert_eq!(cc_in([looped.clone(), empty].into_iter()), None);
+            assert_eq!(cc_in([looped, bin].into_iter()), Some(true));
+        }
     }
 
     #[test]

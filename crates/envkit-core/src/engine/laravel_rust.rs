@@ -384,9 +384,11 @@ impl Engine {
     /// tools) is used as it is. Errors name their step.
     pub(crate) async fn ensure_rust_toolchain(&self) -> Result<Toolchain, String> {
         self.rstep(step::TOOLS, "Checking the build tools…");
-        if let Some(tc) = self.find_toolchain_now().await {
+        let checked = tokio::task::spawn_blocking(crate::services::build_tools::system_tools).await.unwrap_or(None);
+        let ready = crate::services::build_tools::may_build(checked);
+        if let Some(tc) = self.find_toolchain_now().await.filter(|_| !lr::build_tools_needed(true, ready)) {
             let tools = if !tc.extra.is_empty() { "MinGW-w64 (EnvKit)" } else if cfg!(windows) { "Visual Studio C++ build tools" } else { "system C compiler" };
-            self.rstep(step::TOOLS, &format!("{tools} ready"));
+            self.rstep(step::TOOLS, &crate::services::build_tools::checked_line(tools, checked));
             self.rstep(step::RUST, &format!("Rust {} ({})", tc.version, if tc.source == "envkit" { "EnvKit" } else { "your rustup" }));
             return Ok(tc);
         }
@@ -421,16 +423,18 @@ impl Engine {
             return Ok(());
         }
         if cfg!(target_os = "macos") {
-            if tokio::task::spawn_blocking(crate::services::build_tools::xcode_clt).await.unwrap_or(false) {
-                self.rstep(step::TOOLS, "Command Line Tools ready");
+            let checked = tokio::task::spawn_blocking(crate::services::build_tools::system_tools).await.unwrap_or(None);
+            if crate::services::build_tools::may_build(checked) {
+                self.rstep(step::TOOLS, &crate::services::build_tools::checked_line("Command Line Tools", checked));
                 return Ok(());
             }
             // Apple's own installer: a dialog the user confirms; it takes a few minutes.
             let _ = crate::base::process::std_command("xcode-select").arg("--install").spawn();
-            return Err("Rust on macOS needs Apple's Command Line Tools. Apple's installer has opened: click Install, wait for it to finish, then click Retry.".into());
+            return Err(crate::services::build_tools::XCODE_HINT.into());
         }
-        if tokio::task::spawn_blocking(crate::services::build_tools::system_cc).await.unwrap_or(false) {
-            self.rstep(step::TOOLS, "C compiler ready");
+        let checked = tokio::task::spawn_blocking(crate::services::build_tools::system_tools).await.unwrap_or(None);
+        if crate::services::build_tools::may_build(checked) {
+            self.rstep(step::TOOLS, &crate::services::build_tools::checked_line("C compiler", checked));
             return Ok(());
         }
         Err(crate::services::build_tools::LINUX_HINT.into())
@@ -558,11 +562,12 @@ impl Engine {
         let tc = tokio::task::spawn_blocking(move || find_toolchain(&data, envkit)).await.ok().flatten();
         let data = self.data.clone();
         let tools = tokio::task::spawn_blocking(move || crate::services::build_tools::status(&data)).await.unwrap_or(Value::Null);
+        let ready = crate::services::build_tools::may_build(tokio::task::spawn_blocking(crate::services::build_tools::system_tools).await.unwrap_or(None));
         let db = |id: &str| json!({ "installed": self.service_installed(id), "running": self.service_running(id) });
         json!({
             "rust": { "found": tc.is_some(), "version": tc.as_ref().map(|t| t.version.clone()), "source": tc.as_ref().map(|t| t.source), "min": format!("{}.{}", lr::MIN_RUST.0, lr::MIN_RUST.1), "windows": cfg!(windows) },
             // A toolchain that already builds needs nothing installed.
-            "buildTools": { "needed": tc.is_none(), "status": tools },
+            "buildTools": { "needed": lr::build_tools_needed(tc.is_some(), ready), "status": tools },
             "cli": { "found": current_cli(&self.data), "version": lr::CLI_VERSION },
             "node": crate::services::node_runtime::bin_dir(&self.data).is_some(),
             "git": crate::sites::git::exe(&self.data).is_ok(),

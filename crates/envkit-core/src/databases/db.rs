@@ -162,7 +162,7 @@ fn explained(data: &DataDir, ports: &Ports, engine: &str, raw: &str, text: Strin
         }
         if socket_refused(&text) {
             let socket = mysql_socket(data, &mysql_on(ports.mysql)).is_some_and(|s| s.exists());
-            let tcp = std::net::TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, ports.mysql).into(), std::time::Duration::from_millis(500)).is_ok();
+            let tcp = crate::base::loopback::connect((std::net::Ipv4Addr::LOCALHOST, ports.mysql).into(), std::time::Duration::from_millis(500)).is_ok();
             return format!("{text}{}", socket_refused_note(socket, tcp, ports.mysql));
         }
         return text;
@@ -474,7 +474,7 @@ pub(crate) fn server_gone(data: &DataDir, ports: &Ports, engine: &str) -> bool {
     let _ = data;
     // (Windows asks a closed port three times, for about two seconds, before it says so.)
     let to = (std::net::Ipv4Addr::LOCALHOST, port).into();
-    std::net::TcpStream::connect_timeout(&to, std::time::Duration::from_secs(4)).is_err_and(|e| e.kind() == ConnectionRefused)
+    crate::base::loopback::connect(to, std::time::Duration::from_secs(4)).is_err_and(|e| e.kind() == ConnectionRefused)
 }
 
 /// The port of the EnvKit MySQL/MariaDB server whose unix socket `path` is.

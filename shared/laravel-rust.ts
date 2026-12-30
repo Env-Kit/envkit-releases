@@ -30,8 +30,8 @@ export interface LaravelRustCreatePlan {
     min: string;
     windows: boolean;
   };
-  /** The C build tools Rust needs; `needed` = nothing here builds the app yet. */
-  buildTools: { needed: boolean; status: BuildToolsStatus };
+  /** The C build tools Rust needs; `needed` = nothing here builds the app yet. `status` is null when the check itself failed. */
+  buildTools: { needed: boolean; status: BuildToolsStatus | null };
   cli: { found: boolean; version: string };
   node: boolean;
   git: boolean;
@@ -41,7 +41,8 @@ export interface LaravelRustCreatePlan {
 /** Tools → Build tools (buildTools.status, crates/envkit-core/src/services/build_tools.rs). */
 export interface BuildToolsStatus {
   kind: 'mingw' | 'xcode' | 'cc';
-  installed: boolean;
+  /** null: the system didn't answer, so neither installed nor missing. */
+  installed: boolean | null;
   installable: boolean;
   label: string;
   version?: string;
