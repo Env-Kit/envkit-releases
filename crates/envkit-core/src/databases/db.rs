@@ -921,12 +921,13 @@ pub fn update_user(data: &DataDir, ports: &Ports, engine: &str, name: &str, patc
         return users(data, ports, engine);
     }
     let user = managed(engine, &pg_users(data, ports)?, name)?;
+    // Before the password: a refused list changes nothing.
+    let grants = patch.get("grants").map(|g| du::checked_grants(engine, g, &user.grants, |db| databases.iter().any(|d| d == db))).transpose()?;
     if let Some(p) = &password {
         let verifier = du::pg_scram_verifier(p, &du::random_salt());
         sql(data, ports, engine, None, &format!("ALTER ROLE {} PASSWORD {};", du::pg_ident(name), du::pg_string(&verifier))).map_err(|e| du::scrub(&e, &[p, &verifier]))?;
     }
-    if let Some(g) = patch.get("grants") {
-        let grants = du::checked_grants(engine, g, &user.grants, |db| databases.iter().any(|d| d == db))?;
+    if let Some(grants) = grants {
         pg_apply_grants(data, ports, name, &user.grants, &grants)?;
     }
     users(data, ports, engine)

@@ -92,8 +92,33 @@ pub fn param_schema(tool: &str, param: &str) -> Option<Value> {
             },
             "additionalProperties": false,
         })),
+        ("create_db_user", "grants") => Some(grants_schema(
+            "Databases the user can access; an empty list for none",
+            &["full", "read"],
+            "full = all rights on the database, read = read only",
+        )),
+        ("update_db_user", "grants") => Some(grants_schema(
+            "The user's whole database access: a database left out loses it. Omit grants to keep the access as it is",
+            &["full", "read", "custom"],
+            "full = all rights on the database, read = read only, custom = keep the rights list_db_users shows as custom",
+        )),
         _ => None,
     }
+}
+
+fn grants_schema(list: &str, levels: &[&str], access: &str) -> Value {
+    json!({
+        "type": "array",
+        "description": list,
+        "items": {
+            "type": "object",
+            "properties": {
+                "database": { "type": "string", "description": "name of an existing database" },
+                "access": { "type": "string", "enum": levels, "description": access },
+            },
+            "required": ["database", "access"],
+        },
+    })
 }
 
 pub const TOOLS: &[OpDef] = &[
@@ -196,7 +221,7 @@ pub const TOOLS: &[OpDef] = &[
     tool("create_db", "Create a database on a specific engine ('mysql' | 'postgres'); it must be running", true, &["engine", "name", "instance?"]),
     tool("drop_db", "Drop a database on a specific engine (destructive). A snapshot of it is kept first (snapshotId; restore_database_snapshot brings it back) and nothing is dropped when that fails; snapshot_first false drops without one", true, &["engine", "name", "instance?", "snapshot_first:boolean?"]),
     tool("list_db_users", "Users of a database engine with their database access", false, &["engine", "instance?"]),
-    tool("create_db_user", "Create a database user with a password and access to chosen databases", true, &["engine", "name", "password", "hosts:array?", "grants:list?", "instance?"]),
+    tool("create_db_user", "Create a database user with a password and access to chosen databases", true, &["engine", "name", "password", "hosts:array?", "grants:list", "instance?"]),
     tool("update_db_user", "Change a database user's password and/or replace its database access (destructive)", true, &["engine", "name", "password?", "grants:list?", "instance?"]),
     tool("delete_db_user", "Delete a database user (destructive); system accounts are refused", true, &["engine", "name", "instance?"]),
     tool("install_service", "Download and install a service version (list_services for ids/versions). Another line of PHP, Node.js, Python or Java, and another version of a database, is installed next to the active one, which stays the default: `note` says so; set_active_version (PHP: set_default_php) switches", true, &["id", "version"]),
@@ -1263,6 +1288,15 @@ mod php_version_tests {
         assert_eq!(patch["properties"]["runtime"]["enum"], json!(["node", "bun", "deno"]));
         let octane = TOOLS.iter().find(|t| t.name == "set_octane").unwrap().input_schema();
         assert_eq!(octane["properties"]["patch"]["properties"]["enabled"]["type"], json!("boolean"));
+        // The access levels of a database user, which an agent can't guess. A new user needs the list, also an empty one.
+        for (name, levels) in [("create_db_user", json!(["full", "read"])), ("update_db_user", json!(["full", "read", "custom"]))] {
+            let schema = TOOLS.iter().find(|t| t.name == name).unwrap().input_schema();
+            let grants = &schema["properties"]["grants"];
+            assert_eq!(grants["type"], json!("array"), "{name}");
+            assert_eq!(grants["items"]["properties"]["access"]["enum"], levels, "{name}");
+            assert_eq!(grants["items"]["required"], json!(["database", "access"]), "{name}");
+            assert_eq!(schema["required"].as_array().unwrap().contains(&json!("grants")), name == "create_db_user", "{name}");
+        }
         // Other object parameters take any JSON value, never text only.
         let settings = TOOLS.iter().find(|t| t.name == "save_settings").unwrap().input_schema();
         assert_eq!(settings["properties"]["patch"]["additionalProperties"], json!(true));
