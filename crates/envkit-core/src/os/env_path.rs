@@ -796,7 +796,8 @@ impl Engine {
         }
         // EnvKit's own copy only: a gh the user installed is on PATH by its own installer.
         let gh = crate::os::windows_tools::gh_exe(&self.data);
-        if crate::os::windows_tools::is_runnable_exe(&gh) {
+        // One that can't be read just now stays listed, or a sync would drop its ticked entry.
+        if crate::os::windows_tools::probe_exe(&gh).unwrap_or(true) {
             add(&mut c, "gh:bin", "GitHub CLI", "gh", gh.parent());
         }
         c

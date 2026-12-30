@@ -90,12 +90,22 @@ pub fn gh_exe(data: &DataDir) -> std::path::PathBuf {
     gh_dir(data).join("bin").join("gh.exe")
 }
 
-/// isRunnableExe: a Windows executable starts with "MZ". A truncated download or an antivirus
-/// stub made every `gh` spawn fail while EnvKit counted gh as installed.
-pub fn is_runnable_exe(file: &std::path::Path) -> bool {
-    use std::io::Read;
+/// Whether `file` starts with "MZ", as a Windows executable does. A missing or cut-off file is
+/// `Ok(false)`; an error means it could not be read just now (held by an antivirus scan).
+pub fn probe_exe(file: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::{ErrorKind, Read};
     let mut head = [0u8; 2];
-    std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == *b"MZ"
+    match std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)) {
+        Ok(()) => Ok(head == *b"MZ"),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::UnexpectedEof) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// isRunnableExe: a truncated download or an antivirus stub made every `gh` spawn fail while
+/// EnvKit counted gh as installed.
+pub fn is_runnable_exe(file: &std::path::Path) -> bool {
+    probe_exe(file).unwrap_or(false)
 }
 
 /// `where.exe gh` found a gh.exe (getGhStatus's system half; Windows only).
@@ -408,5 +418,26 @@ mod context_menu_tests {
         })
         .unwrap();
         assert_eq!(calls, [["delete", CTX_MENU_KEYS[0], "/f"], ["delete", CTX_MENU_KEYS[1], "/f"]]);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod probe_exe_tests {
+    use super::probe_exe;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    /// A gh.exe that is there but held by another program is "unknown", not "not installed": the
+    /// PATH list keeps a ticked entry then.
+    #[test]
+    fn an_exe_held_by_another_program_is_not_called_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("gh.exe");
+        assert!(!probe_exe(&exe).unwrap(), "missing");
+        std::fs::write(&exe, b"M").unwrap();
+        assert!(!probe_exe(&exe).unwrap(), "cut off");
+        std::fs::write(&exe, b"MZ\x90\x00").unwrap();
+        assert!(probe_exe(&exe).unwrap());
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&exe).unwrap();
+        assert!(probe_exe(&exe).is_err(), "held");
     }
 }
