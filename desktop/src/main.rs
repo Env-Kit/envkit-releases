@@ -165,7 +165,7 @@ fn start_again_after_quitting_instance() -> bool {
     std::thread::sleep(Duration::from_millis(1500));
     // An AppImage's own path is gone with this process's mount (as in updater.rs).
     let exe = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(std::path::PathBuf::from).map_or_else(std::env::current_exe, Ok);
-    exe.is_ok_and(|exe| envkit_core::base::process::std_command(exe).args(std::env::args_os().skip(1)).env(LOCK_RETRY, "1").spawn().is_ok())
+    exe.is_ok_and(|exe| envkit_core::base::process::outliving_command(exe).args(std::env::args_os().skip(1)).env(LOCK_RETRY, "1").spawn().is_ok())
 }
 
 /// How often a webview is built in all before the user is told that it does not come up.
@@ -1540,7 +1540,7 @@ async fn relaunch(app: &AppHandle, shared: &Shared) -> Result<(), String> {
 fn restart_window_process(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     shared.window.flush();
-    envkit_core::base::process::std_command(exe)
+    envkit_core::base::process::outliving_command(exe)
         .args(std::env::args_os().skip(1))
         .env(RELAUNCH_WAIT, std::process::id().to_string())
         // The test hook relaunches once, not in a loop.
