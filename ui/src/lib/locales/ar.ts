@@ -2761,7 +2761,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} بدون Xdebug. ثبّت حزمة Xdebug من توزيعتك لهذا الإصدار من PHP (مثل php-xdebug) ثم عُد إلى هنا.",
       },
       updates: {
-        hint: 'يتحقق EnvKit من إصدارات جديدة على GitHub. التحديثات اختيارية — يعمل التطبيق دون إنترنت ولا يُحدّث دون موافقتك.',
+        hint: 'يتحقق EnvKit من إصدارات جديدة على GitHub. يعمل التطبيق دون إنترنت، ولا يُثبَّت دون موافقتك إلا التحديث المطلوب.',
         currentVersion: 'الإصدار الحالي',
         copyVersion: 'نسخ الإصدار',
         versionCopied: 'تم النسخ: {{text}}',

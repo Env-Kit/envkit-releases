@@ -2694,7 +2694,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} has no Xdebug. Install your distribution's Xdebug package for this PHP (for example php-xdebug), then come back.",
       },
       updates: {
-        hint: 'EnvKit checks GitHub for new releases. Updates are optional — the app works fully offline and never updates without your go-ahead.',
+        hint: 'EnvKit checks GitHub for new releases. The app works fully offline, and only a required update installs without your go-ahead.',
         currentVersion: 'Current version',
         copyVersion: 'Copy version',
         versionCopied: 'Copied: {{text}}',

@@ -45,6 +45,28 @@ export function updateNoticeHidden(o: {
 }
 
 const LAST_SHOWN_KEY = 'envkit.updateNotice.lastShown';
+const DOWNLOAD_ASKED_KEY = 'envkit.updateNotice.downloadAsked';
+
+/**
+ * Did the user start the download that is running or ready? Kept because the window is loaded
+ * again after a while in the tray, and "ready to install" must still show then.
+ */
+export function readUpdateDownloadAsked(): boolean {
+  try {
+    return localStorage.getItem(DOWNLOAD_ASKED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function storeUpdateDownloadAsked(asked: boolean): void {
+  try {
+    if (asked) localStorage.setItem(DOWNLOAD_ASKED_KEY, '1');
+    else localStorage.removeItem(DOWNLOAD_ASKED_KEY);
+  } catch {
+    // Storage unavailable: it holds until the window is loaded again.
+  }
+}
 
 /** When a notice was last shown or put off (kept over a restart), or null. */
 export function readUpdateNoticeLastShown(): number | null {

@@ -13,8 +13,10 @@ import { cn } from '@/lib/utils';
 import { useStore } from '@/lib/store';
 import { useDocumentHidden } from '@/lib/use-document-hidden';
 import {
+  readUpdateDownloadAsked,
   readUpdateNoticeLastShown,
   requiredCountdownRuns,
+  storeUpdateDownloadAsked,
   storeUpdateNoticeLastShown,
   updateNoticeChoice,
   updateNoticeHidden,
@@ -162,6 +164,7 @@ export function UpdateNotice() {
   const [lastShown, setLastShown] = useState(readUpdateNoticeLastShown);
   // The user asked for this update (the chip, a download they started), until Later.
   const [byHand, setByHand] = useState(false);
+  const [downloadAsked, setDownloadAsked] = useState(readUpdateDownloadAsked);
   const [onScreen, setOnScreen] = useState(false);
   const windowHidden = useDocumentHidden();
   // Local busy flags so the buttons react INSTANTLY — quitAndInstall takes a beat
@@ -244,7 +247,7 @@ export function UpdateNotice() {
     version,
     dismissed,
     choice,
-    byHand,
+    byHand: byHand || (state === 'downloaded' && downloadAsked),
     onScreen,
     lastShown,
     now: Date.now(),
@@ -254,10 +257,24 @@ export function UpdateNotice() {
     setLastShown(at);
     storeUpdateNoticeLastShown(at);
   };
+  const recordAsked = (asked: boolean) => {
+    setDownloadAsked(asked);
+    storeUpdateDownloadAsked(asked);
+  };
   // Only a required update downloads by itself, so any other download was asked for
   // (here, or in Settings) and its "ready to install" is the answer.
   useEffect(() => {
-    if (state === 'downloading' && !required) setByHand(true);
+    if (state === 'downloading' && !required) {
+      setByHand(true);
+      recordAsked(true);
+    } else if (state === 'available' || state === 'not-available') {
+      recordAsked(false); // that download is gone
+    }
+    // The offer is gone too: the next release is a new notice.
+    if (state === 'not-available') {
+      setByHand(false);
+      setOnScreen(false);
+    }
   }, [state, required]);
   // "Once a week" counts from what the user could see: not from a card that came up
   // while the window was in the tray. The version is gone during each hourly check, so
@@ -319,6 +336,7 @@ export function UpdateNotice() {
     if (required) return; // a required update has no Later
     if (version) setDismissed(version);
     setByHand(false);
+    recordAsked(false);
     setOnScreen(false);
     recordShown();
     setUpdateEngaged(false);

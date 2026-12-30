@@ -613,7 +613,7 @@ function TrayIconBlock() {
  */
 function UpdateNoticesField({ onUsed }: { onUsed: () => void }) {
   const { t } = useTranslation();
-  const { runAction } = useAction();
+  const { runAction, isBusy } = useAction();
   const { config, refresh } = useStore();
   const value = updateNoticeChoice(config?.general?.update_notices);
   return (
@@ -623,6 +623,7 @@ function UpdateNoticesField({ onUsed }: { onUsed: () => void }) {
         className="max-w-sm"
         ariaLabel={t('settings.updates.notices.label')}
         value={value}
+        disabled={isBusy('update-notices')}
         options={UPDATE_NOTICE_CHOICES.map((c) => ({ value: c, label: t(`settings.updates.notices.${c}`) }))}
         onChange={(next) => {
           onUsed();

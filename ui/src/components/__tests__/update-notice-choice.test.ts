@@ -69,6 +69,7 @@ beforeEach(async () => {
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => h.stored.get(k) ?? null,
     setItem: (k: string, v: string) => void h.stored.set(k, v),
+    removeItem: (k: string) => void h.stored.delete(k),
   });
   Object.assign(window, {
     addEventListener: (type: string, fn: () => void) => void h.events.set(type, fn),
@@ -152,6 +153,34 @@ it('only required updates: the chip and a download the user starts still open it
   await status({ state: 'downloading', percent: 1, transferred: 1, total: 100, bytesPerSecond: 1 });
   await status({ state: 'downloaded', version: '1.0.19' });
   expect(shown()).toBe(true);
+});
+
+it('a download the user started is ready to install after the window was loaded again, until Later', async () => {
+  for (const choice of ['weekly', 'required']) {
+    h.choice = choice;
+    await restart();
+    await status({ state: 'downloading', percent: 1, transferred: 1, total: 100, bytesPerSecond: 1 });
+    await restart();
+    await status({ state: 'downloaded', version: '1.0.18' });
+    expect(shown()).toBe(true);
+    await later();
+    await restart();
+    await status({ state: 'downloaded', version: '1.0.18' });
+    expect(shown()).toBe(false);
+  }
+});
+
+it('an offer that went away takes its notice along: the next version follows the choice', async () => {
+  await offer('1.0.18');
+  await status({ state: 'not-available' });
+  await offer('1.0.19');
+  expect(shown()).toBe(false);
+  h.choice = 'required';
+  await act(async () => h.events.get(OPEN_UPDATE_EVENT)!());
+  expect(shown()).toBe(true);
+  await status({ state: 'not-available' });
+  await offer('1.0.20');
+  expect(shown()).toBe(false);
 });
 
 it('every update: Later hides that version until a restart, the next one shows at once', async () => {

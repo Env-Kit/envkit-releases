@@ -2633,7 +2633,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} tidak punya Xdebug. Instal paket Xdebug dari distribusi Anda untuk PHP ini (misalnya php-xdebug), lalu kembali ke sini.",
       },
       updates: {
-        hint: 'EnvKit memeriksa rilis baru di GitHub. Pembaruan bersifat opsional — aplikasi tetap berfungsi penuh secara offline dan tidak pernah memperbarui diri tanpa persetujuan Anda.',
+        hint: 'EnvKit memeriksa rilis baru di GitHub. Aplikasi tetap berfungsi penuh secara offline, dan hanya pembaruan wajib yang diinstal tanpa persetujuan Anda.',
         currentVersion: 'Versi saat ini',
         copyVersion: 'Salin versi',
         versionCopied: 'Disalin: {{text}}',
