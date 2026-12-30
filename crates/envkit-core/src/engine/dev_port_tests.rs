@@ -67,6 +67,37 @@ async fn a_dev_server_cannot_take_the_port_of_a_running_service() {
     assert_eq!(e.new_dev_port_problem(&e.config.get(), "app", port), None);
 }
 
+/// Start on Site → Run sends the whole form, where a command line that is no script shows as an
+/// empty script. The folders don't exist: what is stored is what the start was given.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_runs_the_command_line_that_was_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = crate::test_engine::engine(tmp.path());
+    let port = 43140;
+    let form = |script: &str| json!({ "enabled": true, "port": port, "script": script, "runtime": "node" });
+    for (framework, kept, script, runs) in [
+        ("laravel-go", "laravel dev", "", Some("laravel dev")),
+        ("node", "./serve.sh", "", Some("./serve.sh")),
+        // A script typed, or the shown one cleared, is a choice.
+        ("node", "./serve.sh", "watch", None),
+        ("node", "npm run serve", "", None),
+    ] {
+        e.config
+            .update(|c| {
+                c.sites = vec![Site { name: "app".into(), root: tmp.path().join("app"), framework: Some(framework.into()), saved_dev: Some(SavedDev { port: Some(port), command: kept.into() }), ..Default::default() }];
+                Ok(())
+            })
+            .unwrap();
+        e.set_dev_server_patch("app", form(script).as_object().unwrap()).await.unwrap();
+        let site = e.config.get().sites[0].clone();
+        assert_eq!(site.proxy_port, Some(port), "{kept}");
+        match runs {
+            Some(command) => assert_eq!((site.command.as_deref(), site.classic_dev), (Some(command), None), "{kept}"),
+            None => assert_eq!(site.classic_dev.map(|cd| cd.script.unwrap_or_default()).as_deref(), Some(script), "{kept}"),
+        }
+    }
+}
+
 /// The settings saved while "Start with the site" is off: kept on disk for turning it on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dev_server_that_is_off_keeps_what_is_saved() {
