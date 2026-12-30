@@ -2380,6 +2380,8 @@ export default {
         installed: 'Terinstal',
         notInstalled: 'Belum terinstal',
         checking: 'memeriksa…',
+        checkFailed: "Tidak dapat memeriksa",
+        retry: "Coba lagi",
         save: 'Simpan',
       },
       paths: {

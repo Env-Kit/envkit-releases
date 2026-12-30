@@ -45,6 +45,7 @@ import { ServiceLogo } from '@/components/ServiceLogo';
 import { useSeenAfterVisit, useSeenFeature } from '@/lib/seen-feature';
 import type { BuildToolsStatus } from '@shared/laravel-rust';
 import { ghDetail } from '../lib/gh-detail';
+import { buildToolsUnanswered } from '@/lib/build-tools-view';
 import { globalToolShowsUpdate } from '@/lib/global-tool-update';
 import { SectionNav } from '@/components/ui/SectionNav';
 import { useAction } from '@/lib/action';
@@ -1528,12 +1529,17 @@ function BuildToolsRow() {
   const api = envkit.buildTools!;
   const seen = useSeenFeature('feat-build-tools');
   const [status, setStatus] = useState<BuildToolsStatus | null>(null);
+  const [unanswered, setUnanswered] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const check = async () => {
+    setChecking(true);
+    const s = await api.status().catch(() => null);
+    if (s) setStatus(s);
+    setUnanswered(buildToolsUnanswered(s));
+    setChecking(false);
+  };
   useEffect(() => {
-    let live = true;
-    void api.status().then((s) => live && setStatus(s)).catch(() => undefined);
-    return () => {
-      live = false;
-    };
+    void check();
     // api is a stable bridge handle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1548,8 +1554,9 @@ function BuildToolsRow() {
       mark="globalTools"
       name={status ? t('settings.cli.buildTools', { name: status.label }) : t('settings.cli.buildTools', { name: '' })}
       api={{ status: api.status, install: api.install, onProgress: api.onProgress }}
-      installed={status?.installed ?? null}
-      onInstalledChange={() => void api.status().then(setStatus).catch(() => undefined)}
+      installed={unanswered ? null : (status?.installed ?? null)}
+      onInstalledChange={() => void check()}
+      recheck={unanswered ? { busy: checking, run: () => void check() } : undefined}
       metaLabel={meta}
       missingHint={status && !status.installable ? status.hint : undefined}
       badge={!seen.seen ? <NewDot title={t('nav.newFeature')} /> : undefined}
@@ -1599,8 +1606,8 @@ function GitBashContextMenuRow({
 }
 
 interface CliToolApi {
-  status: () => Promise<{ installed: boolean }>;
-  install: () => Promise<{ installed: boolean }>;
+  status: () => Promise<{ installed: boolean | null }>;
+  install: () => Promise<{ installed: boolean | null }>;
   onProgress: (callback: (message: string) => void) => () => void;
 }
 
@@ -1612,6 +1619,7 @@ function ToolRow({
   mark,
   name,
   installed,
+  checkFailed = false,
   detail,
   detailTone = 'muted',
   action,
@@ -1621,6 +1629,8 @@ function ToolRow({
   mark: ToolMarkId;
   name: string;
   installed: boolean | null;
+  /** The check ended without an answer: `installed` stays null, but nothing is running. */
+  checkFailed?: boolean;
   detail?: ReactNode;
   detailTone?: 'muted' | 'warning';
   action: ReactNode;
@@ -1638,7 +1648,7 @@ function ToolRow({
             <span dir="auto" className="min-w-0 break-words text-sm font-semibold text-foreground">{name}</span>
             {badge}
             {installed === null ? (
-              <span className="text-xs text-text-muted">{t('settings.common.checking')}</span>
+              <span className="text-xs text-text-muted">{t(checkFailed ? 'settings.common.checkFailed' : 'settings.common.checking')}</span>
             ) : (
               <StatusPill state={installed ? 'ready' : 'notSetUp'}>
                 {installed ? t('settings.common.installed') : t('settings.common.notInstalled')}
@@ -1663,6 +1673,7 @@ function CliToolRow({
   api,
   installed,
   onInstalledChange,
+  recheck,
   versionLabel,
   metaLabel,
   metaWarning = false,
@@ -1676,6 +1687,8 @@ function CliToolRow({
   api: CliToolApi;
   installed: boolean | null;
   onInstalledChange: (installed: boolean) => void;
+  /** The last check had no answer: the row offers another one in place of the install. */
+  recheck?: { busy: boolean; run: () => void };
   versionLabel?: string;
   metaLabel?: string;
   metaWarning?: boolean;
@@ -1708,8 +1721,8 @@ function CliToolRow({
     setProgress('');
     try {
       const result = await api.install();
-      onInstalledChange(result.installed);
-      toast.success(t('settings.cli.installedToast', { name }));
+      onInstalledChange(result.installed === true);
+      if (result.installed === true) toast.success(t('settings.cli.installedToast', { name }));
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -1724,11 +1737,16 @@ function CliToolRow({
       mark={mark}
       name={name}
       installed={installed}
+      checkFailed={!!recheck && !recheck.busy}
       badge={badge}
       detail={missingHint && installed === false ? missingHint : progress || metaLabel || versionLabel}
       detailTone={!progress && metaWarning ? 'warning' : 'muted'}
       action={
-        missingHint ? undefined :
+        recheck ? (
+          <Button size="sm" variant="ghost" busy={recheck.busy} disabled={busy} aria-label={`${t('settings.common.retry')} ${name}`} onClick={recheck.run}>
+            {t('settings.common.retry')}
+          </Button>
+        ) : missingHint ? undefined :
         <Button
           size="sm"
           variant={installed === false || primaryActionLabel ? 'primary' : 'ghost'}

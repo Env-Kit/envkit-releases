@@ -2420,6 +2420,8 @@ export default {
         installed: 'Installed',
         notInstalled: 'Not installed',
         checking: 'checking…',
+        checkFailed: "Couldn't check",
+        retry: "Retry",
         save: 'Save',
       },
       paths: {

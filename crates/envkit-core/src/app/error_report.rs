@@ -229,6 +229,9 @@ fn shown_answer_benign(text: &str) -> bool {
             regex::escape(crate::databases::db_snapshots::MYSQL_EXISTING_TABLE_HINT.trim()),
             // macOS privacy protection on a site's folder.
             format!(r"\(os error 1\){}$", regex::escape(crate::sites::site_env::MAC_PRIVACY_NOTE)),
+            // Laravel for Rust without the system's C compiler: the answer has the command.
+            format!(r"{p}(?:Build tools failed: )?{}", regex::escape(crate::services::build_tools::LINUX_HINT)),
+            format!(r"{p}(?:Build tools failed: )?{}", regex::escape(crate::services::build_tools::XCODE_HINT)),
             // A download that failed on the connection at every source,
             // and Switch back's download cut the same way. (nvm-windows' setup says it with a capital.)
             format!(r"[Cc]ould not download [^\n]*{}", regex::escape(crate::services::installer::NETWORK_HINT)),
@@ -1659,6 +1662,16 @@ then something broke"));
     }
 
     /// Filtered answers as programs really word them, and near misses that stay reported.
+    #[test]
+    fn laravel_for_rust_without_a_c_compiler_is_benign_with_its_next_step() {
+        // A real message: it doesn't say what to do.
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: laravel new failed: laravel new exited with code 1: error: linker `cc` not found\n|\n= note: No such file or directory (os error 2)\nerror: linker `cc` not found\n|\n= note: No such file or directory (os error 2)\nerror: linker `cc` not found\n|\n= note: No such file or directory (os error 2)\nerror: could not compile `quote` (build script) due to 1 previous error\nerror: could not compile `proc-macro2` (build script) due to 1 previous error\nerror: could not compile `libc` (build script) due to 1 previous error"));
+        for hint in [crate::services::build_tools::LINUX_HINT, crate::services::build_tools::XCODE_HINT] {
+            assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: Build tools failed: {hint}")), "{hint}");
+            assert!(is_benign(&format!("Error occurred in handler for 'envkit:buildTools:install': Error: {hint}")), "{hint}");
+        }
+    }
+
     #[test]
     fn answers_only_the_user_can_act_on_are_benign() {
         for m in [

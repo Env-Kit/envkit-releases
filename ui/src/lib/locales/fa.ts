@@ -2419,6 +2419,8 @@ export default {
         installed: 'نصب‌شده',
         notInstalled: 'نصب نشده',
         checking: 'در حال بررسی…',
+        checkFailed: "بررسی ممکن نشد",
+        retry: "تلاش دوباره",
         save: 'ذخیره',
       },
       paths: {

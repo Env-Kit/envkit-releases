@@ -7,6 +7,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { ServiceLogo } from '@/components/ServiceLogo';
 import { StepList, useProgressLines } from '@/components/LaravelSetup';
 import { envkit } from '@/lib/envkit';
+import { shownBuildTools } from '@/lib/build-tools-view';
 import { siteAuthority } from '@/lib/site-url';
 import { useStore } from '@/lib/store';
 import { filterRoutes, methodTone, parseRustRoutes, shownMethods, type RustRoute } from '@/lib/laravel-rust-routes';
@@ -170,7 +171,7 @@ function ReadyChip({ ready, label, title }: { ready: boolean; label: string; tit
  */
 function Toolchain({ plan, spec }: { plan: CreatePlan; spec: LangSpec }) {
   const { t } = useTranslation();
-  const bt = 'buildTools' in plan && plan.buildTools.needed ? plan.buildTools.status : null;
+  const bt = 'buildTools' in plan ? shownBuildTools(plan.buildTools) : null;
   const rt = runtimeOf(plan);
   const rustSentence = rt.found ? t(spec.found, { version: rt.version }) : t(spec.willInstall, { min: rt.min });
   const cliSentence = plan.cli.found ? t('laravelRust.cliFound') : t('laravelRust.cliWillInstall', { version: plan.cli.version });
@@ -179,7 +180,7 @@ function Toolchain({ plan, spec }: { plan: CreatePlan; spec: LangSpec }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <ReadyChip ready={rt.found} label={rt.found ? `${spec.runtime} ${rt.version}` : `${spec.runtime} ${rt.min}+`} title={rustSentence} />
         <ReadyChip ready={plan.cli.found} label="Laravel CLI" title={cliSentence} />
-        {bt && <ReadyChip ready={bt.installed} label={bt.label} title={bt.installed ? t('laravelRust.buildToolsReady', { name: bt.label }) : ''} />}
+        {bt && <ReadyChip ready={bt.installed === true} label={bt.label} title={bt.installed ? t('laravelRust.buildToolsReady', { name: bt.label }) : ''} />}
         <ReadyChip ready={plan.node} label="Node.js" title={plan.node ? 'Node.js' : t('laravelRust.nodeWillInstall')} />
       </div>
       {(!rt.found || !plan.cli.found || (bt && !bt.installed) || !plan.node) && (
