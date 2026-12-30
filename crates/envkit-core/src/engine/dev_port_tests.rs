@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::settings::config::Site;
+use crate::settings::config::{SavedDev, Site};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dev_server_takes_any_port_nothing_of_envkits_has() {
@@ -65,4 +65,64 @@ async fn a_dev_server_cannot_take_the_port_of_a_running_service() {
     assert!(e.new_dev_port_problem(&e.config.get(), "app", port).is_some());
     e.supervisor.stop("mailpit").await.unwrap();
     assert_eq!(e.new_dev_port_problem(&e.config.get(), "app", port), None);
+}
+
+/// The settings saved while "Start with the site" is off: kept on disk for turning it on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dev_server_that_is_off_keeps_what_is_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = crate::test_engine::engine(tmp.path());
+    let saved = |port: u16, command: &str| Some(SavedDev { port: Some(port), command: command.into() });
+    let vite = |port: u16| crate::services::node_runtime::dev_command("vite", port);
+    e.config
+        .update(|c| {
+            let site = |name: &str, framework: &str| Site { name: name.into(), root: tmp.path().join(name), framework: Some(framework.into()), ..Default::default() };
+            c.sites.push(site("app", "node"));
+            c.sites.push(Site { saved_dev: saved(3000, &vite(3000)), ..site("cloned", "vite") });
+            c.sites.push(Site { saved_dev: saved(3001, "./serve.sh"), ..site("own", "node") });
+            c.sites.push(Site { proxy_port: Some(18003), command: Some("node b.js".into()), ..site("other", "node") });
+            c.sites.push(Site { proxy_port: Some(18004), ..site("forwarded", "node") });
+            c.sites.push(site("go", "laravel-go"));
+            Ok(())
+        })
+        .unwrap();
+    let save = async |name: &str, patch: serde_json::Value| e.set_dev_server_patch(name, patch.as_object().unwrap()).await;
+    // As the file has it: what a later start of EnvKit reads.
+    let stored = |name: &str| {
+        let sites: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(e.data.root().join("sites.json")).unwrap()).unwrap();
+        sites.into_iter().find(|s| s["name"] == name).unwrap()["dev_server"].clone()
+    };
+
+    // Site → Run sends all three fields, and `enabled` only for one that is on.
+    save("app", json!({ "port": 43123, "script": "", "runtime": "node" })).await.unwrap();
+    assert_eq!(stored("app"), json!({ "enabled": false, "port": 43123 }));
+    save("app", json!({ "port": 43123, "script": "serve", "runtime": "bun" })).await.unwrap();
+    assert_eq!(stored("app"), json!({ "enabled": false, "port": 43123, "script": "serve", "runtime": "bun" }));
+    // One field, with the switch named: the others stay. An empty port is a free one at the start.
+    save("app", json!({ "enabled": false, "port": 43124 })).await.unwrap();
+    assert_eq!(stored("app"), json!({ "enabled": false, "port": 43124, "script": "serve", "runtime": "bun" }));
+    save("app", json!({ "port": null })).await.unwrap();
+    assert_eq!(stored("app"), json!({ "enabled": false, "script": "serve", "runtime": "bun" }));
+    save("app", json!({ "port": 43125, "script": "dev -- --host ::", "runtime": "node" })).await.unwrap();
+    assert_eq!(stored("app"), json!({ "enabled": false, "port": 43125, "script": "npm run dev -- --host ::", "command": "npm run dev -- --host ::" }));
+
+    // A command line that is kept stays, and one EnvKit made follows the port.
+    save("cloned", json!({ "port": 43126, "script": "", "runtime": "node" })).await.unwrap();
+    assert_eq!(stored("cloned"), json!({ "enabled": false, "port": 43126, "script": vite(43126), "command": vite(43126) }));
+    save("own", json!({ "port": 43127 })).await.unwrap();
+    assert_eq!(stored("own"), json!({ "enabled": false, "port": 43127, "script": "./serve.sh", "command": "./serve.sh" }));
+
+    // What can't be used or kept is refused, and changes nothing.
+    let taken = save("own", json!({ "port": 18003 })).await.unwrap_err();
+    assert!(taken.starts_with("port 18003 can't be used for a dev server"), "{taken}");
+    assert_eq!(stored("own")["port"], 43127);
+    for (site, says) in [("forwarded", "forwards to port 18004"), ("go", "Prepare the site first")] {
+        let why = save(site, json!({ "port": 43128 })).await.unwrap_err();
+        assert!(why.contains(says) && crate::app::error_report::is_benign(&why), "{why}");
+    }
+    assert!(e.config.get().sites.iter().all(|s| s.name == "other" || s.command.is_none()), "nothing was turned on");
+
+    // Turned off and changed at once.
+    save("other", json!({ "enabled": false, "port": 43129 })).await.unwrap();
+    assert_eq!(stored("other"), json!({ "enabled": false, "port": 43129, "script": "node b.js", "command": "node b.js" }));
 }

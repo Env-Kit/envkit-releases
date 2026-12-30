@@ -253,6 +253,9 @@ fn shown_answer_benign(text: &str) -> bool {
             // on reverse-proxy sites, so the same words from its own ops still report.
             r"^Error occurred in handler for 'envkit:set_dev_server': Error: enabled must be true or false$".to_string(),
             r"^Error occurred in handler for 'envkit:set_site_proxy_port': Error: Only reverse-proxy sites have a target port\.$".to_string(),
+            // A dev server's settings on a site that has none to set up yet: the message says what to do.
+            r"forwards to port \d+, where a server EnvKit doesn't run answers\. Turn its dev server on".to_string(),
+            r"has no dev server yet\. Prepare the site first ".to_string(),
             // MCP open_app with a page that isn't one of the window's pages
             // ("settings/https"). The agent gets the list back. Only the MCP channel.
             r#"^Error occurred in handler for 'envkit:open_app': Error: unknown page "[^"\n]*" — use one of: [a-z, ]+$"#.to_string(),

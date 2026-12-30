@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
 use crate::os::ca::LocalCa;
-use crate::settings::config::{Config, ConfigStore, Site};
+use crate::settings::config::{Config, ConfigStore, SavedDev, Site};
 use crate::settings::manifest::{self, Manifest};
 use crate::base::paths::DataDir;
 use crate::services::render;
@@ -2525,6 +2525,25 @@ fn clone_note(code: &str, message: &str) -> Value {
     json!({ "code": code, "message": message })
 }
 
+/// A site's dev server as it is stored.
+#[derive(Clone)]
+enum DevRecord {
+    /// A script name and its runtime, in classic's shape.
+    Classic(crate::settings::config::ClassicDev),
+    /// A command line of this build's own.
+    Own(SavedDev),
+}
+
+impl DevRecord {
+    /// Kept on `site` while its dev server is off.
+    fn keep(self, site: &mut Site) {
+        (site.classic_dev, site.saved_dev) = match self {
+            DevRecord::Classic(cd) => (Some(cd), None),
+            DevRecord::Own(own) => (None, Some(own)),
+        };
+    }
+}
+
 fn dev_port_problem(cfg: &Config, name: &str, p: u16) -> Option<String> {
     let taken = crate::settings::config::Ports::NAMES.iter().filter_map(|n| cfg.ports.by_name(n)).chain(cfg.php_ports.values().copied()).chain(cfg.sites.iter().filter(|s| s.name != name).filter_map(|s| s.proxy_port)).any(|t| t == p);
     (p < DEV_PORT_MIN || taken).then(|| dev_port_taken(p))
@@ -4182,6 +4201,8 @@ impl Engine {
             // A dev server in classic's shape (Site → Run shows its script and runtime, and a
             // turned-off one's saved port), and whether it runs here (classic's shouldRunDevServer).
             v["classicDev"] = json!(s.classic_dev);
+            // A turned-off dev server with a command line of this build's own.
+            v["savedDev"] = json!(s.saved_dev);
             // `command` stays the shell line the dev server runs (`npm run dev`, Vite's own
             // binary), as MCP clients read it; classic's script name is classicDev.script. One
             // that can't launch (no such script) keeps the stored name.
@@ -11787,14 +11808,15 @@ impl Engine {
         Box::pin(self.set_dev_server_with(lock, name, port, command, None)).await
     }
 
-    /// `set_dev_server`, with `classic` the dev server in classic's shape (Electron's
-    /// setSiteDevServer patch: a script name, its runtime) that the launch builds the command
-    /// for, instead of a command line of this build's own.
+    /// `set_dev_server`, with `record` what is stored: with a command, the dev server in classic's
+    /// shape (Electron's setSiteDevServer patch: a script name, its runtime) that the launch
+    /// builds the command for, instead of a command line of this build's own; without one, what
+    /// is kept for turning on again, instead of what ran.
     ///
     /// `lock` is `apply_lock`, held until the start is queued and not while the server comes up. A
     /// later save of the site replaces a start under way: it ends that one first, which is then
     /// answered as stopped.
-    async fn set_dev_server_with(&self, lock: tokio::sync::MutexGuard<'_, ()>, name: &str, port: Option<u16>, command: Option<&str>, classic: Option<crate::settings::config::ClassicDev>) -> Result<Value, String> {
+    async fn set_dev_server_with(&self, lock: tokio::sync::MutexGuard<'_, ()>, name: &str, port: Option<u16>, command: Option<&str>, record: Option<DevRecord>) -> Result<Value, String> {
         let cfg = self.config.get();
         let before = cfg.sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("no site named {name:?}"))?;
         if let Some(e) = port.and_then(|p| dev_port_problem(&cfg, name, p)) {
@@ -11806,12 +11828,16 @@ impl Engine {
         }
         // The old dev server stops first, so its port is free for the new one.
         self.supervisor.remove(&dev_unit(name)).await?;
+        let classic = match (&command, &record) {
+            (Some(_), Some(DevRecord::Classic(cd))) => Some(cd.clone()),
+            _ => None,
+        };
         self.config.update_site(name, |s| {
             // A command of this build's own turned off is kept for turning on again; any dev
             // server set clears it.
             s.saved_dev = match (&command, &s.command, &s.classic_dev) {
                 (Some(_), _, _) => None,
-                (None, Some(old), None) if !old.trim().is_empty() => Some(crate::settings::config::SavedDev { port: s.proxy_port, command: old.clone() }),
+                (None, Some(old), None) if !old.trim().is_empty() => Some(SavedDev { port: s.proxy_port, command: old.clone() }),
                 (None, _, _) => s.saved_dev.take(),
             };
             s.proxy_port = port;
@@ -11824,6 +11850,9 @@ impl Engine {
                 (None, Some(cd)) => Some(crate::settings::config::ClassicDev { enabled: false, ..cd }),
                 (None, None) => None,
             };
+            if let (None, Some(kept)) = (&command, record) {
+                kept.keep(s);
+            }
             Ok(())
         }).map_err(|e| e.to_string())?;
         let store = self.config.clone();
@@ -11856,7 +11885,8 @@ impl Engine {
     /// the shell line from them at start (`npm run <script>` with the site's package manager,
     /// `bun run --bun <script>`, `deno task <script>`, a framework's own binary); a command line
     /// of this build's own, edited without either, stays that command, and one EnvKit made for
-    /// the old port follows the new one. `mode`, `build_script`, `start_script`, `output_dir`
+    /// the old port follows the new one. On one that is off, or with `enabled` false, a port,
+    /// script or runtime is kept for turning it on. `mode`, `build_script`, `start_script`, `output_dir`
     /// (empty clears) and `prod_port` (null clears) are stored for production serving, after the
     /// port is checked, so a refused patch saves nothing.
     pub async fn set_dev_server_patch(&self, name: &str, patch: &serde_json::Map<String, Value>) -> Result<Value, String> {
@@ -11946,17 +11976,46 @@ impl Engine {
         // Hyde's preview is never a package.json script (classic's shape).
         let own = own.or_else(|| hyde.then(|| (crate::sites::hyde::SERVE.to_string(), site.proxy_port)));
         let keep_own = own.is_some() && script.is_none() && runtime.is_none();
+        // What is stored on `port`, running or kept.
+        let record = |on: bool, keep_own: bool, port: Option<u16>| -> DevRecord {
+            if !dev_args.is_empty() {
+                return DevRecord::Own(SavedDev { port, command: format!("npm run {} -- {}", script.as_deref().unwrap_or("dev"), dev_args.join(" ")) });
+            }
+            if let (true, Some(p)) = (keep_own, port) {
+                // A command EnvKit made for the old port follows the new one.
+                let command = match &own {
+                    Some((c, Some(old))) if *c == crate::services::node_runtime::dev_command(&framework, *old) => crate::services::node_runtime::dev_command(&framework, p),
+                    Some((c, _)) if !c.trim().is_empty() => c.clone(),
+                    _ => crate::services::node_runtime::dev_command(&framework, p),
+                };
+                return DevRecord::Own(SavedDev { port, command });
+            }
+            let saved = site.classic_dev.as_ref();
+            DevRecord::Classic(crate::settings::config::ClassicDev {
+                enabled: on,
+                port,
+                script: match &script {
+                    Some(s) => Some(s.clone()).filter(|s| !s.is_empty()),
+                    None => saved.and_then(|cd| cd.script.clone()),
+                },
+                runtime: match &runtime {
+                    Some(r) => Some(r.clone()).filter(|r| r != "node"),
+                    None => saved.and_then(|cd| cd.runtime.clone()),
+                },
+            })
+        };
         // The port, settled and checked before anything is saved: the one given, the running
         // one, else the one kept when it was turned off while it is still free (EnvKit's, another
         // site's or the OS's = a free one instead), else a free one (classic's range for its shape).
         let saved_port = if keep_own { own.as_ref().and_then(|o| o.1) } else { site.classic_dev.as_ref().and_then(|cd| cd.port) };
+        let known = |p: u16| [site.proxy_port, site.classic_dev.as_ref().and_then(|cd| cd.port), site.saved_dev.as_ref().and_then(|sd| sd.port)].contains(&Some(p));
         let new_port = turn_on.then(|| {
             let cfg = self.config.get();
             match port {
                 // A new port: any free one, as a project's own script may listen on a port of its
                 // choice (Next.js on 3000). The port the site already has (Site → Run resends it
                 // with every save) is only checked as before.
-                Some(Some(p)) if ![site.proxy_port, site.classic_dev.as_ref().and_then(|cd| cd.port), site.saved_dev.as_ref().and_then(|sd| sd.port)].contains(&Some(p)) => self.new_dev_port_problem(&cfg, name, p).map_or(Ok(p), Err),
+                Some(Some(p)) if !known(p) => self.new_dev_port_problem(&cfg, name, p).map_or(Ok(p), Err),
                 Some(Some(p)) => dev_port_problem(&cfg, name, p).map_or(Ok(p), Err),
                 Some(None) => self.free_dev_port_for(name, !keep_own),
                 None => match site.proxy_port.filter(|_| running).or(saved_port.filter(|p| dev_port_problem(&cfg, name, *p).is_none() && !crate::base::process::port_in_use(*p))) {
@@ -11964,6 +12023,30 @@ impl Engine {
                     None => self.free_dev_port_for(name, !keep_own),
                 },
             }
+        }).transpose()?;
+        // Off, or being turned off: kept for turning on, and nothing starts.
+        let kept = (!turn_on && changes_dev).then(|| {
+            if !running {
+                if let Some(p) = site.proxy_port {
+                    return Err(format!("{name} forwards to port {p}, where a server EnvKit doesn't run answers. Turn its dev server on to change these settings."));
+                }
+                if crate::services::not_ready_page::reason(&site) == Some(crate::services::not_ready_page::Reason::Prepare) {
+                    return Err(format!("{name} has no dev server yet. Prepare the site first (Sites → {name}), then change its dev server."));
+                }
+            }
+            // The form sends every field it shows: no script and Node.js is "nothing chosen", which
+            // leaves a kept command line as it is.
+            let keep_own = keep_own || (own.is_some() && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"));
+            let port = match port {
+                Some(Some(p)) if !known(p) => Some(self.new_dev_port_problem(&self.config.get(), name, p).map_or(Ok(p), Err)?),
+                Some(Some(p)) => Some(p),
+                // A free one: a command line can hold its port, so it gets that now; a script gets
+                // it when it is turned on.
+                Some(None) if keep_own && dev_args.is_empty() => Some(self.free_dev_port_for(name, false)?),
+                Some(None) => None,
+                None => site.proxy_port.filter(|_| running).or(own.as_ref().and_then(|o| o.1)).or(site.classic_dev.as_ref().and_then(|cd| cd.port)),
+            };
+            Ok(record(false, keep_own, port))
         }).transpose()?;
 
         // Production serving fields, stored as they are.
@@ -11989,38 +12072,27 @@ impl Engine {
                 .map_err(|e| e.to_string())?;
         }
 
+        if let Some(kept) = kept.clone().filter(|_| !running) {
+            self.config
+                .update_site(name, |s| {
+                    kept.keep(s);
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?;
+        }
+
         if enabled == Some(false) {
             if running {
-                Box::pin(self.set_dev_server_with(lock, name, None, None, None)).await?;
+                Box::pin(self.set_dev_server_with(lock, name, None, None, kept)).await?;
             }
         } else if let Some(new_port) = new_port {
-            if !dev_args.is_empty() {
-                let command = format!("npm run {} -- {}", script.as_deref().unwrap_or("dev"), dev_args.join(" "));
-                Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&command), None)).await?;
-                return Ok(self.sites_json(&self.config.get()));
-            }
-            if !keep_own {
-                let saved = site.classic_dev.clone();
-                let script = match script {
-                    Some(s) => Some(s).filter(|s| !s.is_empty()),
-                    None => saved.as_ref().and_then(|cd| cd.script.clone()),
-                };
-                let runtime = match runtime {
-                    Some(r) => Some(r).filter(|r| r != "node"),
-                    None => saved.as_ref().and_then(|cd| cd.runtime.clone()),
-                };
-                let placeholder = script.clone().unwrap_or_else(|| "dev".into());
-                let cd = crate::settings::config::ClassicDev { enabled: true, port: Some(new_port), script, runtime };
-                Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&placeholder), Some(cd))).await?;
-                return Ok(self.sites_json(&self.config.get()));
-            }
-            // A command EnvKit made for the old port follows the new one.
-            let command = match own {
-                Some((c, Some(old))) if c == crate::services::node_runtime::dev_command(&framework, old) => crate::services::node_runtime::dev_command(&framework, new_port),
-                Some((c, _)) if !c.trim().is_empty() => c,
-                _ => crate::services::node_runtime::dev_command(&framework, new_port),
+            match record(true, keep_own, Some(new_port)) {
+                DevRecord::Own(own) => Box::pin(self.set_dev_server_with(lock, name, own.port, Some(&own.command), None)).await?,
+                DevRecord::Classic(cd) => {
+                    let placeholder = cd.script.clone().unwrap_or_else(|| "dev".into());
+                    Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&placeholder), Some(DevRecord::Classic(cd)))).await?
+                }
             };
-            Box::pin(self.set_dev_server_with(lock, name, Some(new_port), Some(&command), None)).await?;
         } else if extras {
             let (store, n) = (self.config.clone(), name.to_string());
             self.apply_and_reload(move || {
@@ -14681,7 +14753,7 @@ impl Engine {
             let port = self.free_dev_port();
             let command = crate::services::node_runtime::dev_command(framework, port);
             match self.config.update_site(&site_name, |s| {
-                s.saved_dev = Some(crate::settings::config::SavedDev { port: Some(port), command });
+                s.saved_dev = Some(SavedDev { port: Some(port), command });
                 Ok(())
             }) {
                 Ok(_) => notes.push(clone_note_dev_off()),
