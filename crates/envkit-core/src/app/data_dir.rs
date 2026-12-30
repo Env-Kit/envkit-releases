@@ -1279,9 +1279,12 @@ fn any_present(probes: impl IntoIterator<Item = std::io::Result<bool>>) -> std::
     failed.map_or(Ok(false), Err)
 }
 
+/// What marks [`unreadable_folder`]'s answer for the error reporter.
+pub(crate) const UNREADABLE_FOLDER: &str = "so it doesn't know whether EnvKit data is there.";
+
 /// The picked folder couldn't be looked at, so what it holds is unknown.
 pub(crate) fn unreadable_folder(target: &Path, e: &std::io::Error) -> String {
-    format!("EnvKit can't read {} ({e}), so it doesn't know whether EnvKit data is there. Check that your user may open that folder, then try again.", target.display())
+    format!("EnvKit can't read {} ({e}), {UNREADABLE_FOLDER} Check that your user may open that folder, then try again.", target.display())
 }
 
 /// useExistingDataDir's checks: the folder exists and looks like EnvKit data.
