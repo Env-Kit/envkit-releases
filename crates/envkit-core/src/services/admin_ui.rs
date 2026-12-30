@@ -621,7 +621,7 @@ fn mongo_express_prepare(config: std::sync::Arc<crate::settings::config::ConfigS
 }
 
 fn port_accepts(port: u16) -> bool {
-    std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).is_ok()
+    crate::base::loopback::connect(([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_ok()
 }
 
 /// Electron's ServiceStatus state for a unit: `starting` while pgAdmin runs but doesn't serve.
