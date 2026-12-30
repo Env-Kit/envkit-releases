@@ -42,7 +42,7 @@ import { Icon } from '@/components/Icon';
 import { trapTabIndex } from '@/components/ui/Modal';
 import { ToolMark, ToolTile, type ToolMarkId } from '@/components/tools/ToolMark';
 import { ServiceLogo } from '@/components/ServiceLogo';
-import { useSeenFeature } from '@/lib/seen-feature';
+import { useSeenAfterVisit, useSeenFeature } from '@/lib/seen-feature';
 import type { BuildToolsStatus } from '@shared/laravel-rust';
 import { ghDetail } from '../lib/gh-detail';
 import { globalToolShowsUpdate } from '@/lib/global-tool-update';
@@ -2013,6 +2013,7 @@ const EnvironmentSection = memo(function EnvironmentSection() {
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
   const [systemScope, setSystemScope] = useState(false);
   const [loading, setLoading] = useState(true);
+  const ghFeature = useSeenAfterVisit('feat-env-path-gh', envInfo.candidates.some((c) => c.id === 'gh:bin'));
 
   useEffect(() => {
     let cancelled = false;
@@ -2091,7 +2092,10 @@ const EnvironmentSection = memo(function EnvironmentSection() {
                 <span className="flex min-w-0 items-center gap-3">
                   <PathMark service={c.service} />
                   <span className="flex min-w-0 flex-col">
-                    <strong className="font-medium">{c.label}</strong>
+                    <span className="flex items-center gap-1.5">
+                      <strong className="font-medium">{c.label}</strong>
+                      {c.id === 'gh:bin' && !ghFeature.seen && <NewDot title={t('nav.newFeature')} />}
+                    </span>
                     <span dir="ltr" className="truncate font-mono text-xs text-text-muted" title={c.path}>{c.path}</span>
                   </span>
                 </span>

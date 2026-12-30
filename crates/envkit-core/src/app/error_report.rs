@@ -75,8 +75,12 @@ fn filters() -> &'static Filters {
 
 /// BENIGN_RE.test.
 pub fn is_benign(text: &str) -> bool {
+    // data_dir::unreadable_folder: a check that failed, whatever the system's reason in it says.
+    if text.contains(crate::app::data_dir::UNREADABLE_FOLDER) {
+        return false;
+    }
     let f = filters();
-    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || apache_custom_file_refusal(text) || port_held_benign(text) || start_failure_benign(text)
+    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || apache_custom_file_refusal(text) || port_held_benign(text) || database_step_benign(text) || start_failure_benign(text)
 }
 
 /// What the user typed or picked is wrong, and the window says what: a refused nginx value, a
@@ -119,6 +123,8 @@ fn user_input_benign(text: &str) -> bool {
             format!(r"{p}(?:MySQL|MariaDB) \S+ is not set up in EnvKit\."),
             // php_ini.
             format!(r"{p}[^\n]+: it is saved as UTF-16, so EnvKit left it alone\."),
+            // data_dir::check_existing: the picked folder. Electron's pattern has other wording.
+            format!(r"{p}That folder (?:does not exist\. Pick the data folder |doesn't look like an EnvKit data directory \()"),
         ];
         regex::Regex::new(&alts.map(|a| format!("(?:{a})")).join("|")).ok()
     })
@@ -152,6 +158,16 @@ fn port_held_benign(text: &str) -> bool {
         return false;
     };
     wrapper.find(text).is_some_and(|m| text[m.end()..].split("\n\n").all(|reason| held.is_match(reason)))
+}
+
+/// The Database step of a new or prepared site (`Engine::ensure_running`), stopped by a start that
+/// isn't reported on its own: the user's own server has the port.
+fn database_step_benign(text: &str) -> bool {
+    static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    let Some(step) = R.get_or_init(|| regex::Regex::new(r"^(?:Error occurred in handler for '[^'\n]*': Error: )?Database failed: (port \d+ is in use by [^\n]+)$").ok()) else {
+        return false;
+    };
+    step.captures(text).is_some_and(|c| is_benign(&c[1]))
 }
 
 /// A change that went through while its service then did not start ("The Redis settings are saved,
@@ -238,6 +254,8 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r"{p}[^\n]+: [\w.-]+/[\w.-]+ has no release [^\s]+ on GitHub$"),
             // A start refused because EnvKit is quitting.
             format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
+            // laravel_rust::console_error: the mailer the user's .env picks.
+            format!(r"{p}(?:[^\n:]+ failed: )?cargo exited with code -?\d+: (?s:.*)\n\nThe app's \.env picks a mailer the app doesn't have, so none of its commands start\. [^\n]+$"),
             // The AI agent's own account (also OpenCode's free tier used up).
             r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b)".to_string(),
             // Antivirus quarantining pgAdmin's Python, and a full disk.
@@ -298,10 +316,17 @@ fn caller_input_benign(text: &str) -> bool {
             on("sites:createWorktree|create_worktree_site", r"Git could not check out this branch: with the worktree's folder in front, a path in it is longer than [^\n]+\nTo allow long paths in this repository, [^\n]+: git config core\.longpaths true"),
             // A folder an agent guessed. From the window's own sites:add it pages.
             on("add_site", r"folder [^\n]+ does not exist"),
+            // site_root::Rule::refusal: a drive, EnvKit's data folder, a folder around it or the user's
+            // own folder picked as a site. The answer says why and what to pick. The ones that go by a list of names
+            // ("belongs to", "is a system folder") still page: a wrong entry there is EnvKit's.
+            on("sites:add|add_site", r"[^\n]+ (?:is a whole drive|is EnvKit's data folder|contains EnvKit's data folder \([^\n]+\)|is your user folder or contains it)\. [^\n]+, so it can't be a site\. Choose the project's own folder\."),
             // An agent's own calls through MCP; the answer names what to use (the window goes
             // through logs:tail and sites:setFramework, which still page).
             on("tail_log|read_log_range", r#""[^\n]*" is not a log name\. (?:This site's logs: |Use a `name` from )[^\n]+"#),
             on("set_site_framework", r"Unknown framework: [^\n]+ \(one of [^\n]+"),
+            // An agent's grant without a level EnvKit has; the answer names them. The window only
+            // offers those, so from its own db:createUser it still pages.
+            on("create_db_user|update_db_user", r#"Choose an access level for "[^\n]+"(?:\.|: "access" is "full" [^\n]+)"#),
             // Tinker through MCP on a site that isn't Laravel.
             on("tinker_eval", r"Not a Laravel project"),
             // Confirming a task without the commands the user agreed to: nothing ran, and the answer
@@ -314,6 +339,9 @@ fn caller_input_benign(text: &str) -> bool {
             on("list_mail|read_mail", r"Mailpit is not installed\. Install it with the install_service tool \(id .mailpit.\), then start it with start_service \(name .mailpit.\)\."),
             // Not runtimes, and the window never asks for them: a script on the daemon's socket.
             on("runtimeTool:info", r"Unknown runtime tool: (?:composer|mysql|git|php|node|nginx)"),
+            // No HTTPS at all is not a mode, and the window sends only the two that exist: a script on
+            // the daemon's socket. Any other value still pages.
+            on("sites:setSsl", r#"Unknown SSL mode: "(?:off|none|disabled)" \(local or letsencrypt\)"#),
             // A typed hostname with a character none may have.
             on("sites:setDomain|set_site_domain", r"Invalid hostname: [^\n]+\. A hostname has only letters, digits and dashes between its dots[^\n]*\."),
             // npm can't replace a pnpm/yarn in use.
@@ -856,6 +884,28 @@ mod tests {
         }
     }
 
+    /// The folder picked for "Use existing" is not a data folder. The texts come from the check
+    /// itself, so a new wording there can't bring the report back.
+    #[test]
+    fn a_picked_folder_without_envkit_data_is_benign() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ipc = |e: &str| format!("Error occurred in handler for 'envkit:settings:useExistingDataDir': Error: {e}");
+        for picked in [tmp.path().to_path_buf(), tmp.path().join("gone")] {
+            let e = crate::app::data_dir::check_existing(Path::new("current"), &picked).unwrap_err();
+            assert!(e.starts_with("That folder "), "{e}");
+            assert!(is_benign(&e) && is_benign(&ipc(&e)), "{e}");
+        }
+        assert!(is_benign(&ipc("That folder doesn't look like an EnvKit data directory (no config.toml, services, or certs). Pick the folder a previous install used, or use \"Move data directory\" to start fresh there.")));
+        // A folder that couldn't be looked at: what it holds is unknown.
+        // "(os error 5)" alone is benign; in this answer it is not.
+        for e in [std::io::Error::other("The request failed due to a fatal device hardware error."), std::io::Error::other("Access is denied. (os error 5)")] {
+            let e = crate::app::data_dir::unreadable_folder(Path::new("/home/me/envkit"), &e);
+            assert!(!is_benign(&e) && !is_benign(&ipc(&e)), "{e}");
+        }
+        // The folder EnvKit runs on lost its config: not something the user picked.
+        assert!(!is_benign(&ipc("/home/me/envkit doesn't look like an EnvKit data folder (no config.toml). Nothing was changed.")));
+    }
+
     /// A Custom config file with a line Apache can't read was reported as EnvKit's error; the same
     /// mistake in an nginx file was not.
     #[test]
@@ -1017,6 +1067,29 @@ exit status 1";
     }
 
     #[test]
+    fn a_folder_that_can_never_be_a_site_is_benign() {
+        let e = |op: &str, why: &str| is_benign(&format!("Error occurred in handler for 'envkit:{op}': Error: {why}"));
+        let drive = "D:\\ is a whole drive. Everything on it could be read at the site's address, so it can't be a site. Choose the project's own folder.";
+        assert!(e("sites:add", drive) && e("add_site", drive));
+        // The rule's own words, so that a new wording there fails here.
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("envkit");
+        std::fs::create_dir_all(data.join("certs")).unwrap();
+        let rule = crate::settings::site_root::Rule::new(&data);
+        let root = tmp.path().ancestors().last().unwrap();
+        for dir in [root, data.as_path(), tmp.path(), crate::base::paths::home_dir().as_path()] {
+            let why = rule.refusal(dir).unwrap();
+            assert!(e("sites:add", &why), "{why}");
+        }
+        // Refused by a list of names, which can be wrong: still reported. So is the same refusal
+        // from an operation where nobody picked a folder.
+        let why = rule.refusal(&data.join("certs")).unwrap();
+        assert!(!e("sites:add", &why), "{why}");
+        assert!(!e("sites:add", "C:\\Windows is a system folder, so it can't be a site. Choose the project's own folder."));
+        assert!(!e("settings:save", drive));
+    }
+
+    #[test]
     fn a_taken_site_name_is_benign() {
         // A real message: Sites → Add existing on a folder whose name a
         // site already has. The user sees the message, and only they can pick another name.
@@ -1057,6 +1130,17 @@ exit status 1";
         // A holder EnvKit names (possibly its own leftover) still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:mysql:restart': Error: port 3306 is in use by pid 4242 (/usr/sbin/mysqld)"));
         assert_eq!(crate::app::telemetry::start_failed_props("mysql", &crate::services::supervisor::port_held_reason(3306))["code"], "port_in_use");
+    }
+
+    /// createLaravel, createLaravelRust, createLaravelGo and their Prepare put the step before it.
+    #[test]
+    fn the_database_step_reports_a_held_port_as_the_start_does() {
+        let step = |why: &str| format!("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: Database failed: {why}");
+        assert!(is_benign(&step("port 5432 is in use by another program. Stop it, or pick another port in Settings → Ports.")));
+        assert!(is_benign(&step(&crate::services::supervisor::port_held_reason(3306))));
+        // A holder EnvKit names (possibly its own leftover), and any other failed start.
+        assert!(!is_benign(&step("port 5432 is in use by pid 4242 (/usr/lib/postgresql/16/bin/postgres)")));
+        assert!(!is_benign(&step("PostgreSQL did not start")));
     }
 
     #[test]
@@ -1175,6 +1259,7 @@ then something broke"));
             ("sites:gitRun", "A local branch \"main\" already exists and tracks origin/main, so sandbox/main can't be checked out under the same name. Switch to \"main\" instead."),
             ("add_site", "folder C:\\Users\\u\\Documents\\myblog does not exist"),
             ("runtimeTool:info", "Unknown runtime tool: composer"),
+            ("sites:setSsl", "Unknown SSL mode: \"off\" (local or letsencrypt)"),
             ("sites:laravelPrepare", "php artisan key:generate failed: TypeError \n\n  Cannot assign null to property App\\Services\\X::$apiToken of type string\n\n  at app\\Services\\X.php:36\n     32▕ "),
             ("sites:laravelPrepare", "php artisan migrate failed: INFO  Running migrations.  \n\n  2017_08_24_000000_modify_users_table ... 424.44ms FAIL\n\n   PDOException \n\n  There is no active transaction\n\n  at vendor/laravel/x.php:54"),
         ] {
@@ -1188,6 +1273,8 @@ then something broke"));
         for (ch, m) in [
             ("sites:setFramework", "Unknown framework: rust (one of laravel, generic)."),
             ("runtimeTool:info", "Unknown runtime tool: java"),
+            ("sites:setSsl", "Unknown SSL mode: \"lets-encrypt\" (local or letsencrypt)"),
+            ("sites:setSsl", "Unknown SSL mode: true (local or letsencrypt)"),
             ("sites:add", "folder C:\\x does not exist"),
             ("sites:laravelPrepare", "php artisan key:generate failed: TypeError \n\n  Unsupported operand types\n\n  at vendor/laravel/x.php:54"),
             ("node:pmInstall", "npm error code E404"),
@@ -1255,6 +1342,18 @@ then something broke"));
     }
 
     #[test]
+    fn a_mailer_a_laravel_rust_app_does_not_have_is_benign_with_its_next_step() {
+        let cargo = "cargo exited with code 1: the application's mailers are invalid: default mailer `smtp` isn't defined";
+        let said = crate::sites::laravel_rust::console_error(cargo.into());
+        for step in ["Writing .env failed: ", "migrate failed: ", ""] {
+            let ipc = format!("Error occurred in handler for 'envkit:sites:laravelRustPrepare': Error: {step}");
+            assert!(!is_benign(&format!("{ipc}{cargo}")), "without its next step");
+            assert!(is_benign(&format!("{ipc}{said}")), "{step}");
+        }
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:laravelRustPrepare': Error: migrate failed: cargo exited with code 101: thread 'main' panicked"));
+    }
+
+    #[test]
     fn a_dev_server_port_out_of_range_is_benign() {
         let m = crate::engine::dev_port_out_of_range(80);
         assert!(m.contains("Port 80 ") && m.contains("1024 to 65535"), "{m}");
@@ -1274,6 +1373,19 @@ then something broke"));
         // Anything else from these handlers still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:set_site_proxy_routes': Error: nginx -t failed: unknown directive"));
         assert!(!is_benign("Error occurred in handler for 'envkit:start_site_process': Error: Process is not enabled for this site, and the config could not be read"));
+    }
+
+    #[test]
+    fn an_agents_grant_without_an_access_level_is_benign() {
+        let e = |op: &str, why: &str| is_benign(&format!("Error occurred in handler for 'envkit:{op}': Error: {why}"));
+        let grants = serde_json::json!([{ "database": "shop" }]);
+        let now = crate::databases::db_users::checked_grants("mariadb", &grants, &[], |_| true).unwrap_err();
+        // The first one is what 1.0.17 and older say.
+        for why in ["Choose an access level for \"shop\".", now.as_str()] {
+            assert!(e("create_db_user", why) && e("update_db_user", why), "{why}");
+            assert!(!e("db:createUser", why) && !e("db:updateUser", why), "{why}");
+        }
+        assert!(!e("create_db_user", "The database server closed the connection"));
     }
 
     #[test]

@@ -678,7 +678,7 @@ impl Engine {
     }
 
     /// listEnvPathCandidates, in Electron's order (it is the PATH prepend order). Services this
-    /// build can't install (Meilisearch, PIE, gh, Cmder) never have a folder, so they never appear.
+    /// build can't install (Meilisearch, PIE, Cmder) never have a folder, so they never appear.
     pub fn env_candidates(&self) -> Vec<Candidate> {
         let mut c: Vec<Candidate> = vec![];
         let on = |id: &str| self.service_enabled(id);
@@ -793,6 +793,12 @@ impl Engine {
         if git["installed"] == true && !shadows {
             let d = crate::sites::git::dir(&self.data).join(if cfg!(windows) { "cmd" } else { "bin" });
             add(&mut c, "git:bin", "Git", "git", Some(&d));
+        }
+        // EnvKit's own copy only: a gh the user installed is on PATH by its own installer.
+        let gh = crate::os::windows_tools::gh_exe(&self.data);
+        // One that can't be read just now stays listed, or a sync would drop its ticked entry.
+        if crate::os::windows_tools::probe_exe(&gh).unwrap_or(true) {
+            add(&mut c, "gh:bin", "GitHub CLI", "gh", gh.parent());
         }
         c
     }

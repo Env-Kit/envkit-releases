@@ -351,6 +351,20 @@ pub fn is_locked_binary(output: &str) -> bool {
     output.contains("failed to remove file") && output.contains("os error 5")
 }
 
+/// What to do about [`mailer_missing`].
+pub const MAILER_HINT: &str = "The app's .env picks a mailer the app doesn't have, so none of its commands start. Set MAIL_MAILER in .env (in .env.example when there is no .env yet) to one it has (`log` writes mail to the app's log), then try again.";
+
+/// The app refused to start because MAIL_MAILER names a mailer it doesn't define: `smtp`, from a
+/// PHP Laravel .env or Mailpit's settings, which the framework has no transport for.
+pub fn mailer_missing(output: &str) -> bool {
+    output.contains("the application's mailers are invalid: default mailer `") && output.contains("` isn't defined")
+}
+
+/// An app command's error, with the next step when it is the user's MAIL_MAILER.
+pub fn console_error(e: String) -> String {
+    if mailer_missing(&e) { format!("{e}\n\n{MAILER_HINT}") } else { e }
+}
+
 // --- The terminal `laravel` wrapper (Windows) ------------------------------------------------
 //
 // Laravel CLI 0.3.0 on Windows runs every app command (`laravel migrate`, `laravel route:list`,
@@ -712,6 +726,14 @@ debug = "line-tables-only"
         assert!(is_windows_no_binary("{\"success\":false,\"error\":\"the application has no binary\"}"));
         assert!(is_compiling("   Compiling laravel-rust v0.1.3"));
         assert!(!is_compiling("    Finished `dev` profile"));
+    }
+
+    #[test]
+    fn a_mailer_the_app_does_not_have_says_what_to_change() {
+        let reported = "cargo exited with code 1: the application's mailers are invalid: default mailer `smtp` isn't defined";
+        assert_eq!(console_error(reported.into()), format!("{reported}\n\n{MAILER_HINT}"));
+        let other = "cargo exited with code 1: the application's mailers are invalid: mailer `ses` has no region";
+        assert_eq!(console_error(other.into()), other);
     }
 
     #[test]

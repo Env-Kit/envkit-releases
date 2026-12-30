@@ -153,7 +153,7 @@ fn start_handover(install: &Path, prepared: &Value, dir: &Path) -> Result<(), St
         let app = prepared["app"].as_str().ok_or("The classic EnvKit app is missing.")?;
         let script = dir.join("switch-back.sh");
         std::fs::write(&script, envkit_core::app::switch_back::macos_script(install, Path::new(app), pid)).map_err(|e| format!("{}: {e}", script.display()))?;
-        envkit_core::base::process::std_command("/bin/sh")
+        envkit_core::base::process::outliving_command("/bin/sh")
             .arg(&script)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
