@@ -2712,6 +2712,13 @@ export default {
         switchBackConfirm: 'EnvKit stops its services, downloads the newest classic EnvKit and installs it over this one. Your data stays in place.',
         switchBackWorking: 'Downloading classic EnvKit…',
         switchedNotice: 'You\'re on the new EnvKit. Switch back any time in Settings → Updates.',
+        notices: {
+          label: 'Tell me about',
+          all: 'Every update',
+          weekly: 'At most one update a week',
+          required: 'Only required updates',
+          hint: 'This is only about the notice that opens by itself. The version at the top always shows when there is an update. Required updates always show at once, and download and install by themselves.',
+        },
       },
       sharing: {
         hint: 'Sharing serves a local site publicly at a <name>.{{domain}} address through a Cloudflare tunnel EnvKit sets up for you \u2014 no account or configuration needed. The subdomain is reserved to this installation, so the same link works every time. Start it from a site\u2019s Share button.',

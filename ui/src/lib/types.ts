@@ -238,6 +238,8 @@ export interface AppConfig {
     free_hidden_window?: boolean;
     /** Settings → General → Tray icon (1.0.2). Unset = colour, monochrome on macOS. */
     tray_icon?: 'color' | 'mono';
+    /** Settings → General → Updates: which updates open the notice. Unset = all. */
+    update_notices?: 'all' | 'weekly' | 'required';
     reduce_effects?: boolean;
     supporter?: boolean;
     supporter_token?: string;

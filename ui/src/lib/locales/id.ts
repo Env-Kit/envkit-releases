@@ -2651,6 +2651,13 @@ export default {
         switchBackConfirm: 'EnvKit menghentikan layanannya, mengunduh EnvKit klasik terbaru, lalu memasangnya di atas versi ini. Data Anda tetap di tempatnya.',
         switchBackWorking: 'Mengunduh EnvKit klasik…',
         switchedNotice: 'Anda sekarang memakai EnvKit baru. Anda bisa kembali kapan saja di Pengaturan → Pembaruan.',
+        notices: {
+          label: 'Beri tahu saya tentang',
+          all: 'Setiap pembaruan',
+          weekly: 'Paling banyak satu pembaruan seminggu',
+          required: 'Hanya pembaruan wajib',
+          hint: 'Ini hanya mengatur pemberitahuan yang muncul sendiri. Versi di bagian atas selalu menunjukkan jika ada pembaruan. Pembaruan wajib selalu langsung ditampilkan, lalu diunduh dan diinstal otomatis.',
+        },
       },
       sharing: {
         hint: 'Berbagi menyajikan situs lokal secara publik di alamat <name>.{{domain}} melalui tunnel Cloudflare yang disiapkan EnvKit untuk Anda — tanpa akun atau konfigurasi. Subdomain dicadangkan untuk instalasi ini, jadi tautannya selalu sama. Mulai dari tombol Bagikan pada situs.',

@@ -48,6 +48,7 @@ import { envkit } from '@/lib/envkit';
 import { settingAvailable } from '@/lib/shell';
 import { startupCopyKeys } from '@/lib/startup-copy';
 import { updateErrorText } from '@/lib/update-error';
+import { UPDATE_NOTICE_CHOICES, updateNoticeChoice, type UpdateNoticeChoice } from '@/lib/update-notice-visibility';
 import { trayIconHintKey, trayIconStyle, type TrayIconStyle } from '@/lib/tray-icon-setting';
 import { track, trackSettingChange } from '@/lib/analytics';
 import { useStore } from '@/lib/store';
@@ -605,6 +606,43 @@ function TrayIconBlock() {
   );
 }
 
+/**
+ * Settings → General → Updates: which updates open the update notice by themselves
+ * (general.update_notices; unset = every update). Only the notice: the check, the version chip
+ * and the buttons here stay as they are, and a required update always shows.
+ */
+function UpdateNoticesField({ onUsed }: { onUsed: () => void }) {
+  const { t } = useTranslation();
+  const { runAction } = useAction();
+  const { config, refresh } = useStore();
+  const value = updateNoticeChoice(config?.general?.update_notices);
+  return (
+    <div className="mt-4 border-t border-border/50 pt-3">
+      <p className="mb-2 text-sm font-medium text-foreground">{t('settings.updates.notices.label')}</p>
+      <Dropdown<UpdateNoticeChoice>
+        className="max-w-sm"
+        ariaLabel={t('settings.updates.notices.label')}
+        value={value}
+        options={UPDATE_NOTICE_CHOICES.map((c) => ({ value: c, label: t(`settings.updates.notices.${c}`) }))}
+        onChange={(next) => {
+          onUsed();
+          if (next === value) return;
+          void runAction({
+            key: 'update-notices',
+            label: t('settings.updates.notices.label'),
+            successToast: false,
+            run: async () => {
+              await envkit.settings.save({ general: { update_notices: next } });
+              await refresh();
+            },
+          });
+        }}
+      />
+      <p className="mt-2 text-xs text-text-muted">{t('settings.updates.notices.hint')}</p>
+    </div>
+  );
+}
+
 /** Language, about links, and updates — one General tab. */
 function GeneralSection() {
   const { t } = useTranslation();
@@ -622,6 +660,7 @@ function GeneralSection() {
   const [canSwitchBack, setCanSwitchBack] = useState(false);
   const [switchingBack, setSwitchingBack] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const noticesSeen = useSeenFeature('feat-settings-update-notices');
 
   useEffect(() => {
     if (!switchBackApi) return;
@@ -886,7 +925,11 @@ function GeneralSection() {
 
       <SettingsDivider />
 
-      <SettingsBlock icon="download" title={t('settings.sections.updates')}>
+      <SettingsBlock
+        icon="download"
+        title={t('settings.sections.updates')}
+        trailing={noticesSeen.seen ? undefined : <NewDot title={t('nav.newFeature')} />}
+      >
         <p className="mb-3 text-sm text-text-secondary">{t('settings.updates.hint')}</p>
         <div className="flex items-center gap-2">
           <Button
@@ -952,6 +995,7 @@ function GeneralSection() {
             {updateStatus.notes}
           </pre>
         )}
+        <UpdateNoticesField onUsed={noticesSeen.markSeen} />
         {canSwitchBack && (
           <div className="mt-4 border-t border-border/50 pt-3">
             <p className="mb-3 text-sm text-text-secondary">
