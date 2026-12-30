@@ -713,17 +713,22 @@ impl russh_sftp::server::Handler for Fs {
 
     async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, Self::Error> {
         let mut list = Vec::new();
-        {
+        let hidden = {
             let mut s = self.seen.lock().unwrap();
             let p = norm(&path.to_string());
             if s.no_list.contains(&p) {
                 return Err(StatusCode::PermissionDenied);
             }
             s.listed.push(p);
-        }
+            s.posix.as_ref().is_some_and(|x| x.hidden)
+        };
         for e in std::fs::read_dir(self.local(&path)).map_err(io_status)?.flatten() {
             let md = e.metadata().map_err(io_status)?;
-            list.push(File::new(e.file_name().to_string_lossy().to_string(), FileAttributes::from(&md)));
+            let mut a = FileAttributes::from(&md);
+            if hidden && md.is_file() {
+                a.permissions = None;
+            }
+            list.push(File::new(e.file_name().to_string_lossy().to_string(), a));
         }
         let h = self.handle('d');
         self.dirs.insert(h.clone(), Some(list));

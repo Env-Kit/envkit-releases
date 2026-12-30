@@ -388,6 +388,15 @@ async fn a_server_is_searched_by_name() {
     assert_eq!(fake.seen.lock().unwrap().closed, closed + 1);
     assert_eq!(c.call("files.searchResults", json!({ "id": id })).await.unwrap_err().code, "NOT_FOUND");
     assert_eq!(c.call("files.list", json!({ "conn": conn, "path": "/www/wwwroot" })).await.unwrap()["path"], "/www/wwwroot");
+
+    // A server that doesn't say what an entry is: its name counts, and that it may be a folder.
+    {
+        let mut s = fake.seen.lock().unwrap();
+        s.find = None;
+        s.posix = Some(ssh_fake::Posix { hidden: true, ..ssh_fake::Posix::user(0, &[0]) });
+    }
+    let (rels, r) = search(&c, json!({ "conn": conn, "path": "/www/wwwroot", "query": "erp" })).await;
+    assert_eq!((rels, r["end"].as_str(), r["unreadable"].as_u64()), (want.0, Some("complete"), Some(3)), "{r}");
 }
 
 /// A server that never answers the request for a file channel (its connection stays up): the wait
@@ -397,14 +406,29 @@ async fn a_file_channel_that_never_opens_is_given_up() {
     use envkit_core::remote::ssh::transport::{self, Credential};
     let remote = tempfile::tempdir().unwrap();
     let fake = ssh_fake::start(remote.path()).await;
-    let c = transport::connect("127.0.0.1", fake.port, "root", Credential::Password("pw".into()), |_| async { true }).await.unwrap();
+    let handle = std::sync::Arc::new(transport::connect("127.0.0.1", fake.port, "root", Credential::Password("pw".into()), |_| async { true }).await.unwrap().handle);
     fake.seen.lock().unwrap().mute = Some(Vec::new());
-    let open = tokio::time::timeout(Duration::from_secs(10), transport::open_sftp(&c.handle, Duration::from_millis(300))).await.expect("the wait has an end");
+    let open = tokio::time::timeout(Duration::from_secs(10), transport::open_sftp(&handle, Duration::from_millis(300))).await.expect("the wait has an end");
     let e = open.err().unwrap();
     assert!(e.contains("in time"), "{e}");
-    assert!(transport::ping(&c.handle).await.is_some(), "the connection is still up");
+    assert!(transport::ping(&handle).await.is_some(), "the connection is still up");
 
-    fake.seen.lock().unwrap().mute = None;
-    let sftp = transport::open_sftp(&c.handle, Duration::from_secs(10)).await.unwrap();
+    // The answer comes after all: that channel is closed again.
+    let (late, closed) = {
+        let mut s = fake.seen.lock().unwrap();
+        (s.mute.take().unwrap(), s.closed)
+    };
+    assert_eq!(late.len(), 1);
+    for l in late {
+        l.accept().await;
+    }
+    for _ in 0..100 {
+        if fake.seen.lock().unwrap().closed > closed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.seen.lock().unwrap().closed, closed + 1);
+    let sftp = transport::open_sftp(&handle, Duration::from_secs(10)).await.unwrap();
     assert!(!sftp.canonicalize(".").await.unwrap().is_empty());
 }

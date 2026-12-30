@@ -86,6 +86,7 @@ export class MiniElement extends MiniNode {
   querySelectorAll(): MiniElement[] {
     return [];
   }
+  select() {}
   focus(): void {}
   scrollIntoView(): void {}
 }

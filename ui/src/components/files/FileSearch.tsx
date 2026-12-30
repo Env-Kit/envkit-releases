@@ -78,6 +78,8 @@ export function FileSearch({ search, here, onGo, onClose }: { search: Search; he
 
   const rows = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
   const onKeyDown = (e: KeyboardEvent) => {
+    // An input method's own keys: its Escape and arrows are not the search's.
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -110,7 +112,16 @@ export function FileSearch({ search, here, onGo, onClose }: { search: Search; he
           <input ref={input} type="search" dir="auto" maxLength={255} value={search.text} placeholder={t('files.search.placeholder')} aria-label={t('files.search.placeholder')} spellCheck={false} onChange={(e) => search.setText(e.target.value)} />
         </div>
         {running ? (
-          <Button size="sm" type="button" onClick={stop}>
+          <Button
+            size="sm"
+            type="button"
+            onClick={(e) => {
+              // React turns this very button into the submit button before the browser is done
+              // with the click, which would then start the search again.
+              e.preventDefault();
+              stop();
+            }}
+          >
             {t('files.search.stop')}
           </Button>
         ) : (

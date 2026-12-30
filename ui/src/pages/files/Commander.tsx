@@ -400,7 +400,6 @@ export function Commander(p: CommanderProps) {
       // Nothing may hide the row it goes to.
       dispatch({ type: 'filter', side, filter: null });
       if (h.name.startsWith('.')) dispatch({ type: 'hidden', side, show: true });
-      dispatch({ type: 'select', side, sel: { items: new Set([h.name]), anchor: h.name, focus: h.name } });
       row = ` [data-name="${CSS.escape(h.name)}"]`;
     }
     requestAnimationFrame(() =>
@@ -408,7 +407,11 @@ export function Commander(p: CommanderProps) {
         const el = document.querySelector<HTMLElement>(`#${uid}-list-${side}${row}`);
         el?.focus({ preventScroll: true });
         if (row && !el) toast.info(t('files.search.notListed', { name: h.name }));
-        else if (row) el?.scrollIntoView({ block: 'nearest' });
+        else if (row) {
+          // Only a row that is there: Delete and the others act on what is selected.
+          dispatch({ type: 'select', side, sel: { items: new Set([h.name]), anchor: h.name, focus: h.name } });
+          el?.scrollIntoView({ block: 'nearest' });
+        }
       }),
     );
   };

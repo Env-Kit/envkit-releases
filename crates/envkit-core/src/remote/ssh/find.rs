@@ -14,7 +14,7 @@ use russh::client::Handle;
 use russh::ChannelMsg;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{rpath, transport::Client};
+use super::{rpath, transport, transport::Client};
 use crate::remote::vfs::{Below, Kind};
 
 /// Printed before the first name: everything ahead of it is a login script's output.
@@ -103,11 +103,10 @@ pub async fn below(handle: Arc<Handle<Client>>, path: &str) -> Option<mpsc::Rece
     let (ready_tx, ready) = oneshot::channel();
     tokio::spawn(async move {
         // A server that never answers this must not keep the task.
-        let open = tokio::time::timeout(START_LIMIT, handle.channel_open_session());
         let mut ch = tokio::select! {
             () = tx.closed() => return,
-            r = open => match r {
-                Ok(Ok(ch)) => ch,
+            r = transport::open_channel(&handle, START_LIMIT) => match r {
+                Some(Ok(ch)) => ch,
                 _ => return,
             },
         };

@@ -155,7 +155,14 @@ impl Vfs for SftpVfs {
 
     async fn children(&self, path: &str) -> Result<Children, VfsError> {
         let rd = self.sftp.read_dir(path).await.map_err(|e| map_err(&e))?;
-        Ok(rd.map(|e| Child { name: e.file_name().to_string(), kind: kind_of(&e.metadata()), id: None }).collect::<Vec<_>>().into())
+        let mut out = Children::default();
+        for e in rd {
+            let md = e.metadata();
+            // No mode: the server didn't say what it is, so it may be a folder.
+            out.unknown += usize::from(md.permissions.is_none());
+            out.names.push(Child { name: e.file_name().to_string(), kind: kind_of(&md), id: None });
+        }
+        Ok(out)
     }
 
     async fn below(&self, path: &str) -> Option<tokio::sync::mpsc::Receiver<Below>> {
