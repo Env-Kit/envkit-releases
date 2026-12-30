@@ -1173,6 +1173,9 @@ b", "an unpaired marker is kept");
         assert!(other.contains("Another PostgreSQL is answering on port 5433") && !other.contains(sql), "never a role for a server that isn't EnvKit's: {other}");
         let unknown = pg_role_message(5432, None, None);
         assert!(unknown.contains("another PostgreSQL is answering on port 5432") && unknown.contains(sql), "{unknown}");
+        for m in [&own, &other, &unknown] {
+            assert!(crate::app::error_report::is_benign(m), "the page says what to do: {m}");
+        }
 
         let d = tempfile::tempdir().unwrap();
         let shown = client_error(&DataDir::new(d.path()), &Ports::default(), "postgres", raw);
