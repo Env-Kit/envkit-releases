@@ -298,7 +298,7 @@ async fn answers(origin: &str, port: u16) -> bool {
     let mut tries = tokio::task::JoinSet::new();
     for (host, here) in [(host, false), ("127.0.0.1".into(), true), ("::1".into(), true)] {
         tries.spawn(async move {
-            match tokio::net::TcpStream::connect((host.as_str(), port)).await {
+            match tokio::net::TcpStream::connect((host.as_str(), port)).await.and_then(crate::base::loopback::not_itself) {
                 Ok(_) => true,
                 // This computer without IPv6 has no ::1, which is no Vite either.
                 Err(e) => !here && !matches!(host.as_str(), "0.0.0.0" | "::" | "::1") && e.kind() != std::io::ErrorKind::ConnectionRefused,

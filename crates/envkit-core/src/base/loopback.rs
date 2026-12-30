@@ -23,9 +23,15 @@ pub fn connect(addr: SocketAddr, limit: Duration) -> io::Result<TcpStream> {
 /// [`connect`] for async code.
 pub async fn connect_async(addr: SocketAddr, limit: Duration) -> io::Result<tokio::net::TcpStream> {
     let stream = tokio::time::timeout(limit, tokio::net::TcpStream::connect(addr)).await.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-    if reached_itself(stream.local_addr(), stream.peer_addr()) {
+    not_itself(stream)
+}
+
+/// `stream`, or a refusal when it reached itself: for a caller that connects by name.
+pub fn not_itself(stream: tokio::net::TcpStream) -> io::Result<tokio::net::TcpStream> {
+    let peer = stream.peer_addr()?;
+    if reached_itself(stream.local_addr(), Ok(peer)) {
         let _ = stream.set_zero_linger();
-        return Err(nothing_listens(addr));
+        return Err(nothing_listens(peer));
     }
     Ok(stream)
 }
@@ -45,15 +51,18 @@ mod tests {
 
     const LIMIT: Duration = Duration::from_secs(2);
 
-    #[test]
-    fn a_connection_that_reached_itself_is_told_from_an_answer() {
+    #[tokio::test]
+    async fn a_connection_that_reached_itself_is_told_from_an_answer() {
         // Bound to the port it connects to, which the system otherwise only does by chance.
         let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
         socket.bind(&SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
         let own = socket.local_addr().unwrap();
-        socket.connect(&own).unwrap();
+        socket.connect_timeout(&own, LIMIT).unwrap();
         let stream = TcpStream::from(socket);
         assert!(reached_itself(stream.local_addr(), stream.peer_addr()));
+        stream.set_nonblocking(true).unwrap();
+        let refused = not_itself(tokio::net::TcpStream::from_std(stream).unwrap()).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::ConnectionRefused);
 
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = connect(server.local_addr().unwrap(), LIMIT).unwrap();
@@ -74,7 +83,7 @@ mod tests {
     #[test]
     fn a_closed_port_never_answers_however_often_it_is_asked() {
         let free = |p: &u16| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok();
-        let addr = SocketAddr::from(([127, 0, 0, 1], (50000..60000).step_by(2).find(free).unwrap()));
+        let addr = SocketAddr::from(([127, 0, 0, 1], (50000..55000).step_by(2).find(free).unwrap()));
         for n in 0..60_000 {
             assert!(connect(addr, LIMIT).is_err(), "answered at try {n}");
         }

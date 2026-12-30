@@ -1850,7 +1850,8 @@ mod probe_tests {
     /// itself, which Linux lets happen by chance on the ports it gives to connections.
     #[tokio::test]
     async fn a_port_nothing_listens_on_never_accepts() {
-        let port = (50000..60000).step_by(2).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()).unwrap();
+        // (Not the range of loopback.rs's test, which looks for a free port at the same time.)
+        let port = (55000..60000).step_by(2).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()).unwrap();
         for n in 0..60_000 {
             assert!(!super::tcp_accepts(port).await, "{port} answered at try {n}");
         }
