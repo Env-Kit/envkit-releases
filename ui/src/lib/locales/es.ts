@@ -3043,7 +3043,7 @@ export default {
         port: 'Puerto',
         script: 'Script',
         portHint: 'Deja el puerto vacío para elegir uno libre (5170–5199) o introduce el que fija el propio script (1024–65535). El script por defecto es dev.',
-        ownCommandHint: 'Este servidor de desarrollo ejecuta su propio comando, <mono>{{command}}</mono>. Introduce un script o elige otro runtime para reemplazarlo. Deja el puerto vacío para elegir uno libre o introduce el puerto en el que escucha el comando (1024–65535).',
+        ownCommandHint: 'Este servidor de desarrollo ejecuta su propio comando, <mono>{{command}}</mono>. Introduce un script o elige otro runtime para reemplazarlo. El puerto es aquel en el que escucha el comando (1024–65535).',
         portInvalid: 'Introduce un puerto entre 1024 y 65535, o déjalo vacío para usar uno libre.',
       },
       nav: {
