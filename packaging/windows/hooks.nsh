@@ -58,7 +58,8 @@
 ; the window, so they would lock their files. Before files are replaced or removed they are ended,
 ; by name AND only when their image is under $INSTDIR (never an EnvKit installed elsewhere).
 ; envkitd keeps its services in kill-on-close job objects, so they end with it.
-; So envkitd is first given time to end by itself (EnvKitStopOwnProcesses).
+; So envkitd is asked to stop them first, and one that still has a database running is left alone
+; (EnvKitStopOwnProcesses).
 
 !define ENVKIT_CODESIGN_THUMB "61415C1558382E34E8FD57578C2327A1569BE73D"
 !define ENVKIT_STATE_KEY "Software\EnvKit\Setup"
@@ -72,22 +73,160 @@
 
 ; This build's processes and the Electron app's (EnvKit.exe also runs its helper, its MCP sidecar
 ; and the `envkit` CLI; elevate.exe is its elevation shim), when their image is under $INSTDIR.
-; EnvKit.exe is the window of BOTH apps (matched as 'envkit.exe': the list is compared in lower
-; case); envkit-shell.exe is the window of test builds made before the window had that name.
-; Before anything is ended by force, envkitd.exe gets up to 60 s to end by itself: the window asked
-; it to stop (an update, the switch back, Tray > Quit) and it is stopping its services, MariaDB /
-; MySQL and PostgreSQL with their clean shutdown. Ended in the middle of that, its job objects
-; take the databases with it (a hard kill, crash recovery on the next start). Like
-; envkitWaitForElectron for the classic app. Not waited for while a window from this folder is
-; still open after the first 3 s (an installer run by hand over a running EnvKit: nobody asked
-; that daemon to stop, so it never would).
-!macro EnvKitStopOwnProcesses
-  System::Call 'kernel32::SetEnvironmentVariable(t "ENVKIT_INSTALLER_INSTDIR", t "$INSTDIR")'
-  nsExec::Exec `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$d = $$env:ENVKIT_INSTALLER_INSTDIR.TrimEnd('\') + '\'; $$t = [Diagnostics.Stopwatch]::StartNew(); while ($$t.Elapsed.TotalSeconds -lt 60) { $$n = @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, 'OrdinalIgnoreCase') } | ForEach-Object { $$_.Name.ToLower() }); if ($$n -notcontains 'envkitd.exe') { break }; if ($$t.Elapsed.TotalSeconds -ge 3 -and (($$n -contains 'envkit.exe') -or ($$n -contains 'envkit-shell.exe'))) { break }; Start-Sleep -Milliseconds 500 }"`
-  Pop $R9
-  nsExec::Exec `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$d = $$env:ENVKIT_INSTALLER_INSTDIR.TrimEnd('\') + '\'; $$names = @('envkit.exe','envkit-shell.exe','envkitd.exe','envkit-cli.exe','envkit-mcp.exe','envkit-helper.exe','elevate.exe'); Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, 'OrdinalIgnoreCase') -and ($$names -contains $$_.Name.ToLower()) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500"`
-  Pop $R9
+; EnvKit.exe is the window of BOTH apps; envkit-shell.exe is the window of test builds made before
+; the window had that name.
+;
+; envkitd owns the databases: ended by force, its job objects take MariaDB / MySQL and PostgreSQL
+; with it (a hard kill, crash recovery on the next start). So it is asked to stop, as the window and
+; Tray > Quit ask it (`daemon.stop` on its named pipe, understood by every 1.x version), and
+; gets ENVKIT_ENGINE_WAIT half seconds. It stops its services itself, each with its own limit, 60 s in all.
+; An update started in the app finds it stopped already, or stopping: then its pipe is
+; gone and there is only the wait.
+; The window, the CLI and the MCP server are ended first: each of them starts a new envkitd when it
+; finds none. They hold no data.
+; A database that still runs after the wait is never ended here: the engine could not be asked (it
+; runs as another Windows user than this installer) or hangs. The run stops before any file is
+; changed, with Retry, or with an exit code that is not 0 when silent.
+!ifndef ENVKIT_ENGINE_WAIT
+  !define ENVKIT_ENGINE_WAIT 180
+!endif
+; envkit-core paths.rs DataDir::socket. The test names its own engine's pipe here.
+!ifndef ENVKIT_ENGINE_PIPES
+  !define ENVKIT_ENGINE_PIPES "envkitd-*"
+!endif
+!define ENVKIT_STILL_RUNNING "EnvKit's databases are still running. Ending them by force could damage their data, so nothing was changed."
+
+; $R8 = 1 while an envkitd.exe of $INSTDIR runs: Windows lets nobody write to a running program's
+; file. Another reason it can't be opened counts as running too, and costs only the wait.
+!macro EnvKitEngineRuns
+  StrCpy $R8 0
+  ${If} ${FileExists} "$INSTDIR\envkitd.exe"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\envkitd.exe" a
+    ${If} ${Errors}
+      StrCpy $R8 1
+    ${Else}
+      FileClose $0
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
 !macroend
+
+; Sends `daemon.stop` to the envkitd.exe of $INSTDIR, and to no other: Windows says which process
+; serves a pipe. The pipe is opened as anonymous (SECURITY_SQOS_PRESENT), so a program that took such
+; a name can't use this installer's administrator rights. An engine that is already stopping has
+; no free pipe left. The answer comes at once; it is waited for up to 2 s.
+!macro EnvKitAskEngine
+  FindFirst $0 $1 "\\.\pipe\${ENVKIT_ENGINE_PIPES}"
+  ${DoWhile} $1 != ""
+    System::Call 'kernel32::CreateFile(t "\\.\pipe\$1", i 0xC0000000, i 0, p 0, i 3, i 0x00100000, p 0) p .r2'
+    ${If} $2 P<> -1
+      StrCpy $6 ""
+      System::Call 'kernel32::GetNamedPipeServerProcessId(p r2, *i .r3) i .r4'
+      ${If} $4 <> 0
+        ; PROCESS_QUERY_LIMITED_INFORMATION
+        System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r3) p .r5'
+        ${If} $5 P<> 0
+          System::Call 'kernel32::QueryFullProcessImageName(p r5, i 0, t .r6, *i ${NSIS_MAX_STRLEN})'
+          System::Call 'kernel32::CloseHandle(p r5)'
+        ${EndIf}
+      ${EndIf}
+      ${If} $6 == "$INSTDIR\envkitd.exe"
+        FileWrite $2 '{"jsonrpc":"2.0","id":1,"method":"daemon.stop"}$\n'
+        ${For} $3 1 20
+          System::Call 'kernel32::PeekNamedPipe(p r2, p 0, i 0, p 0, *i .r5, p 0) i .r4'
+          ${If} $4 = 0
+          ${OrIf} $5 <> 0
+            ${ExitFor}
+          ${EndIf}
+          Sleep 100
+        ${Next}
+      ${EndIf}
+      FileClose $2
+    ${EndIf}
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+  ClearErrors
+!macroend
+
+; $R9 = "0" when nothing of $INSTDIR runs any more, or something else while a database does (or it
+; is not known whether one does). A script here has at most 1023 characters (NSIS_MAX_STRLEN).
+!macro EnvKitTryStop
+  System::Call 'kernel32::SetEnvironmentVariable(t "ENVKIT_INSTALLER_INSTDIR", t "$INSTDIR")'
+  !insertmacro EnvKitEngineRuns
+  ${If} $R8 = 1
+    DetailPrint "Asking EnvKit to stop its services and databases (this can take a minute)..."
+    nsExec::Exec /TIMEOUT=60000 `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$d = $$env:ENVKIT_INSTALLER_INSTDIR.TrimEnd('\') + '\'; $$names = @('envkit.exe','envkit-shell.exe','envkit-cli.exe','envkit-mcp.exe'); Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, 'OrdinalIgnoreCase') -and ($$names -contains $$_.Name) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+    Pop $R9
+    StrCpy $R7 0
+    ${Do}
+      ; Every 5 s: an engine that was just starting, or that an AI client started again, hears it too.
+      IntOp $R6 $R7 % 10
+      ${If} $R6 = 0
+        !insertmacro EnvKitAskEngine
+      ${EndIf}
+      Sleep 500
+      IntOp $R7 $R7 + 1
+      !insertmacro EnvKitEngineRuns
+      ${If} $R8 = 0
+      ${OrIf} $R7 >= ${ENVKIT_ENGINE_WAIT}
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+  ${EndIf}
+  ; Ends what is left, unless a database runs below an engine of $INSTDIR: then nothing (3).
+  ; MongoDB and Redis don't count: on Windows the engine stops them by ending them too.
+  nsExec::Exec /TIMEOUT=60000 `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "try { $$d = $$env:ENVKIT_INSTALLER_INSTDIR.TrimEnd('\') + '\'; $$names = @('envkit.exe','envkit-shell.exe','envkitd.exe','envkit-cli.exe','envkit-mcp.exe','envkit-helper.exe','elevate.exe'); $$all = @(Get-CimInstance Win32_Process -ErrorAction Stop); $$own = @($$all | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, 'OrdinalIgnoreCase') -and ($$names -contains $$_.Name) }); $$tree = @($$own | Where-Object { $$_.Name -eq 'envkitd.exe' }); for ($$i = 0; $$i -lt $$tree.Count; $$i++) { $$p = $$tree[$$i]; if (@('mysqld.exe','mariadbd.exe','postgres.exe') -contains $$p.Name) { exit 3 }; $$tree += @($$all | Where-Object { $$_.ParentProcessId -eq $$p.ProcessId -and $$_.CreationDate -ge $$p.CreationDate }) }; $$own | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500; exit 0 } catch { exit 4 }"`
+  Pop $R9
+  ; The script itself failed, but no engine runs: nothing there could hold a database.
+  ${If} $R8 = 0
+  ${AndIf} $R9 != "3"
+    StrCpy $R9 "0"
+  ${EndIf}
+!macroend
+
+; For a section, before it changes any file.
+!macro EnvKitStopOwnProcesses
+  ${Do}
+    !insertmacro EnvKitTryStop
+    ${If} $R9 == "0"
+      ${ExitDo}
+    ${EndIf}
+    DetailPrint "${ENVKIT_STILL_RUNNING}"
+    ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${ENVKIT_STILL_RUNNING}$\r$\n$\r$\nOpen EnvKit, choose Quit in its tray menu, then click Retry." /SD IDCANCEL IDCANCEL`
+      ${IfNot} ${Silent}
+        ; What the reinstall page takes for "cancelled". A silent run ends with NSIS's own 2.
+        SetErrorLevel 1
+      ${EndIf}
+      Abort "${ENVKIT_STILL_RUNNING}"
+    ${EndIf}
+  ${Loop}
+!macroend
+
+; The first page's Next. The page after it can run the INSTALLED version's uninstaller ("Uninstall
+; before installing", its default for an upgrade), and the ones up to 1.0.17 end a running engine by
+; force after a minute. So a running EnvKit is stopped here, with the user's yes.
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE EnvKitLeaveWelcome
+Function EnvKitLeaveWelcome
+  ${Do}
+    !insertmacro EnvKitEngineRuns
+    ${If} $R8 = 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} ${Cmd} `MessageBox MB_OKCANCEL|MB_ICONINFORMATION "EnvKit is running. Setup closes it now and stops its services and databases, which can take a minute." IDCANCEL`
+      Abort
+    ${EndIf}
+    Banner::show /set 76 "Its services and databases are shutting down..." "Stopping EnvKit"
+    !insertmacro EnvKitTryStop
+    Banner::destroy
+    ${If} $R9 == "0"
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "${ENVKIT_STILL_RUNNING}$\r$\n$\r$\nOpen EnvKit, choose Quit in its tray menu, then try again."
+    Abort
+  ${Loop}
+FunctionEnd
 
 ; 1 when this run replaced a classic (Electron) install: POSTINSTALL then also repairs the data
 ; folder's rights (the classic app created it as administrator).

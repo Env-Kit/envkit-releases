@@ -238,6 +238,11 @@ pub async fn spawn_env(data: &Path, home: &Path, env: &[(&str, &Path)]) -> (Daem
     spawn_env_cmd(Command::new(envkitd()), data, home, env).await
 }
 
+/// `spawn` with the envkitd at `exe`: a copy in a test's own install folder.
+pub async fn spawn_from(exe: &Path, data: &Path, home: &Path) -> (Daemon, Client) {
+    spawn_env_cmd(Command::new(exe), data, home, &[]).await
+}
+
 /// The daemon as a terminal command starts it while EnvKit is closed; it ends `idle` seconds after
 /// nothing uses it.
 pub async fn spawn_on_demand(data: &Path, home: &Path, idle: u64) -> (Daemon, Client) {
