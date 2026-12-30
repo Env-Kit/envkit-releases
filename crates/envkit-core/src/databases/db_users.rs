@@ -93,7 +93,7 @@ pub fn checked_grants(engine: &str, grants: &Value, current: &[Grant], known: im
         let database = g.get("database").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("A database name is missing.")?;
         let access = g.get("access").and_then(Value::as_str).unwrap_or("");
         if !matches!(access, "full" | "read" | "custom") {
-            return Err(format!("Choose an access level for \"{database}\"."));
+            return Err(format!("Choose an access level for \"{database}\": \"access\" is \"full\" (all rights) or \"read\" (read only)."));
         }
         let kept = current.iter().any(|c| c.database == database && c.access == access);
         if access != "custom" && !kept {
@@ -567,6 +567,16 @@ d	ro	localhost	shop	Y	Y	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N
             let refused = "There is no database named \"old_shop\" on this server.";
             assert_eq!(checked_grants(engine, &both, &[], known).unwrap_err(), refused);
             assert_eq!(checked_grants(engine, &json!([{ "database": "old_shop", "access": "read" }]), &current, known).unwrap_err(), refused);
+        }
+    }
+
+    #[test]
+    fn a_missing_or_unknown_access_level_names_the_ones_there_are() {
+        let said = "Choose an access level for \"shop\": \"access\" is \"full\" (all rights) or \"read\" (read only).";
+        for grant in [json!({ "database": "shop" }), json!({ "database": "shop", "access": "ALL" }), json!({ "database": "shop", "privileges": ["SELECT"] })] {
+            for engine in ["mariadb", "postgres"] {
+                assert_eq!(checked_grants(engine, &json!([grant]), &[], |_| true).unwrap_err(), said, "{grant}");
+            }
         }
     }
 
