@@ -258,6 +258,7 @@ fn shown_answer_benign(text: &str) -> bool {
             r"has no dev server yet\. Prepare the site first ".to_string(),
             // A port or runtime that doesn't fit the command line the dev server keeps.
             r"The script's --port \d+ isn't the dev server's port \d+\. Set Port to ".to_string(),
+            r"Port \d+ is used by another program, and the dev server's script asks for it".to_string(),
             r"Arguments after the script name run with the Node runtime only\. Put them ".to_string(),
             r"This dev server runs its own command line, `[^\n]*`\. Choose the package\.json script ".to_string(),
             // MCP open_app with a page that isn't one of the window's pages

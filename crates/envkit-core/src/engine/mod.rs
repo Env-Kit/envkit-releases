@@ -12067,7 +12067,15 @@ impl Engine {
                 Some(None) => self.free_dev_port_for(name, !keep_own),
                 None => match site.proxy_port.filter(|_| running).or(saved_port.filter(|p| dev_port_problem(&cfg, name, *p).is_none() && !crate::base::process::port_in_use(*p))) {
                     Some(p) => Ok(p),
-                    None => self.free_dev_port_for(name, !keep_own),
+                    // Another port than the one the kept command listens on would lead nowhere.
+                    None => match inside.filter(|(a, old)| old.is_none_or(|p| p == *a)) {
+                        Some((a, _)) => match dev_port_problem(&cfg, name, a) {
+                            Some(e) => Err(e),
+                            None if crate::base::process::port_in_use(a) => Err(format!("Port {a} is used by another program, and the dev server's script asks for it (--port {a}). Stop that program, or change the script.")),
+                            None => Ok(a),
+                        },
+                        None => self.free_dev_port_for(name, !keep_own),
+                    },
                 },
             }
         }).transpose()?;

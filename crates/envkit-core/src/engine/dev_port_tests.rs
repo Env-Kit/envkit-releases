@@ -147,6 +147,12 @@ async fn a_dev_server_that_is_off_keeps_what_is_saved() {
     refused(json!({ "runtime": "bun" }), "run with the Node runtime only").await;
     save("own", json!({ "port": null })).await.unwrap();
     assert_eq!(stored("own")["port"], 43130);
+    // Turned on while another program has that port: no other one is picked.
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let busy = held.local_addr().unwrap().port();
+    e.config.update_site("own", |s| { s.saved_dev = saved(busy, &format!("npm run serve -- --port {busy}")); Ok(()) }).unwrap();
+    refused(json!({ "enabled": true }), "is used by another program").await;
+    drop(held);
     e.config.update_site("own", |s| { s.saved_dev = saved(43130, "npm run serve"); Ok(()) }).unwrap();
     save("own", json!({ "runtime": "bun" })).await.unwrap();
     assert_eq!(stored("own"), json!({ "enabled": false, "port": 43130, "script": "serve", "runtime": "bun" }));
