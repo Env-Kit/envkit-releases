@@ -43,7 +43,9 @@ export function LanPortSection({
   const lanOff = config?.general?.lan_access === false;
   const customConfig = detail.custom_config === true;
   const blocked = unsupported || lanOff || customConfig;
-  const dirty = ports.trim() !== current;
+  // The same ports written another way ("8081,8082") are no change.
+  const typed = parseLanPorts(ports);
+  const dirty = (typed ? formatLanPorts(typed) : ports.trim()) !== current;
   const stored = useDirtyFlag(dirty, undefined, ports);
   const urls = detail.lanPortUrls ?? [];
 

@@ -37,11 +37,15 @@ fn find_exe(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// `nginx -t` / `httpd -t` on the generated files.
 fn config_test(server: &str, data: &Path) {
-    let (exe, args) = match server {
-        "nginx" => ("nginx", vec!["-t".to_string(), "-c".into(), data.join("conf").join("nginx").join("nginx.conf").display().to_string()]),
-        _ => ("httpd", vec!["-t".into()]),
-    };
+    let exe = if server == "nginx" { "nginx" } else { "httpd" };
     let bin = find_exe(&data.join("services"), &format!("{exe}{}", std::env::consts::EXE_SUFFIX)).unwrap_or_else(|| panic!("no {exe}"));
+    let args = if server == "nginx" {
+        vec!["-t".to_string(), "-c".into(), data.join("conf").join("nginx").join("nginx.conf").display().to_string()]
+    } else {
+        // Its own folder, or httpd reads the one it was built for.
+        let root = bin.parent().and_then(Path::parent).unwrap();
+        vec!["-d".into(), root.display().to_string(), "-f".into(), root.join("conf").join("httpd.conf").display().to_string(), "-t".into()]
+    };
     let out = std::process::Command::new(&bin).args(&args).current_dir(bin.parent().unwrap()).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success() && !said.contains("conflicting"), "{server} config test: {said}");

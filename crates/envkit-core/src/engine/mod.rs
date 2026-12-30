@@ -9164,7 +9164,7 @@ impl Engine {
                 if after.0.contains(&p) {
                     continue;
                 }
-                if !had && crate::base::process::port_in_use(p) {
+                if !had && blocking(|| crate::base::process::port_in_use(p)) {
                     return Err(format!("Port {p} is already in use by another process."));
                 }
                 after.0.push(p);

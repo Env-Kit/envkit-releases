@@ -101,6 +101,7 @@ export function LanShareModal({
     if (!open) return;
     let alive = true;
     setLoading(true);
+    // A failed read fails the dialog: taken for "no ports", a port added here would replace them all.
     const portLookup = siteName
       ? envkit.site
           .detail(siteName)
@@ -108,7 +109,6 @@ export function LanShareModal({
             const { lanPorts, lanPortUrls } = d as { lanPorts?: number[]; lanPortUrls?: string[] };
             return { ports: lanPorts ?? [], urls: lanPortUrls ?? [] };
           })
-          .catch(() => ({ ports: [], urls: [] }))
       : Promise.resolve({ ports: [], urls: [] });
     void Promise.all([envkit.lan.info(siteName), portLookup])
       .then(([data, found]) => {

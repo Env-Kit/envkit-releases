@@ -165,7 +165,7 @@
   "how": [
    "Make sure Settings → Ports → LAN access is on (with it off the web server only listens on this computer).",
    "Open the site, go to the Configuration tab, type a free port (for example 8081, or several: 8081, 8082) under \"LAN port\" and Save.",
-   "For the address without a port, turn on \"Open this site at this computer's IP address\" in the same place. Port 80 can't be typed as a LAN port: the web server already uses it for all sites. One site at a time can have the address; turn it off on that site first.",
+   "For the address itself, turn on \"Open this site at this computer's IP address\" in the same place. It uses the web server's HTTP port from Settings → Ports: with 80 nobody types a port, with another one (8080) the address ends in it. A port that EnvKit uses, like the web server's own 80, can't be a LAN port. One site at a time can have the address; turn it off on that site first.",
    "Copy the http://<LAN IP>:<port> address shown there and open it on the other device. The OS firewall may ask to allow the web server the first time.",
    "Apps that build absolute links from their own URL setting (Laravel APP_URL, WordPress siteurl) still point at .test; EnvKit does not change the project's .env.",
    "From an AI assistant: set_site_lan_port with port (one, several with commas, or \"off\" to stop) and ip (true or false)."
