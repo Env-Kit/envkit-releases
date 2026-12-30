@@ -14,6 +14,7 @@ pub mod ftp;
 pub mod s3;
 pub mod local;
 pub mod ops;
+pub mod search;
 pub mod sftp;
 pub mod storage_conn;
 pub mod store;
@@ -175,6 +176,43 @@ impl Entry {
     }
 }
 
+/// One entry of a folder as a search needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Child {
+    pub name: String,
+    pub kind: Kind,
+    /// The same for two paths of one folder, where the backend says so.
+    pub id: Option<String>,
+}
+
+/// What `Vfs::children` answers.
+#[derive(Debug, Default)]
+pub struct Children {
+    pub names: Vec<Child>,
+    /// Entries that could not be looked at: they may be folders.
+    pub unknown: usize,
+    /// The folder has more names than the backend lists.
+    pub cut: bool,
+}
+
+impl From<Vec<Child>> for Children {
+    fn from(names: Vec<Child>) -> Self {
+        Self { names, ..Self::default() }
+    }
+}
+
+/// What `Vfs::below` sends.
+#[derive(Debug)]
+pub enum Below {
+    /// Paths relative to the folder asked about, with `/`, and whether each is a folder or a
+    /// link to one.
+    Names(Vec<(String, Kind, bool)>),
+    /// Folders that could not be read.
+    Unreadable(usize),
+    /// Everything was sent. A stream that stops without this was cut off.
+    End,
+}
+
 /// How `open_write` treats an existing file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +249,22 @@ pub trait Vfs: Send + Sync {
 
     /// A folder's entries (`.` and `..` left out).
     async fn list(&self, path: &str) -> Result<Vec<Entry>, VfsError>;
+
+    /// The names in a folder, for a search: `list` without what only a list shows.
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
+        Ok(self.list(path).await?.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect::<Vec<_>>().into())
+    }
+
+    /// Every name two or more levels below `path` in one stream, where the backend has a fast way
+    /// (links not followed). None: a search lists folder by folder. Dropping the receiver ends it.
+    async fn below(&self, _path: &str) -> Option<tokio::sync::mpsc::Receiver<Below>> {
+        None
+    }
+
+    /// How many folders a search lists at the same time.
+    fn listings_at_once(&self) -> usize {
+        4
+    }
 
     /// The entry at `path` (a link followed).
     async fn stat(&self, path: &str) -> Result<Entry, VfsError>;

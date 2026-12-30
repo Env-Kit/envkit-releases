@@ -28,7 +28,7 @@ use suppaftp::{FtpError, Mode, Status};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::store::FtpTls;
-use super::{Caps, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 use crate::remote::ssh::rpath;
 use crate::base::sync::Lock;
 
@@ -185,6 +185,13 @@ fn parse_mlsx(line: &str, dir: &str, name_is_path: bool) -> Option<Entry> {
     Some(Entry { path: rpath::join(dir, &name), name, kind, size: if kind == Kind::Dir { 0 } else { size }, mtime, perm, uid: None, gid: None, owner: None, group: None, target: None })
 }
 
+/// The `unique` fact: the same for two paths of one folder (a server may show a link to a folder
+/// as the folder itself).
+fn unique_of(line: &str) -> Option<String> {
+    let (facts, _) = line.split_once(' ')?;
+    facts.split(';').filter_map(|f| f.split_once('=')).find(|(k, v)| k.eq_ignore_ascii_case("unique") && !v.is_empty()).map(|(_, v)| v.to_string())
+}
+
 /// `YYYYMMDDHHMMSS[.sss]` (UTC) → seconds since the epoch.
 pub(super) fn parse_mdtm(v: &str) -> Option<u64> {
     let d = v.get(..14)?;
@@ -248,6 +255,11 @@ fn parse_list(line: &str, dir: &str) -> Option<Entry> {
         group: None,
         target: f.symlink().map(|p| p.to_string_lossy().to_string()),
     })
+}
+
+/// LIST of a file is the file itself on many servers: a lone entry with the name of what was listed.
+fn may_be_the_file_itself(all: &[Entry], path: &str) -> bool {
+    matches!(all, [one] if !one.is_dir() && rpath::base_name(&one.name) == rpath::base_name(path))
 }
 
 struct Pool {
@@ -552,6 +564,29 @@ impl Vfs for FtpVfs {
         .await
     }
 
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
+        let p = rpath::normalize(path);
+        self.with(&p.clone(), |me, s| {
+            Box::pin(async move {
+                if !me.mlsd {
+                    let all = me.list_with(s, &p).await?;
+                    if may_be_the_file_itself(&all, &p) && !me.stat_with(s, &p).await?.is_dir() {
+                        return Err(VfsError::Other(format!("{p} is a file.")));
+                    }
+                    return Ok(all.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect::<Vec<_>>().into());
+                }
+                let lines = s.mlsd(Some(&p)).await.map_err(|e| map_err(e, &p))?;
+                Ok(lines.iter().filter_map(|l| parse_mlsx(l, &p, false).map(|e| Child { name: e.name, kind: e.kind, id: unique_of(l) })).collect::<Vec<_>>().into())
+            })
+        })
+        .await
+    }
+
+    /// Each listing takes a connection of its own, and servers allow a user only a few.
+    fn listings_at_once(&self) -> usize {
+        2
+    }
+
     async fn stat(&self, path: &str) -> Result<Entry, VfsError> {
         let p = path.to_string();
         self.with(path, |me, s| Box::pin(async move { me.stat_with(s, &p).await })).await
@@ -709,6 +744,11 @@ mod tests {
         assert_eq!(e.name, "a b.txt");
         let l = parse_list("-rw-r--r-- 1 user group 1234 Nov 5 2018 example.txt", "/x").unwrap();
         assert_eq!((l.name.as_str(), l.kind, l.size), ("example.txt", Kind::File, 1234));
+        // `LIST /x/example.txt`, answered with the name or the whole path; `LIST /x`; a folder.
+        assert!(may_be_the_file_itself(std::slice::from_ref(&l), "/x/example.txt"));
+        let whole = parse_list("-rw-r--r-- 1 user group 1234 Nov 5 2018 /x/example.txt", "/x/example.txt").unwrap();
+        assert!(may_be_the_file_itself(&[whole], "/x/example.txt"));
+        assert!(!may_be_the_file_itself(std::slice::from_ref(&l), "/x") && !may_be_the_file_itself(&[l.clone(), l], "/x/example.txt") && !may_be_the_file_itself(&[], "/x"));
         let l = parse_list("drwxr-xr-x 2 user group 4096 Nov 5 2018 docs", "/x").unwrap();
         assert_eq!(l.kind, Kind::Dir);
         let l = parse_list("10-19-20  03:19PM       <DIR>          pub", "/").unwrap();
@@ -738,6 +778,13 @@ mod tests {
         let (rt, port) = server(t.path(), None).await;
         let v = FtpVfs::connect(cfg(port, FtpTls::None, None)).await.unwrap();
         crate::remote::vfs::conformance::run(&v, "/conf").await;
+        // With LIST: a file, and a folder whose only file has its name.
+        let mut plain = FtpVfs::connect(cfg(port, FtpTls::None, None)).await.unwrap();
+        plain.mlsd = false;
+        std::fs::create_dir_all(t.path().join("root/same")).unwrap();
+        std::fs::write(t.path().join("root/same/same"), "x").unwrap();
+        assert!(plain.children("/same/same").await.is_err());
+        assert_eq!(plain.children("/same").await.unwrap().names.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["same"]);
         // A wrong password is a sign-in error, never a network one.
         let mut bad = cfg(port, FtpTls::None, None);
         bad.password = "nope-nope".into();

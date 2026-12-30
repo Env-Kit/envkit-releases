@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::{Caps, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 use crate::remote::ssh::rpath;
 
 /// A multipart upload's part size (S3's minimum is 5 MiB; 10,000 parts make 80 GiB per file).
@@ -253,10 +253,16 @@ impl Answer {
     fn header(&self, name: &str) -> Option<String> {
         self.resp.header(name).map(str::to_string)
     }
-    fn text(self) -> String {
+    /// The whole body. One that is cut off, or longer than any S3 answer, is an error: half a
+    /// listing reads like a complete one. `what` names the thing asked for in the message.
+    fn text(self, what: &str) -> Result<String, VfsError> {
+        const MAX: u64 = 16 << 20;
         let mut s = String::new();
-        let _ = self.resp.into_reader().take(16 << 20).read_to_string(&mut s);
-        s
+        self.resp.into_reader().take(MAX + 1).read_to_string(&mut s).map_err(|e| VfsError::stream(&e, what))?;
+        if s.len() as u64 > MAX {
+            return Err(VfsError::Other(format!("{what}: the storage's answer is too long.")));
+        }
+        Ok(s)
     }
 }
 
@@ -304,7 +310,8 @@ impl Inner {
             Err(ureq::Error::Status(code, resp)) => {
                 let region = resp.header("x-amz-bucket-region").map(str::to_string);
                 let a = Answer { resp };
-                let text = if method == "HEAD" { String::new() } else { a.text() };
+                // Without its text the status code still says what went wrong.
+                let text = if method == "HEAD" { String::new() } else { a.text(what).unwrap_or_default() };
                 Err(s3_error(code, &text, region.as_deref(), what))
             }
             Err(ureq::Error::Transport(t)) => Err(transport(&t, &self.cfg)),
@@ -312,7 +319,7 @@ impl Inner {
     }
 
     fn list_buckets(&self) -> Result<Vec<(String, Option<u64>)>, VfsError> {
-        let xml = self.call("GET", None, "", &[], &[], &[], "/")?.text();
+        let xml = self.call("GET", None, "", &[], &[], &[], "/")?.text("/")?;
         Ok(tags(&xml, "Bucket").into_iter().filter_map(|b| Some((tag(b, "Name")?, tag(b, "CreationDate").and_then(|d| parse_iso(&d))))).collect())
     }
 
@@ -329,7 +336,7 @@ impl Inner {
             if let Some(t) = token.as_deref() {
                 q.push(("continuation-token", t));
             }
-            let xml = self.call("GET", Some(bucket), "", &q, &[], &[], bucket)?.text();
+            let xml = self.call("GET", Some(bucket), "", &q, &[], &[], bucket)?.text(bucket)?;
             for c in tags(&xml, "Contents") {
                 let Some(key) = tag(c, "Key") else { continue };
                 let size = tag(c, "Size").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -396,7 +403,7 @@ impl Inner {
             use base64::Engine as _;
             let md5 = base64::engine::general_purpose::STANDARD.encode(<md5::Md5 as md5::Digest>::digest(body.as_bytes()));
             let xml = match self.call("POST", Some(bucket), "", &[("delete", "")], &[("content-md5", md5)], body.as_bytes(), bucket) {
-                Ok(a) => a.text(),
+                Ok(a) => a.text(bucket)?,
                 Err(VfsError::Unsupported(_)) => {
                     for k in chunk {
                         self.delete(bucket, k)?;
@@ -417,7 +424,7 @@ impl Inner {
 
     fn copy(&self, bucket: &str, from: &str, to_bucket: &str, to: &str) -> Result<(), VfsError> {
         let src = format!("/{}/{}", uri_encode(bucket, true), uri_encode(from, false));
-        let xml = self.call("PUT", Some(to_bucket), to, &[], &[("x-amz-copy-source", src)], &[], from)?.text();
+        let xml = self.call("PUT", Some(to_bucket), to, &[], &[("x-amz-copy-source", src)], &[], from)?.text(from)?;
         if xml.contains("<Error>") {
             return Err(s3_error(200, &xml, None, from));
         }
@@ -428,7 +435,7 @@ impl Inner {
         for (id, _) in self.uploads(bucket, key)? {
             let _ = self.abort(bucket, key, &id);
         }
-        let xml = self.call("POST", Some(bucket), key, &[("uploads", "")], &[], &[], key)?.text();
+        let xml = self.call("POST", Some(bucket), key, &[("uploads", "")], &[], &[], key)?.text(key)?;
         tag(&xml, "UploadId").filter(|i| !i.is_empty()).ok_or_else(|| VfsError::Other(format!("{key}: the storage didn't start the upload.")))
     }
 
@@ -444,7 +451,7 @@ impl Inner {
             body.push_str(&format!("<Part><PartNumber>{n}</PartNumber><ETag>{}</ETag></Part>", escape(etag)));
         }
         body.push_str("</CompleteMultipartUpload>");
-        let xml = self.call("POST", Some(bucket), key, &[("uploadId", id)], &[], body.as_bytes(), key)?.text();
+        let xml = self.call("POST", Some(bucket), key, &[("uploadId", id)], &[], body.as_bytes(), key)?.text(key)?;
         if xml.contains("<Error>") {
             return Err(s3_error(200, &xml, None, key));
         }
@@ -461,7 +468,7 @@ impl Inner {
     /// Unfinished uploads of exactly `key`, newest first: (upload id, started).
     fn uploads(&self, bucket: &str, key: &str) -> Result<Vec<(String, Option<u64>)>, VfsError> {
         let xml = match self.call("GET", Some(bucket), "", &[("uploads", ""), ("prefix", key)], &[], &[], key) {
-            Ok(a) => a.text(),
+            Ok(a) => a.text(key)?,
             // Some S3 lookalikes don't list uploads: nothing to resume then.
             Err(VfsError::Unsupported(_)) => return Ok(Vec::new()),
             Err(e) => return Err(e),
@@ -481,7 +488,7 @@ impl Inner {
             if !marker.is_empty() {
                 q.push(("part-number-marker", &marker));
             }
-            let xml = self.call("GET", Some(bucket), key, &q, &[], &[], key)?.text();
+            let xml = self.call("GET", Some(bucket), key, &q, &[], &[], key)?.text(key)?;
             for p in tags(&xml, "Part") {
                 let (Some(n), Some(etag)) = (tag(p, "PartNumber").and_then(|n| n.parse().ok()), tag(p, "ETag")) else { continue };
                 out.push((n, tag(p, "Size").and_then(|s| s.parse().ok()).unwrap_or(0), etag));
@@ -598,17 +605,13 @@ impl S3Vfs {
     }
 }
 
-#[async_trait]
-impl Vfs for S3Vfs {
-    fn caps(&self) -> Caps {
-        Caps { resume_up: true, resume_down: true, server_copy: true, atomic_put: true, ..Caps::default() }
-    }
-
-    async fn list(&self, path: &str) -> Result<Vec<Entry>, VfsError> {
+impl S3Vfs {
+    /// A folder's entries, and whether there are more than `LIST_CAP`.
+    async fn entries(&self, path: &str) -> Result<(Vec<Entry>, bool), VfsError> {
         let (bucket, key) = split(path);
         let Some(bucket) = bucket else {
             let b = self.c.run(|i| i.list_buckets()).await?;
-            return Ok(b.into_iter().map(|(n, t)| dir_entry(format!("/{n}"), n, t)).collect());
+            return Ok((b.into_iter().map(|(n, t)| dir_entry(format!("/{n}"), n, t)).collect(), false));
         };
         let base = path.trim_end_matches('/').to_string();
         let base = if base.is_empty() { "/".to_string() } else { base };
@@ -644,7 +647,23 @@ impl Vfs for S3Vfs {
                 return Err(VfsError::NotFound(format!("{}: no such file or folder.", rpath::base_name(path))));
             }
         }
-        Ok(out)
+        Ok((out, l.truncated))
+    }
+}
+
+#[async_trait]
+impl Vfs for S3Vfs {
+    fn caps(&self) -> Caps {
+        Caps { resume_up: true, resume_down: true, server_copy: true, atomic_put: true, ..Caps::default() }
+    }
+
+    async fn list(&self, path: &str) -> Result<Vec<Entry>, VfsError> {
+        Ok(self.entries(path).await?.0)
+    }
+
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
+        let (entries, cut) = self.entries(path).await?;
+        Ok(Children { names: entries.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect(), unknown: 0, cut })
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, VfsError> {

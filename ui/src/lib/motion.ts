@@ -21,7 +21,7 @@ export function staggerStyle(i: number): CSSProperties {
 /** The `<html>` class while the window is hidden (styles/motion.css pauses every loop under it). */
 export const DOC_HIDDEN_CLASS = 'doc-hidden';
 
-/** Keeps `html.doc-hidden` in step with `document.hidden`. Mounted once, by the app shell. */
+/** Keeps `html.doc-hidden` in step with `document.hidden`. Mounted once per window, by its root. */
 export function useDocumentHiddenClass(): void {
   useEffect(() => {
     const root = document.documentElement;

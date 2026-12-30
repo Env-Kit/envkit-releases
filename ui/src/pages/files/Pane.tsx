@@ -1,18 +1,21 @@
 /**
- * Files → one side of the commander: its toolbar (where, path bar, filter, hidden files,
+ * Files → one side of the commander: its toolbar (where, path bar, filter, search, hidden files,
  * refresh), the shared file list (components/files) and its keys. The commander owns the state
  * (lib/files.ts commanderReducer) and the file operations; the pane reports what was asked.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilesEntry } from '@shared/files';
+import type { FilesEntry, FilesSearchHit } from '@shared/files';
 import { columnMenu, FileList } from '@/components/files/FileList';
+import { FileSearch, SearchButton } from '@/components/files/FileSearch';
 import { PathCrumbs } from '@/components/files/PathCrumbs';
 import { Icon } from '@/components/Icon';
 import { OverflowMenu } from '@/components/ui/OverflowMenu';
 import { IconButton, Input } from '@/components/ui/primitives';
 import type { ColumnPrefs } from '@/lib/file-columns';
 import type { ContextAction } from '@/lib/context-actions';
+import { envkit } from '@/lib/envkit';
+import { useFileSearch } from '@/lib/file-search';
 import { paneScroll } from './files-memo';
 import { crumbsAny, filesCommandFor, filesShortcut, isBucketList, joinAny, parentAny, visibleFiles, type CommanderAction, type FilesCommand, type PaneState, type Side } from '@/lib/files';
 import { bandBox, bandSelect, clickSelect, EMPTY_SELECTION, focusMoveFor, internalDragEnd, isTypeAhead, moveFocus, selectAll, typeAhead, type Box } from '@/lib/sftp';
@@ -43,6 +46,8 @@ export interface PaneProps {
   onCommand: (cmd: FilesCommand, entry?: FilesEntry) => void;
   onOpen: (e: FilesEntry) => void;
   onNavigate: (path: string | null) => void;
+  /** Go to a search result: into a folder, or to a file in its folder. */
+  onGo: (h: FilesSearchHit) => void;
   rowActions: (e: FilesEntry) => ContextAction[];
   listActions: () => ContextAction[];
   /** A row drag started (names in this pane). */
@@ -70,11 +75,22 @@ export function Pane(p: PaneProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [band, setBand] = useState<Box | null>(null);
   const [osOver, setOsOver] = useState<string | null | false>(false);
+  const openSearch = () => {
+    scrolled.current = false;
+    setSearching(true);
+  };
+  const search = useFileSearch(envkit.files, pane.conn ? { conn: pane.conn } : null);
+  const closeSearch = () => {
+    setSearching(false);
+    requestAnimationFrame(() => listRef.current?.focus());
+  };
   const sel = pane.sel;
   const setSel = (s: typeof sel) => dispatch({ type: 'select', side, sel: s });
 
-  // The list's scroll: kept as it moves, put back once when the first listing shows.
-  const listed = !!pane.listing && !p.cover;
+  const [searching, setSearching] = useState(false);
+  // The list's scroll: kept as it moves, put back once when the first listing shows and when
+  // the list is back from a search.
+  const listed = !!pane.listing && !p.cover && !searching;
   useEffect(() => {
     const el = listRef.current;
     const key = p.scrollKey;
@@ -142,6 +158,7 @@ export function Pane(p: PaneProps) {
     if (cmd) {
       if (cmd === 'path') editPath();
       else if (cmd === 'filter') openFilter();
+      else if (cmd === 'search') openSearch();
       else if (cmd === 'selectAll') setSel(selectAll(names, sel));
       else if (cmd === 'clear') {
         if (pane.filter !== null) dispatch({ type: 'filter', side, filter: null });
@@ -331,6 +348,7 @@ export function Pane(p: PaneProps) {
             <IconButton size="sm" label={t('files.filter')} onClick={openFilter} disabled={!!p.cover} aria-pressed={pane.filter !== null} className={cn(pane.filter !== null && 'fv-pressed')}>
               <Icon name="filter" size={15} />
             </IconButton>
+            <SearchButton size="sm" iconSize={15} shortcut={filesShortcut('search', p.mac)} pressed={searching} disabled={!!p.cover || !pane.listing} onClick={() => (searching ? closeSearch() : openSearch())} />
             <IconButton size="sm" label={pane.showHidden ? t('files.hideHidden') : t('files.showHidden')} aria-pressed={pane.showHidden} className={cn(pane.showHidden && 'fv-pressed')} onClick={() => dispatch({ type: 'hidden', side, show: !pane.showHidden })} disabled={!!p.cover}>
               <Icon name={pane.showHidden ? 'eye' : 'eyeOff'} size={15} />
             </IconButton>
@@ -366,6 +384,16 @@ export function Pane(p: PaneProps) {
       </div>
       {p.cover ? (
         <div className="fv-cover">{p.cover}</div>
+      ) : searching ? (
+        <FileSearch
+          search={search}
+          here={here}
+          onClose={closeSearch}
+          onGo={(h) => {
+            setSearching(false);
+            p.onGo(h);
+          }}
+        />
       ) : (
         <div className="fv-listwrap">
           <FileList

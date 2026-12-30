@@ -153,6 +153,19 @@ async fn ftp_storage_end_to_end() {
     }
     assert_eq!(std::fs::read_to_string(down.join("index.html")).unwrap(), "<h1>hi</h1>");
 
+    // A search by name goes through every folder, over the server's own listings.
+    let id = c.call("files.search", json!({ "conn": conn, "path": "/", "query": "APP" })).await.unwrap()["id"].clone();
+    let mut hits = Vec::new();
+    let r = loop {
+        let r = c.call("files.searchResults", json!({ "id": id, "after": hits.len() })).await.unwrap();
+        hits.extend(r["hits"].as_array().unwrap().iter().cloned());
+        if !r["end"].is_null() {
+            break r;
+        }
+    };
+    assert_eq!((r["end"].as_str(), r["unreadable"].as_u64()), (Some("complete"), Some(0)), "{r}");
+    assert_eq!(hits.iter().map(|h| (h["rel"].as_str().unwrap(), h["path"].as_str().unwrap(), h["kind"].as_str().unwrap())).collect::<Vec<_>>(), [("uploads/site/css/app.css", "/uploads/site/css/app.css", "file")]);
+
     // The top folder needs its path typed; a folder tree goes.
     assert_eq!(c.call("files.remove", json!({ "conn": conn, "paths": ["/"] })).await.unwrap_err().code, "PROTECTED");
     let rm = c.call("files.remove", json!({ "conn": conn, "paths": ["/uploads"] })).await.unwrap();

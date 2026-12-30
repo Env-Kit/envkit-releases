@@ -12,8 +12,8 @@ use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use serde_json::Value;
 use tokio::io::AsyncSeekExt;
 
-use super::{Caps, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
-use crate::remote::ssh::{files, rpath, transport};
+use super::{Below, Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use crate::remote::ssh::{files, find, rpath, transport};
 
 pub struct SftpVfs {
     sftp: Arc<SftpSession>,
@@ -151,6 +151,22 @@ impl Vfs for SftpVfs {
         let v = files::list(&self.sftp, path).await.map_err(from_msg)?;
         let dir = v.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| rpath::normalize(path));
         Ok(v.get("entries").and_then(Value::as_array).map(|a| a.iter().filter_map(|e| entry_from_json(&dir, e)).collect()).unwrap_or_default())
+    }
+
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
+        let rd = self.sftp.read_dir(path).await.map_err(|e| map_err(&e))?;
+        let mut out = Children::default();
+        for e in rd {
+            let md = e.metadata();
+            // No mode: the server didn't say what it is, so it may be a folder.
+            out.unknown += usize::from(md.permissions.is_none());
+            out.names.push(Child { name: e.file_name().to_string(), kind: kind_of(&md), id: None });
+        }
+        Ok(out)
+    }
+
+    async fn below(&self, path: &str) -> Option<tokio::sync::mpsc::Receiver<Below>> {
+        find::below(self.handle.clone()?, path).await
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, VfsError> {
