@@ -432,8 +432,9 @@ impl Engine {
             let _ = crate::base::process::std_command("xcode-select").arg("--install").spawn();
             return Err(crate::services::build_tools::XCODE_HINT.into());
         }
-        if tokio::task::spawn_blocking(crate::services::build_tools::system_cc).await.unwrap_or(false) {
-            self.rstep(step::TOOLS, "C compiler ready");
+        let checked = tokio::task::spawn_blocking(crate::services::build_tools::system_tools).await.unwrap_or(None);
+        if crate::services::build_tools::may_build(checked) {
+            self.rstep(step::TOOLS, &crate::services::build_tools::checked_line("C compiler", checked));
             return Ok(());
         }
         Err(crate::services::build_tools::LINUX_HINT.into())

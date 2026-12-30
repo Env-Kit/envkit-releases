@@ -144,8 +144,21 @@ fn install_artifact(art: &Artifact, data: &DataDir, fetch: &dyn Fetch, say: &dyn
 }
 
 /// A C compiler on PATH (macOS/Linux).
-pub fn system_cc() -> bool {
-    crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
+/// None when a folder that may hold one can't be looked into and no other has it.
+pub fn system_cc() -> Option<bool> {
+    cc_in(crate::base::user_path::dirs().into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())))
+}
+
+fn cc_in(dirs: impl Iterator<Item = PathBuf>) -> Option<bool> {
+    let mut answer = Some(false);
+    for file in dirs.flat_map(|d| ["cc", "gcc", "clang"].map(|c| d.join(c))) {
+        match std::fs::metadata(file) {
+            Ok(m) if m.is_file() => return Some(true),
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => answer = None,
+            _ => {}
+        }
+    }
+    answer
 }
 
 /// Whether a command started in `cwd` with `path` as its PATH may find the program `name`: a
@@ -207,7 +220,7 @@ pub fn system_tools() -> Option<bool> {
     } else if cfg!(target_os = "macos") {
         xcode_clt()
     } else {
-        Some(system_cc())
+        system_cc()
     }
 }
 
@@ -317,6 +330,26 @@ mod tests {
         std::os::unix::fs::symlink(&looped, &looped).unwrap();
         assert!(may_run("curl", looped.as_os_str(), t.path()));
         assert!(!may_run("curl", t.path().join("none").as_os_str(), t.path()));
+    }
+
+    #[test]
+    fn a_c_compiler_is_missing_only_when_every_folder_answered() {
+        let t = tempfile::tempdir().unwrap();
+        let (empty, bin) = (t.path().join("empty"), t.path().join("bin"));
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("gcc"), b"x").unwrap();
+        let gone = t.path().join("gone");
+        assert_eq!(cc_in([empty.clone(), gone].into_iter()), Some(false));
+        assert_eq!(cc_in([empty.clone(), bin.clone()].into_iter()), Some(true));
+        #[cfg(unix)]
+        {
+            // A link to itself: ELOOP, for root too.
+            let looped = t.path().join("looped");
+            std::os::unix::fs::symlink(&looped, &looped).unwrap();
+            assert_eq!(cc_in([looped.clone(), empty].into_iter()), None);
+            assert_eq!(cc_in([looped, bin].into_iter()), Some(true));
+        }
     }
 
     #[test]
