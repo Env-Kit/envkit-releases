@@ -2576,7 +2576,8 @@ fn dev_port_taken(p: u16) -> String {
 }
 
 /// A database or Mailpit client's error for a server it couldn't reach or lost mid-query:
-/// MariaDB/MySQL's 2002/2003 (can't connect), 2006/2013 (gone away, lost); libpq's refused
+/// MariaDB/MySQL's 2002/2003 (can't connect), 2006/2013 (gone away, lost) and 2026 when Windows
+/// says the connection was reset (10054) during the TLS handshake; libpq's refused
 /// connect, a closed connection, "terminating connection due to administrator command" (a
 /// shutdown) and a server shutting down or starting; Mailpit's own "isn't answering".
 /// Databases → list/Users and the Mail page.
@@ -2592,6 +2593,7 @@ fn lost_server(err: &str) -> bool {
         ]
         .iter()
         .any(|m| err.contains(m))
+        || err.lines().any(|l| l.starts_with("ERROR 2026 ") && l.contains("Error 10054/0x00002746"))
         || (err.contains("psql: error: connection to server") && (err.contains("Connection refused") || err.contains("(0x0000274D/10061)")))
 }
 
@@ -19467,11 +19469,14 @@ mod tests {
             "psql: error: connection to server at \"127.0.0.1\", port 5432 failed: server closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.",
             "ERROR 2002 (HY000): Can't connect to server on '127.0.0.1' (10061)",
             "Mailpit isn't answering: http://127.0.0.1:8025/api/v1/messages?start=0&limit=200: Network Error: Unexpected EOF",
+            "ERROR 2026 (HY000): TLS/SSL error: . Error 10054/0x00002746",
+            "ERROR 2013 (HY000): Lost connection to server at 'sending authentication information', system error: 0",
         ];
         for e in lost {
             assert!(super::lost_server(e), "{e}");
         }
-        for e in ["ERROR 1130 (HY000): Host '127.0.0.1' is not allowed to connect to this MySQL server", "ERROR 1007 (HY000) at line 1: Can't create database 'x'; database exists", "ERROR:  relation \"users\" does not exist"] {
+        // (2026 for a certificate is a TLS problem, not a lost server.)
+        for e in ["ERROR 2026 (HY000): TLS/SSL error: self-signed certificate", "ERROR 1130 (HY000): Host '127.0.0.1' is not allowed to connect to this MySQL server", "ERROR 1007 (HY000) at line 1: Can't create database 'x'; database exists", "ERROR:  relation \"users\" does not exist"] {
             assert!(!super::lost_server(e), "{e}");
         }
         let wait = std::time::Duration::from_millis(300);
@@ -19486,6 +19491,11 @@ mod tests {
         let m = super::server_gone_answer("mariadb", port, lost[2].to_string(), || true, wait).await;
         assert!(m.starts_with(lost[2]) && m.ends_with(&format!("[diag] mariadb still counts as running; 127.0.0.1:{port} refuses connections")), "{m}");
         assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:listUsers': Error: {m}")));
+        // Reset during the TLS handshake: the same two answers.
+        assert_eq!(super::server_gone_answer("mariadb", port, lost[4].to_string(), || false, wait).await, "mariadb is not running; start it first");
+        let m = super::server_gone_answer("mariadb", port, lost[4].to_string(), || true, wait).await;
+        assert!(m.starts_with(lost[4]) && m.contains("[diag] mariadb still counts as running"), "{m}");
+        assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:list': Error: {m}")));
         // The macOS socket case already carries db::client_error's note and [diag]: kept as is,
         // no second [diag] line.
         let sock = "ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/x/run/mysqld.sock' (61)\n\nMySQL counts as running, but its socket doesn't answer. Restart it (Services → MySQL); if that doesn't help, its error log is on the Logs page.\n[diag] socketFile=exists; tcp3306=refused";
