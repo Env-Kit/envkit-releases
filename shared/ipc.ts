@@ -2041,8 +2041,11 @@ export interface EnvKitAPI {
     createProxy: (name: string, port: number, domain?: string) => Promise<unknown>;
     /** Change a proxy site's target port. */
     setProxyPort: (name: string, port: number) => Promise<unknown>;
-    /** LAN port (#190): plain HTTP on <port> for other devices; null turns it off. */
-    setLanPort: (name: string, port: number | null) => Promise<unknown>;
+    /**
+     * For other devices, over plain HTTP: the site's LAN ports (#190; the whole list, [] turns them
+     * off), and whether it is the one site this computer's IP address opens. What is left out stays.
+     */
+    setLanPort: (name: string, change: { ports?: number[]; ip?: boolean }) => Promise<unknown>;
     /** Replace a site's proxy routes (path prefix → 127.0.0.1:<port>); [] removes them. */
     setProxyRoutes: (name: string, routes: import('./proxy-routes').ProxyRoute[]) => Promise<unknown>;
     /** Replace a site's custom log paths/globs (#143; [] removes them). Returns the site's custom sources now listed. */

@@ -1,6 +1,6 @@
 //! LAN access (Electron's lan-access.ts, lan-port.ts and lan-share.ts): `general.lan_access`
 //! (unset or true = the web server listens on every IPv4 interface, false = loopback only),
-//! a site's own plain-HTTP LAN port, and the "open from another device" info.
+//! a site's own plain-HTTP LAN ports, the site this computer's IP address opens, and the "open from another device" info.
 
 use std::net::Ipv4Addr;
 
@@ -184,17 +184,63 @@ pub fn proxy_port_problem(port: u16, cfg: &Config) -> Option<String> {
     crate::services::web_server::running_web_ports(cfg).contains(&port).then(|| envkit_port(port, cfg)).flatten()
 }
 
-/// Why `port` can't be `self_name`'s LAN port, or None (lanPortProblem; the OS check that
-/// no other program holds the port is the caller's).
-pub fn port_problem(port: i64, cfg: &Config, self_name: &str, is_macos: bool, is_root: bool) -> Option<String> {
-    if !(1..=65535).contains(&port) {
-        return Some("Enter a port between 1 and 65535.".into());
+/// A site's LAN ports as stored: `lan_port` is the first one (all that versions before the list
+/// know) and `lan_ports` the whole list. The list counts only while it starts with `lan_port`: an
+/// older version that changed the port or turned it off leaves the list behind, and its word is
+/// the last one.
+pub fn stored_ports(first: Option<&Value>, list: Option<&Value>) -> Vec<u16> {
+    let port = |v: &Value| v.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0);
+    let Some(first) = first.and_then(port) else { return vec![] };
+    let mut out = vec![];
+    for p in list.and_then(Value::as_array).into_iter().flatten().filter_map(port) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
     }
+    if out.first() == Some(&first) { out } else { vec![first] }
+}
+
+/// The web server that serves the LAN ports: the active one, or nginx when it runs next to an
+/// active Caddy or FrankenPHP. Only one may, since two can't listen on the same port.
+fn port_server(cfg: &Config) -> Option<&'static str> {
+    use crate::services::web_server::{extras, unit};
+    let active = unit(&cfg.web_server);
+    if can_serve(active) {
+        return Some(active);
+    }
+    extras(active, &cfg.extra_web_servers).contains(&"nginx").then_some("nginx")
+}
+
+fn can_serve(server: &str) -> bool {
+    matches!(server, "nginx" | "apache")
+}
+
+/// What stops both a LAN port and the IP address, whichever is asked for.
+fn lan_problem(cfg: &Config, self_name: &str) -> Option<String> {
     if !cfg.lan_access {
         return Some("LAN access is off, so the web server only listens on this computer. Turn it on in Settings → Ports first.".into());
     }
     if cfg.sites.iter().any(|s| s.name == self_name && s.custom_config) {
         return Some("This site uses a custom vhost file, so EnvKit does not generate its config. Turn off Custom config first.".into());
+    }
+    None
+}
+
+fn unsupported(cfg: &Config) -> String {
+    format!("{} can't open a site by IP address or on a LAN port yet. Switch the web server to nginx or Apache in Settings → Web server first.", crate::services::web_server::label(&cfg.web_server))
+}
+
+/// Why `port` can't be one of `self_name`'s LAN ports, or None (lanPortProblem; the OS check that
+/// no other program holds the port is the caller's).
+pub fn port_problem(port: i64, cfg: &Config, self_name: &str, is_macos: bool, is_root: bool) -> Option<String> {
+    if !(1..=65535).contains(&port) {
+        return Some("Enter a port between 1 and 65535.".into());
+    }
+    if let Some(problem) = lan_problem(cfg, self_name) {
+        return Some(problem);
+    }
+    if port_server(cfg).is_none() {
+        return Some(unsupported(cfg));
     }
     if is_macos && !is_root && port < 1024 {
         return Some("macOS only lets an administrator use ports below 1024. Pick a port of 1024 or higher.".into());
@@ -204,7 +250,7 @@ pub fn port_problem(port: i64, cfg: &Config, self_name: &str, is_macos: bool, is
         return Some(taken);
     }
     for s in &cfg.sites {
-        if s.name != self_name && s.lan_port == Some(port) {
+        if s.name != self_name && s.lan_ports.contains(&port) {
             return Some(format!("Port {port} is already the LAN port of site \"{}\".", s.name));
         }
         if site_ports(s).contains(&port) {
@@ -214,28 +260,65 @@ pub fn port_problem(port: i64, cfg: &Config, self_name: &str, is_macos: bool, is
     None
 }
 
-/// The sites that get a LAN block, first per port, none while LAN access is off (lanPortSites):
-/// two `default_server` blocks on one port would stop nginx for every site.
-pub fn port_sites(cfg: &Config) -> Vec<(&Site, u16)> {
-    if !cfg.lan_access {
+/// Why `self_name` can't be the site this computer's IP address opens, or None. No new port is
+/// bound for it, so the rules for ports don't apply.
+pub fn ip_problem(cfg: &Config, self_name: &str) -> Option<String> {
+    if let Some(problem) = lan_problem(cfg, self_name) {
+        return Some(problem);
+    }
+    if !can_serve(crate::services::web_server::unit(&cfg.web_server)) {
+        return Some(unsupported(cfg));
+    }
+    let other = cfg.sites.iter().find(|s| s.lan_ip && s.name != self_name)?;
+    Some(format!("This computer's IP address already opens site \"{}\". Turn it off there first.", other.name))
+}
+
+/// The sites that get a LAN block from `server` and their ports, a port only for the first site
+/// that has it, none while LAN access is off (lanPortSites): two `default_server` blocks on one
+/// port would stop nginx for every site.
+pub fn port_sites<'a>(cfg: &'a Config, server: &str) -> Vec<(&'a Site, Vec<u16>)> {
+    if !cfg.lan_access || port_server(cfg) != Some(server) {
         return vec![];
     }
     let reserved: Vec<u16> = reserved_ports(cfg).into_iter().map(|(p, _)| p).collect();
     let mut seen: Vec<u16> = vec![];
     let mut out = vec![];
     for s in cfg.sites.iter().filter(|s| !s.disabled && !s.custom_config) {
-        let Some(p) = s.lan_port else { continue };
-        if seen.contains(&p) || reserved.contains(&p) {
-            continue;
+        let mut ports = vec![];
+        for p in &s.lan_ports {
+            if !seen.contains(p) && !reserved.contains(p) {
+                seen.push(*p);
+                ports.push(*p);
+            }
         }
-        seen.push(p);
-        out.push((s, p));
+        if !ports.is_empty() {
+            out.push((s, ports));
+        }
     }
     out
 }
 
-pub fn port_urls(port: Option<u16>, addresses: &[(String, String)]) -> Vec<String> {
-    port.map(|p| addresses.iter().map(|(a, _)| format!("http://{a}:{p}")).collect()).unwrap_or_default()
+/// The site `server` answers with when it is asked for an IPv4 address, on its own HTTP port.
+/// Only the active web server does, and only while LAN access is on. The first one, should a file
+/// edited by hand name two.
+pub fn ip_site<'a>(cfg: &'a Config, server: &str) -> Option<&'a Site> {
+    if !cfg.lan_access || !can_serve(server) || crate::services::web_server::unit(&cfg.web_server) != server {
+        return None;
+    }
+    cfg.sites.iter().find(|s| s.lan_ip).filter(|s| !s.disabled && !s.custom_config)
+}
+
+/// The addresses other devices open `site` at, as it is served now: the bare IP first, then each
+/// port. `addresses` is asked only when there is something to list.
+pub fn site_urls(cfg: &Config, site: &Site, addresses: impl FnOnce() -> Vec<(String, String)>) -> Vec<String> {
+    let ip = ["nginx", "apache"].iter().any(|server| ip_site(cfg, server).is_some_and(|s| s.name == site.name));
+    let ports = port_server(cfg).map(|server| port_sites(cfg, server)).unwrap_or_default().into_iter().find(|(s, _)| s.name == site.name).map(|(_, p)| p).unwrap_or_default();
+    if !ip && ports.is_empty() {
+        return vec![];
+    }
+    let addresses = addresses();
+    let http = ip.then(|| crate::services::web_server::site_ports(cfg).0);
+    http.into_iter().chain(ports).flat_map(|p| addresses.iter().map(move |(a, _)| crate::services::web_server::url("http", a, p))).collect()
 }
 
 #[cfg(test)]
@@ -322,10 +405,10 @@ mod tests {
     fn port_rules() {
         let mut cfg = Config { lan_access: true, ..Config::default() };
         cfg.sites = vec![
-            Site { name: "a".into(), lan_port: Some(8081), ..Default::default() },
+            Site { name: "a".into(), lan_ports: vec![8081], ..Default::default() },
             Site { name: "b".into(), proxy_port: Some(5173), ..Default::default() },
-            Site { name: "d".into(), lan_port: Some(8081), ..Default::default() },
-            Site { name: "c".into(), lan_port: Some(3306), ..Default::default() },
+            Site { name: "d".into(), lan_ports: vec![8081], ..Default::default() },
+            Site { name: "c".into(), lan_ports: vec![3306], ..Default::default() },
         ];
         let p = |port: i64| port_problem(port, &cfg, "a", false, false);
         assert_eq!(p(0).unwrap(), "Enter a port between 1 and 65535.");
@@ -334,10 +417,62 @@ mod tests {
         assert_eq!(port_problem(8081, &cfg, "c", false, false).unwrap(), "Port 8081 is already the LAN port of site \"a\".");
         assert_eq!(p(8082), None);
         assert!(port_problem(80, &cfg, "a", true, false).unwrap().contains("macOS only lets an administrator"));
-        assert_eq!(port_sites(&cfg).iter().map(|(s, p)| (s.name.as_str(), *p)).collect::<Vec<_>>(), vec![("a", 8081)], "first per port; a reserved port is skipped");
-        assert_eq!(port_urls(Some(8081), &[("10.0.0.2".into(), "eth0".into())]), vec!["http://10.0.0.2:8081"]);
+        assert_eq!(port_sites(&cfg, "nginx").iter().map(|(s, p)| (s.name.as_str(), p.clone())).collect::<Vec<_>>(), vec![("a", vec![8081])], "first per port; a reserved port is skipped");
+        let addresses = || vec![("10.0.0.2".to_string(), "eth0".to_string())];
+        assert_eq!(site_urls(&cfg, &cfg.sites[0], addresses), vec!["http://10.0.0.2:8081"]);
+        assert!(site_urls(&cfg, &cfg.sites[2], addresses).is_empty(), "the port is site a's");
         cfg.lan_access = false;
         assert!(port_problem(9999, &cfg, "a", false, false).unwrap().starts_with("LAN access is off"));
-        assert!(port_sites(&cfg).is_empty());
+        assert!(port_sites(&cfg, "nginx").is_empty());
+    }
+
+    #[test]
+    fn stored_ports_read_the_old_shape_and_trust_an_older_versions_change() {
+        let read = |site: Value| stored_ports(site.get("lan_port"), site.get("lan_ports"));
+        assert_eq!(read(json!({ "lan_port": 8081 })), [8081], "written before there was a list");
+        assert_eq!(read(json!({ "lan_port": 8081, "lan_ports": [8081, 8082, 8082, 0, "x", 70000] })), [8081, 8082]);
+        assert_eq!(read(json!({ "lan_port": 9000, "lan_ports": [8081, 8082] })), [9000], "an older version changed it");
+        assert!(read(json!({ "lan_ports": [8081, 8082] })).is_empty(), "an older version turned it off");
+        assert!(read(json!({ "lan_port": 0 })).is_empty() && read(json!({})).is_empty());
+    }
+
+    #[test]
+    fn one_site_answers_the_ip_address() {
+        let mut cfg = Config { lan_access: true, ..Config::default() };
+        (cfg.ports.http, cfg.ports.apache_http) = (80, 8088);
+        cfg.sites = vec![
+            Site { name: "a".into(), lan_ip: true, lan_ports: vec![8081, 8082], ..Default::default() },
+            Site { name: "b".into(), ..Default::default() },
+        ];
+        let addresses = || vec![("10.0.0.2".to_string(), "eth0".to_string()), ("10.0.0.3".to_string(), "eth1".to_string())];
+        assert_eq!(ip_problem(&cfg, "a"), None);
+        assert_eq!(ip_problem(&cfg, "b").unwrap(), "This computer's IP address already opens site \"a\". Turn it off there first.");
+        assert_eq!(site_urls(&cfg, &cfg.sites[0], addresses), ["http://10.0.0.2", "http://10.0.0.3", "http://10.0.0.2:8081", "http://10.0.0.3:8081", "http://10.0.0.2:8082", "http://10.0.0.3:8082"]);
+        assert!(site_urls(&cfg, &cfg.sites[1], || panic!("nothing to list")).is_empty());
+
+        // One web server at a time: nginx next to an active Apache leaves both to it.
+        let here = |id: &str| crate::services::web_server::AVAILABLE.contains(&id);
+        if here("apache") {
+            cfg.web_server = "apache".into();
+            cfg.extra_web_servers = vec!["nginx".into()];
+            assert!(ip_site(&cfg, "nginx").is_none() && port_sites(&cfg, "nginx").is_empty());
+            assert!(ip_site(&cfg, "apache").is_some() && port_sites(&cfg, "apache").len() == 1);
+            assert_eq!(site_urls(&cfg, &cfg.sites[0], addresses)[0], "http://10.0.0.2:8088");
+        }
+
+        cfg.extra_web_servers.clear();
+        for (server, label) in [("caddy", "Caddy"), ("frankenphp", "FrankenPHP")].into_iter().filter(|(id, _)| here(id)) {
+            cfg.web_server = server.into();
+            for why in [ip_problem(&cfg, "a").unwrap(), port_problem(9999, &cfg, "a", false, false).unwrap()] {
+                assert!(why.starts_with(&format!("{label} can't open a site by IP address")), "{why}");
+            }
+            assert!(site_urls(&cfg, &cfg.sites[0], addresses).is_empty());
+        }
+        cfg.web_server = "nginx".into();
+        cfg.sites[0].custom_config = true;
+        assert!(ip_problem(&cfg, "a").unwrap().contains("custom vhost file") && ip_site(&cfg, "nginx").is_none());
+        cfg.sites[0].custom_config = false;
+        cfg.lan_access = false;
+        assert!(ip_problem(&cfg, "a").unwrap().starts_with("LAN access is off") && ip_site(&cfg, "nginx").is_none());
     }
 }

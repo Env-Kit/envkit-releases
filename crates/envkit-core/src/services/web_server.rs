@@ -174,8 +174,8 @@ pub fn used_ports(cfg: &crate::settings::config::Config, raw: &[(String, u16)]) 
         out.push((format!("{} HTTPS", label(id)), https));
     }
     for s in &cfg.sites {
-        if let Some(lan) = s.lan_port {
-            out.push((format!("the LAN port of site \"{}\"", s.name), lan));
+        for lan in &s.lan_ports {
+            out.push((format!("the LAN port of site \"{}\"", s.name), *lan));
         }
     }
     out

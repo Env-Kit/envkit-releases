@@ -75,6 +75,10 @@ fn filters() -> &'static Filters {
 
 /// BENIGN_RE.test.
 pub fn is_benign(text: &str) -> bool {
+    // data_dir::unreadable_folder: a check that failed, whatever the system's reason in it says.
+    if text.contains(crate::app::data_dir::UNREADABLE_FOLDER) {
+        return false;
+    }
     let f = filters();
     f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || apache_custom_file_refusal(text) || port_held_benign(text) || database_step_benign(text) || start_failure_benign(text)
 }
@@ -119,6 +123,8 @@ fn user_input_benign(text: &str) -> bool {
             format!(r"{p}(?:MySQL|MariaDB) \S+ is not set up in EnvKit\."),
             // php_ini.
             format!(r"{p}[^\n]+: it is saved as UTF-16, so EnvKit left it alone\."),
+            // data_dir::check_existing: the picked folder. Electron's pattern has other wording.
+            format!(r"{p}That folder (?:does not exist\. Pick the data folder |doesn't look like an EnvKit data directory \()"),
         ];
         regex::Regex::new(&alts.map(|a| format!("(?:{a})")).join("|")).ok()
     })
@@ -210,6 +216,8 @@ fn shown_answer_benign(text: &str) -> bool {
     R.get_or_init(|| {
         let p = r"^(?:Error occurred in handler for '[^'\n]*': Error: )?";
         let alts = [
+            // Laravel for Rust or Go on a Linux without git or curl: the answer has the command.
+            format!(r"{p}Git failed: (?:git|curl|git and curl) {}", regex::escape(crate::services::build_tools::LINUX_CLI_TOOLS)),
             // nvm-windows' administrator prompt declined.
             format!(r"{p}{}", regex::escape(crate::services::nvm::NVM_UAC_DECLINED)),
             // A dump that can't load into this database as it is: its foreign keys out of order,
@@ -879,6 +887,28 @@ mod tests {
         }
     }
 
+    /// The folder picked for "Use existing" is not a data folder. The texts come from the check
+    /// itself, so a new wording there can't bring the report back.
+    #[test]
+    fn a_picked_folder_without_envkit_data_is_benign() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ipc = |e: &str| format!("Error occurred in handler for 'envkit:settings:useExistingDataDir': Error: {e}");
+        for picked in [tmp.path().to_path_buf(), tmp.path().join("gone")] {
+            let e = crate::app::data_dir::check_existing(Path::new("current"), &picked).unwrap_err();
+            assert!(e.starts_with("That folder "), "{e}");
+            assert!(is_benign(&e) && is_benign(&ipc(&e)), "{e}");
+        }
+        assert!(is_benign(&ipc("That folder doesn't look like an EnvKit data directory (no config.toml, services, or certs). Pick the folder a previous install used, or use \"Move data directory\" to start fresh there.")));
+        // A folder that couldn't be looked at: what it holds is unknown.
+        // "(os error 5)" alone is benign; in this answer it is not.
+        for e in [std::io::Error::other("The request failed due to a fatal device hardware error."), std::io::Error::other("Access is denied. (os error 5)")] {
+            let e = crate::app::data_dir::unreadable_folder(Path::new("/home/me/envkit"), &e);
+            assert!(!is_benign(&e) && !is_benign(&ipc(&e)), "{e}");
+        }
+        // The folder EnvKit runs on lost its config: not something the user picked.
+        assert!(!is_benign(&ipc("/home/me/envkit doesn't look like an EnvKit data folder (no config.toml). Nothing was changed.")));
+    }
+
     /// A Custom config file with a line Apache can't read was reported as EnvKit's error; the same
     /// mistake in an nginx file was not.
     #[test]
@@ -1110,6 +1140,19 @@ exit status 1";
         // Not explained, or another role: still reported.
         assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: psql: error: FATAL:  role \"postgres\" does not exist"));
         assert!(!is_benign("Error occurred in handler for 'envkit:db:list': Error: PostgreSQL has no role named app"));
+    }
+
+    #[test]
+    fn laravel_new_on_a_linux_without_git_or_curl_is_benign_with_its_next_step() {
+        // What was reported: neither says what to do.
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: Git failed: Git install is only supported on Windows and macOS."));
+        assert!(!is_benign("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: laravel new failed: laravel new exited with code 1: couldn't run `curl`: No such file or directory (os error 2)"));
+        for (git, curl) in [(false, true), (true, false), (false, false)] {
+            let said = crate::services::build_tools::linux_cli_tools_missing(git, curl).unwrap();
+            for op in ["createLaravelRust", "createLaravelGo"] {
+                assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:{op}': Error: Git failed: {said}")), "{said}");
+            }
+        }
     }
 
     #[test]

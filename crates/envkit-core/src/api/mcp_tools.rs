@@ -47,6 +47,30 @@ fn coerce_patch(mut patch: Map<String, Value>, bools: &[&str], ints: &[&str]) ->
     patch
 }
 
+/// `set_site_lan_port`'s arguments as `sites.setLanPort` takes them. Without `ip`, a null port still
+/// means "off", as it did when the port was the only choice.
+fn lan_change(site: &str, a: &Value) -> Result<Value, OpError> {
+    let mut change = json!({ "name": site });
+    match a.get("ip") {
+        None | Some(Value::Null) => {}
+        Some(v) => change["ip"] = json!(v.as_bool().or_else(|| v.as_str()?.trim().to_lowercase().parse().ok()).ok_or_else(|| bad("ip must be true or false"))?),
+    }
+    let raw = match a.get("port") {
+        None | Some(Value::Null) if change.get("ip").is_some() => return Ok(change),
+        None => return Err(bad("give port, ip or both")),
+        Some(Value::Null) => String::new(),
+        Some(Value::String(t)) => t.trim().to_lowercase(),
+        Some(Value::Array(l)) => l.iter().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).collect::<Vec<_>>().join(","),
+        Some(v) => v.to_string(),
+    };
+    let ports: Vec<i64> = match raw.as_str() {
+        "off" | "0" => vec![],
+        t => t.split([',', ' ']).filter(|p| !p.is_empty()).map(str::parse).collect::<Result<_, _>>().map_err(|_| bad("port must be a whole number, several with commas between them, or \"off\"."))?,
+    };
+    change["ports"] = json!(ports);
+    Ok(change)
+}
+
 /// The `patch` of `tool`, with only the fields its schema names: an ok to `startScript` would tell
 /// the agent that something was changed.
 fn patch_of(tool: &str, args: &Value, ints: &[&str]) -> Result<Map<String, Value>, OpError> {
@@ -136,7 +160,7 @@ pub const TOOLS: &[OpDef] = &[
     tool("cron_remove", "Delete a scheduled task", true, &["id"]),
     tool("set_site_php_version", "Pin a site to a PHP version (empty = the default)", true, &["name", "version?"]),
     tool("set_site_proxy_port", "Change a reverse-proxy site's target port. Refused while the site is shared, when the port changes (stop_share first).", true, &["name", "port"]),
-    tool("set_site_lan_port", "Set or clear a site's LAN port: nginx also serves the site over plain HTTP on that port, on every IPv4 interface and for any Host, so phones and teammates on the same network open http://<this PC's LAN IP>:<port> with no hosts entries and no certificate. Needs Settings → Ports → LAN access on. Refused for a port EnvKit or another site already uses, a port another program holds, and below 1024 on macOS. The .test HTTPS address is unchanged. Returns the site with lanPort and lanPortUrls.", true, &["name", "port"]),
+    tool("set_site_lan_port", "Set or clear how other devices open a site by this computer's IP address, over plain HTTP, with no hosts entries and no certificate (nginx and Apache only). `port`: the site's own LAN ports, one (\"8081\") or all of them (\"8081, 8082\"; the list replaces the old one), or \"off\"; each serves any Host on every IPv4 interface at http://<this PC's LAN IP>:<port>. `ip`: true makes it the one site http://<this PC's LAN IP> itself opens, on the web server's own HTTP port (names keep reaching their own sites), false stops that; refused while another site has it. What is left out stays as it is. Needs Settings → Ports → LAN access on. Refused for a port EnvKit or another site already uses, a port another program holds, and below 1024 on macOS. The .test HTTPS address is unchanged. Returns the site with lanPorts, lanIp and lanPortUrls.", true, &["name", "port?", "ip:boolean?"]),
     tool("set_site_live_reload", "Turn browser auto-refresh on or off for a PHP site: EnvKit watches the project files and reloads the open tab on save (Laravel sites with a running Vite dev server keep Vite HMR). Optional `database` also reloads the site's other open tabs after a save in the site's dashboard (WordPress admin, Laravel/Filament): any POST/PUT/PATCH/DELETE that is not background noise like heartbeats, autosave or polling. Optional `skipAdmin` leaves the tabs of a WordPress dashboard alone, so unsaved changes there are kept.", true, &["name", "enabled:boolean", "database:boolean?", "skipAdmin:boolean?"]),
     tool("set_site_log_paths", "Replace a site's custom log files / glob patterns, relative to the site root, e.g. [\"var/log/*.log\", \"logs/app-*.log\", \"storage/logs/imports/**/*.log\"]. They show in list_logs as kind \"custom\" (a glob also gets a \"newest file\" source that follows daily files). Paths must stay inside the project (no absolute paths, no \"..\"), and file names must end in .log, .txt, .out, .err, .jsonl or .ndjson (or a rotation like .log.1). An empty list removes them. Patterns from the project's envkit.json \"logs\" key are added on top and are not changed here. Returns the site's custom sources.", true, &["name", "paths:list"]),
     tool("get_site_proxy_routes", "A site's proxy routes: URL path prefixes its vhost forwards to other local ports (127.0.0.1:<port>) before the site's own handler, e.g. api.shop.test/users → :4001. Returns { site, hostname, routes: [{ path, port, strip_prefix?, target }], max_routes }. Read-only.", false, &["name"]),
@@ -645,16 +669,7 @@ pub fn call<'a>(engine: &'a Arc<Engine>, name: &'a str, a: Value) -> Pin<Box<dyn
             }
             "set_site_lan_port" => {
                 let site = s(&a, "name")?;
-                let raw = match &a["port"] {
-                    Value::Null => String::new(),
-                    Value::String(t) => t.trim().to_lowercase(),
-                    v => v.to_string(),
-                };
-                let port = match raw.as_str() {
-                    "" | "off" | "0" => Value::Null,
-                    t => Value::from(t.parse::<i64>().map_err(|_| bad("port must be a whole number, or \"off\"."))?),
-                };
-                op("sites.setLanPort", json!({ "name": site, "port": port })).await?;
+                op("sites.setLanPort", lan_change(site, &a)?).await?;
                 site_of(engine, site)
             }
             "set_site_live_reload" => {
@@ -1277,6 +1292,25 @@ mod php_version_tests {
         assert!(ask("set_octane", json!({ "worker": 4 })).await.unwrap_err().message.contains("\"worker\""));
         ask("set_dev_server", json!({ "build_script": "build" })).await.unwrap();
         assert_eq!(e.config.get().sites[0].build_script.as_deref(), Some("build"));
+    }
+
+    #[test]
+    fn lan_ports_as_an_assistant_writes_them() {
+        let change = |a: Value| super::lan_change("shop", &a);
+        for (args, want) in [
+            (json!({ "port": 8081 }), json!({ "name": "shop", "ports": [8081] })),
+            (json!({ "port": "8081, 8082" }), json!({ "name": "shop", "ports": [8081, 8082] })),
+            (json!({ "port": [8081, "8082"], "ip": "true" }), json!({ "name": "shop", "ports": [8081, 8082], "ip": true })),
+            (json!({ "port": "Off" }), json!({ "name": "shop", "ports": [] })),
+            (json!({ "port": null }), json!({ "name": "shop", "ports": [] })),
+            (json!({ "port": null, "ip": false }), json!({ "name": "shop", "ip": false })),
+            (json!({ "ip": true }), json!({ "name": "shop", "ip": true })),
+        ] {
+            assert_eq!(change(args.clone()).unwrap(), want, "{args}");
+        }
+        for args in [json!({}), json!({ "port": "x" }), json!({ "port": "80.5" }), json!({ "ip": "maybe" })] {
+            assert!(change(args.clone()).is_err(), "{args}");
+        }
     }
 
     #[test]

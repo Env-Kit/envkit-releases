@@ -148,6 +148,42 @@ pub fn system_cc() -> bool {
     crate::base::user_path::dirs().iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>().iter()).any(|d| ["cc", "gcc", "clang"].iter().any(|c| d.join(c).is_file()))
 }
 
+/// Whether a command started in `cwd` with `path` as its PATH may find the program `name`: a
+/// relative folder is relative to `cwd`, and a file without the execute permission is passed over.
+/// A folder that can't be read counts as having it: only a program known to be missing is refused.
+pub fn may_run(name: &str, path: &std::ffi::OsStr, cwd: &Path) -> bool {
+    std::env::split_paths(path).any(|d| match std::fs::metadata(cwd.join(d).join(name)) {
+        Ok(m) => m.is_file() && executable(&m),
+        Err(e) => !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory),
+    })
+}
+
+#[cfg(unix)]
+fn executable(m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    m.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// What a Linux user runs to get the programs `laravel new` calls, None when both are there.
+/// EnvKit installs its own Git on Windows and macOS only, and both of those come with curl.
+pub fn linux_cli_tools_missing(git: bool, curl: bool) -> Option<String> {
+    let tools = match (git, curl) {
+        (true, true) => return None,
+        (false, true) => "git",
+        (true, false) => "curl",
+        (false, false) => "git curl",
+    };
+    Some(format!("{} {} Install with `sudo apt install {tools}` (Debian/Ubuntu), `sudo dnf install {tools}` (Fedora) or `sudo pacman -S {tools}` (Arch), then try again.", tools.replace(' ', " and "), LINUX_CLI_TOOLS))
+}
+
+/// The fixed part of [`linux_cli_tools_missing`], which the error report recognises.
+pub const LINUX_CLI_TOOLS: &str = "not found: the Laravel CLI needs git and curl to create an app.";
+
 /// macOS: Apple's Command Line Tools (`xcode-select -p` names a folder).
 pub fn xcode_clt() -> bool {
     crate::base::process::std_command("xcode-select").arg("-p").output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
@@ -189,6 +225,48 @@ mod tests {
         // MSVCRT, the C runtime Rust's windows-gnu target links against (not UCRT).
         assert!(a.mirror.contains("msvcrt") && !a.mirror.contains("ucrt"));
         assert!(mingw_artifact("aarch64").is_none());
+    }
+
+    #[test]
+    fn linux_names_the_missing_programs_of_the_laravel_cli() {
+        assert_eq!(linux_cli_tools_missing(true, true), None);
+        for (git, curl, start, install) in [(false, true, "git not found: ", "apt install git`"), (true, false, "curl not found: ", "apt install curl`"), (false, false, "git and curl not found: ", "apt install git curl`")] {
+            let said = linux_cli_tools_missing(git, curl).unwrap();
+            assert!(said.starts_with(start) && said.contains(install), "{said}");
+        }
+    }
+
+    #[test]
+    fn curl_is_looked_up_from_the_projects_folder_and_must_be_executable() {
+        let t = tempfile::tempdir().unwrap();
+        let (projects, other) = (t.path().join("projects"), t.path().join("other"));
+        std::fs::create_dir_all(projects.join("bin")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let curl = projects.join("bin").join("curl");
+        std::fs::write(&curl, b"x").unwrap();
+        let bin = projects.join("bin");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(!may_run("curl", bin.as_os_str(), &other));
+            std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(may_run("curl", bin.as_os_str(), &other));
+        assert!(may_run("curl", "bin".as_ref(), &projects));
+        assert!(!may_run("curl", "bin".as_ref(), &other));
+    }
+
+    /// A probe that fails for another reason than "not there" is no proof that curl is missing.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_looked_into_does_not_make_curl_missing() {
+        let t = tempfile::tempdir().unwrap();
+        // A link to itself: ELOOP, for root too.
+        let looped = t.path().join("bin");
+        std::os::unix::fs::symlink(&looped, &looped).unwrap();
+        assert!(may_run("curl", looped.as_os_str(), t.path()));
+        assert!(!may_run("curl", t.path().join("none").as_os_str(), t.path()));
     }
 
     #[test]

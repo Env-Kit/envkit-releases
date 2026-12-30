@@ -634,6 +634,8 @@
     log_paths: Array.isArray(s.log_paths) && s.log_paths.length ? s.log_paths : undefined,
     live_reload: s.liveReload || undefined,
     lan_port: s.lanPort || undefined,
+    lan_ports: Array.isArray(s.lanPorts) && s.lanPorts.length > 1 ? s.lanPorts : undefined,
+    lan_ip: s.lanIp === true || undefined,
     custom_config: s.custom_config || undefined,
     ssl: s.ssl || undefined,
     // Sites → Sort → Recently added (sites.json added_at; absent on older sites).
@@ -685,7 +687,8 @@
     isProxy: !s.command && !!s.proxyPort,
     proxyPort: !s.command && s.proxyPort ? s.proxyPort : null,
     devServer: devServerOf(s),
-    lanPort: s.lanPort || null,
+    lanPorts: s.lanPorts || [],
+    lanIp: s.lanIp === true,
     customConfig: s.custom_config === true,
     liveReload: s.liveReload || null,
     liveReloadStatus: s.liveReloadStatus || 'off',
@@ -1454,8 +1457,10 @@
         return { sites: (await engineStatus()).sites.map(uiSite), status: await api.status() };
       },
       openWebConfig: (name) => op('sites.webConfig', { name }),
-      setLanPort: async (name, port) => {
-        await mutate('sites.setLanPort', { name, port: port === null || port === undefined ? null : Number(port) });
+      setLanPort: async (name, { ports, ip } = {}) => {
+        // What isn't asked for is left out, so the engine leaves it as it is.
+        if (ports === undefined && ip === undefined) throw new Error('setLanPort: nothing to change');
+        await mutate('sites.setLanPort', { name, ...(ports === undefined ? {} : { ports: ports.map(Number) }), ...(ip === undefined ? {} : { ip: ip === true }) });
         return { sites: (await engineStatus()).sites.map(uiSite), status: await api.status() };
       },
       setLiveReload: async (name, patch) => {
