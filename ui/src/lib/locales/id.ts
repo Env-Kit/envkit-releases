@@ -2961,6 +2961,7 @@ export default {
         port: 'Port',
         script: 'Script',
         portHint: 'Kosongkan port untuk memilih port yang bebas (5170–5199), atau masukkan port yang ditetapkan skrip itu sendiri (1024–65535). Script default-nya dev.',
+        ownCommandHint: 'Server dev ini menjalankan perintahnya sendiri, <mono>{{command}}</mono>. Masukkan script atau pilih runtime lain untuk menggantinya. Port-nya adalah port yang didengarkan perintah itu (1024–65535).',
         portInvalid: 'Masukkan port antara 1024 dan 65535, atau kosongkan untuk memilih port yang bebas.',
       },
       nav: {

@@ -611,20 +611,18 @@
         ...prod,
       };
     }
-    if (s.proxyPort && s.command) return { enabled: true, port: s.proxyPort, script: scriptOf(s.command), ...prod };
-    // Turned off, with a command line of this build's own: its script only where it runs one, as
-    // saving another name here would replace the command.
+    if (s.proxyPort && s.command) return { enabled: true, port: s.proxyPort, ...runsOf(s.command), ...prod };
     const kept = s.savedDev;
-    if (kept) return { enabled: false, port: kept.port || undefined, script: NPM_RUN.test(kept.command || '') ? scriptOf(kept.command) : undefined, ...prod };
+    if (kept) return { enabled: false, port: kept.port || undefined, ...runsOf(kept.command), ...prod };
     return s.serveModeStored ? prod : null;
   };
-  const scriptOf = (cmd) => {
+  // The script a command line of this build's own runs, or the command itself where no script name
+  // stands for it: naming one, the next save of the form would replace the command.
+  const runsOf = (cmd) => {
     // Arguments after ` -- ` stay in the field (Site → Run saves `dev -- --host ::` as
     // `npm run dev -- --host ::`), so saving it again keeps them.
     const m = NPM_RUN.exec(cmd || '');
-    // A site carried over from classic stores the script name itself (`start`).
-    if (!m && /^[A-Za-z0-9_][A-Za-z0-9:._-]*$/.test(cmd || '')) return cmd;
-    return m ? m[1] + (m[2] || '') : 'dev';
+    return m ? { script: m[1] + (m[2] || '') } : { command: cmd || undefined };
   };
   // The engine's framework.rs NODE_FRAMEWORKS: the sites whose dev server it runs.
   const NODE_FRAMEWORKS = ['nextjs', 'nuxtjs', 'vite', 'angular', 'node', 'laravel-rust', 'laravel-go', 'hyde'];

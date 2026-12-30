@@ -297,7 +297,7 @@ export interface SiteDetail extends Site {
   lanPortUrls?: string[];
   /** #234: the same site through each web server that also runs on its own ports. */
   extraUrls?: ExtraSiteUrl[];
-  devServer?: { enabled?: boolean; runtime?: 'node' | 'bun' | 'deno'; port?: number; script?: string } | null;
+  devServer?: { enabled?: boolean; runtime?: 'node' | 'bun' | 'deno'; port?: number; script?: string; command?: string } | null;
   devServerStatus?: { name: string; state: string; pid?: number; message?: string };
   /** Laravel Reverb (WebSockets). */
   hasReverb?: boolean;
