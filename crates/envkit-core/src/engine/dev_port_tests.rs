@@ -156,8 +156,10 @@ async fn a_dev_server_that_is_off_keeps_what_is_saved() {
     e.config.update_site("own", |s| { s.saved_dev = saved(43130, "npm run serve"); Ok(()) }).unwrap();
     save("own", json!({ "runtime": "bun" })).await.unwrap();
     assert_eq!(stored("own"), json!({ "enabled": false, "port": 43130, "script": "serve", "runtime": "bun" }));
-    e.config.update_site("own", |s| { (s.classic_dev, s.saved_dev) = (None, saved(43130, "./serve.sh")); Ok(()) }).unwrap();
-    refused(json!({ "runtime": "bun" }), "its own command line, `./serve.sh`").await;
+    for command in ["./serve.sh", "npm run serve;echo"] {
+        e.config.update_site("own", |s| { (s.classic_dev, s.saved_dev) = (None, saved(43130, command)); Ok(()) }).unwrap();
+        refused(json!({ "runtime": "bun" }), &format!("its own command line, `{command}`")).await;
+    }
 
     // Other windows are told what was saved.
     let mut events = e.subscribe();

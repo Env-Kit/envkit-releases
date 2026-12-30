@@ -12018,7 +12018,7 @@ impl Engine {
         // Another runtime alone keeps the script a kept command line runs.
         let own_script = match &own {
             Some((c, old)) if !keep_own && script.is_none() && !c.trim().is_empty() && !follows(c, *old) => match shown_script(c) {
-                Some((s, false)) => Some(s.to_string()),
+                Some((s, false)) if crate::settings::config::is_script_name(s) => Some(s.to_string()),
                 Some((s, true)) if runtime.as_deref() != Some("node") => return Err(format!("{ARGS_NEED_NODE} Put them in package.json's \"{s}\" script instead.")),
                 _ => return Err(format!("This dev server runs its own command line, `{c}`. Choose the package.json script to run with {}.", runtime.as_deref().unwrap_or("node"))),
             },
