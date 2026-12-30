@@ -174,6 +174,16 @@ async fn own_command_dev_servers_are_kept_and_ports_stay_usable() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     drop(held);
+    // Off, then the Start button of Site → Run, which sends the form as it shows it: the same command.
+    c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "enabled": false } })).await.unwrap_or_else(|e| panic!("off again: {}", e.message));
+    let sites = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "enabled": true, "port": port, "script": "", "runtime": "node" } })).await.unwrap_or_else(|e| panic!("Start: {}", e.message));
+    let s = site(&sites, "app");
+    assert_eq!((s["proxyPort"].clone(), s["command"].clone(), s["classicDev"].clone()), (json!(port), json!("node server.js"), Value::Null), "{s}");
+    let until = Instant::now() + Duration::from_secs(20);
+    while !answers(port) {
+        assert!(Instant::now() < until, "the dev server answers on {port} after Start");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     assert!(!(5170..=5199).contains(&port), "an own command's port comes from 3000 up: {port}");
     // Site → Run saves the script with the port it shows (an older build's port outside classic's
     // range): the script changes, the port stays.
