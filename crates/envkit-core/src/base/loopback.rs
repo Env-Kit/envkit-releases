@@ -28,12 +28,14 @@ pub async fn connect_async(addr: SocketAddr, limit: Duration) -> io::Result<toki
 
 /// `stream`, or a refusal when it reached itself: for a caller that connects by name.
 pub fn not_itself(stream: tokio::net::TcpStream) -> io::Result<tokio::net::TcpStream> {
-    let peer = stream.peer_addr()?;
-    if reached_itself(stream.local_addr(), Ok(peer)) {
-        let _ = stream.set_zero_linger();
-        return Err(nothing_listens(peer));
+    match (stream.local_addr(), stream.peer_addr()) {
+        (Ok(local), Ok(peer)) if local == peer => {
+            let _ = stream.set_zero_linger();
+            Err(nothing_listens(peer))
+        }
+        // Also when the other side is gone already and has no address left: something answered.
+        _ => Ok(stream),
     }
-    Ok(stream)
 }
 
 fn reached_itself(local: io::Result<SocketAddr>, peer: io::Result<SocketAddr>) -> bool {
@@ -51,6 +53,8 @@ mod tests {
 
     const LIMIT: Duration = Duration::from_secs(2);
 
+    /// (macOS refuses to connect a socket to its own address.)
+    #[cfg(not(target_os = "macos"))]
     #[tokio::test]
     async fn a_connection_that_reached_itself_is_told_from_an_answer() {
         // Bound to the port it connects to, which the system otherwise only does by chance.
