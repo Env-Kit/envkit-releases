@@ -307,6 +307,10 @@ fn caller_input_benign(text: &str) -> bool {
             on("sites:createWorktree|create_worktree_site", r"Git could not check out this branch: with the worktree's folder in front, a path in it is longer than [^\n]+\nTo allow long paths in this repository, [^\n]+: git config core\.longpaths true"),
             // A folder an agent guessed. From the window's own sites:add it pages.
             on("add_site", r"folder [^\n]+ does not exist"),
+            // site_root::Rule::refusal: a drive, EnvKit's data folder, a folder around it or the user's
+            // own folder picked as a site. The answer says why and what to pick. The ones that go by a list of names
+            // ("belongs to", "is a system folder") still page: a wrong entry there is EnvKit's.
+            on("sites:add|add_site", r"[^\n]+ (?:is a whole drive|is EnvKit's data folder|contains EnvKit's data folder \([^\n]+\)|is your user folder or contains it)\. [^\n]+, so it can't be a site\. Choose the project's own folder\."),
             // An agent's own calls through MCP; the answer names what to use (the window goes
             // through logs:tail and sites:setFramework, which still page).
             on("tail_log|read_log_range", r#""[^\n]*" is not a log name\. (?:This site's logs: |Use a `name` from )[^\n]+"#),
@@ -1026,6 +1030,29 @@ exit status 1";
         std::fs::write(tmp.path().join("orders.ibd"), "x").unwrap();
         let said = crate::databases::db::drop_folder_left_message("shop_db", tmp.path()).unwrap();
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:db:drop': Error: {said}")), "{said}");
+    }
+
+    #[test]
+    fn a_folder_that_can_never_be_a_site_is_benign() {
+        let e = |op: &str, why: &str| is_benign(&format!("Error occurred in handler for 'envkit:{op}': Error: {why}"));
+        let drive = "D:\\ is a whole drive. Everything on it could be read at the site's address, so it can't be a site. Choose the project's own folder.";
+        assert!(e("sites:add", drive) && e("add_site", drive));
+        // The rule's own words, so that a new wording there fails here.
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("envkit");
+        std::fs::create_dir_all(data.join("certs")).unwrap();
+        let rule = crate::settings::site_root::Rule::new(&data);
+        let root = tmp.path().ancestors().last().unwrap();
+        for dir in [root, data.as_path(), tmp.path(), crate::base::paths::home_dir().as_path()] {
+            let why = rule.refusal(dir).unwrap();
+            assert!(e("sites:add", &why), "{why}");
+        }
+        // Refused by a list of names, which can be wrong: still reported. So is the same refusal
+        // from an operation where nobody picked a folder.
+        let why = rule.refusal(&data.join("certs")).unwrap();
+        assert!(!e("sites:add", &why), "{why}");
+        assert!(!e("sites:add", "C:\\Windows is a system folder, so it can't be a site. Choose the project's own folder."));
+        assert!(!e("settings:save", drive));
     }
 
     #[test]
