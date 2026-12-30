@@ -35,7 +35,7 @@
 //!   certificate's thumbprint, as Electron's ssl-trust.ts does.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -162,7 +162,7 @@ pub fn electron_running(dir: &Path, timeout: Duration) -> bool {
         return false;
     }
     let addr = SocketAddr::from(([127, 0, 0, 1], port as u16));
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, timeout) else { return false };
+    let Ok(mut s) = crate::base::loopback::connect(addr, timeout) else { return false };
     let _ = s.set_read_timeout(Some(timeout));
     let _ = s.set_write_timeout(Some(timeout));
     if s.write_all(b"GET /status HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").is_err() {

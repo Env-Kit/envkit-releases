@@ -425,7 +425,7 @@ pub fn start_probe_server(php: &Path, ini: Option<&Path>, base: &Path, mode: &st
     let pid = child.id();
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     loop {
-        if std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).is_ok() {
+        if crate::base::loopback::connect(([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_ok() {
             return Ok(ProbeServer { port, pid, out_dir, child: Some(child) });
         }
         let exited = child.try_wait().ok().flatten().is_some();

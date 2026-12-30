@@ -1524,7 +1524,7 @@ async fn tcp_accepts(port: u16) -> bool {
     let ips = seam.into_iter().chain([std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)]);
     for ip in ips {
         let addr = SocketAddr::from((ip, port));
-        if matches!(tokio::time::timeout(Duration::from_millis(300), tokio::net::TcpStream::connect(addr)).await, Ok(Ok(_))) {
+        if crate::base::loopback::connect_async(addr, Duration::from_millis(300)).await.is_ok() {
             return true;
         }
     }
@@ -1841,6 +1841,20 @@ fn json_log_tail(newest: &[&str], lines: usize) -> Option<String> {
     }
     errors.reverse();
     Some(errors.join(" | "))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::unwrap_used)]
+mod probe_tests {
+    /// A dev server that never listens is not up because the probe's own connection reached
+    /// itself, which Linux lets happen by chance on the ports it gives to connections.
+    #[tokio::test]
+    async fn a_port_nothing_listens_on_never_accepts() {
+        let port = (50000..60000).step_by(2).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()).unwrap();
+        for n in 0..60_000 {
+            assert!(!super::tcp_accepts(port).await, "{port} answered at try {n}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ pub mod progress;
 pub mod paths;
 pub mod pid_file;
 pub mod process;
+pub mod loopback;
 pub mod json_store;
 pub mod env_file;
 pub mod runtime_exit;

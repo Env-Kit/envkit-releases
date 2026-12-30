@@ -1940,7 +1940,7 @@ fn rustfs_prepare(config: Arc<ConfigStore>, data: DataDir) -> Prepare {
         std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
         let section = r.clone();
         std::thread::spawn(move || {
-            let up = |p: u16| std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], p)), std::time::Duration::from_millis(300)).is_ok();
+            let up = |p: u16| crate::base::loopback::connect(([127, 0, 0, 1], p).into(), std::time::Duration::from_millis(300)).is_ok();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
             while !up(port) {
                 if std::time::Instant::now() > deadline {
@@ -2574,7 +2574,7 @@ pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running
     if err.contains("\n[diag] socketFile=") {
         return err;
     }
-    let answers = tokio::task::spawn_blocking(move || std::net::TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(500)).is_ok()).await.unwrap_or(false);
+    let answers = tokio::task::spawn_blocking(move || crate::base::loopback::connect((std::net::Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(500)).is_ok()).await.unwrap_or(false);
     format!("{err}\n[diag] {id} still counts as running; 127.0.0.1:{port} {}", if answers { "answers" } else { "refuses connections" })
 }
 

@@ -731,7 +731,7 @@ impl Runtime {
             if let Some(why) = ended {
                 return Err(why.unwrap_or_else(|| "The FTP server didn't start.".into()));
             }
-            if tokio::time::timeout(Duration::from_millis(500), tokio::net::TcpStream::connect(connect_to)).await.is_ok_and(|r| r.is_ok()) {
+            if crate::base::loopback::connect_async(connect_to, Duration::from_millis(500)).await.is_ok() {
                 break;
             }
             if std::time::Instant::now() > deadline {

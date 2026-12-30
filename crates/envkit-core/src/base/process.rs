@@ -375,8 +375,8 @@ pub fn shell(command: &str) -> Command {
 /// So it also tries the wildcard address and a quick loopback connect. Vite listens on [::1]
 /// alone, which no IPv4 check sees; a machine without IPv6 fails that bind with another error.
 pub fn port_in_use(port: u16) -> bool {
-    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
-    TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(300)).is_ok()
+    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+    super::loopback::connect((Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(300)).is_ok()
         || TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_err()
         || TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err()
         || TcpListener::bind((Ipv6Addr::LOCALHOST, port)).is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)

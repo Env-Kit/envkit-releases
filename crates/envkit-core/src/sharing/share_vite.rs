@@ -78,8 +78,8 @@ pub fn for_share_block(site: &Site) -> Option<(String, bool)> {
 /// The loopback address Vite listens on. By default that is only the one `localhost` means to
 /// Node, `::1` on many machines, and its hot file says so. For a name, the one that answers.
 fn loopback(host: &str, port: u16) -> &'static str {
-    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
-    let up = |ip: std::net::IpAddr| TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_millis(200)).is_ok();
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+    let up = |ip: std::net::IpAddr| crate::base::loopback::connect(SocketAddr::new(ip, port), Duration::from_millis(200)).is_ok();
     let v6 = match host {
         "::1" => true,
         _ if host.parse::<std::net::IpAddr>().is_ok() => false,

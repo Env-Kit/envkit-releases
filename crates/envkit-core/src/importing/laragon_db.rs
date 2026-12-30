@@ -25,7 +25,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -302,7 +302,7 @@ fn wait_for_port(port: u16, timeout: Duration) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     loop {
-        if TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok() {
+        if crate::base::loopback::connect(addr, Duration::from_secs(2)).is_ok() {
             return Ok(());
         }
         if Instant::now() > deadline {
