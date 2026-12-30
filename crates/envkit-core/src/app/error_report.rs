@@ -76,7 +76,7 @@ fn filters() -> &'static Filters {
 /// BENIGN_RE.test.
 pub fn is_benign(text: &str) -> bool {
     let f = filters();
-    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || apache_custom_file_refusal(text) || port_held_benign(text) || start_failure_benign(text)
+    f.plain.as_ref().is_some_and(|r| r.is_match(text)) || f.fancy.iter().any(|r| r.is_match(text).unwrap_or(false)) || rust_benign(text) || agent_benign(text) || refusal_benign(text) || shown_answer_benign(text) || caller_input_benign(text) || dev_port_refusal(text) || same_web_port_refusal(text) || own_port_refusal(text) || user_input_benign(text) || apache_custom_file_refusal(text) || port_held_benign(text) || database_step_benign(text) || start_failure_benign(text)
 }
 
 /// What the user typed or picked is wrong, and the window says what: a refused nginx value, a
@@ -152,6 +152,16 @@ fn port_held_benign(text: &str) -> bool {
         return false;
     };
     wrapper.find(text).is_some_and(|m| text[m.end()..].split("\n\n").all(|reason| held.is_match(reason)))
+}
+
+/// The Database step of a new or prepared site (`Engine::ensure_running`), stopped by a start that
+/// isn't reported on its own: the user's own server has the port.
+fn database_step_benign(text: &str) -> bool {
+    static R: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    let Some(step) = R.get_or_init(|| regex::Regex::new(r"^(?:Error occurred in handler for '[^'\n]*': Error: )?Database failed: (port \d+ is in use by [^\n]+)$").ok()) else {
+        return false;
+    };
+    step.captures(text).is_some_and(|c| is_benign(&c[1]))
 }
 
 /// A change that went through while its service then did not start ("The Redis settings are saved,
@@ -1054,6 +1064,17 @@ exit status 1";
         // A holder EnvKit names (possibly its own leftover) still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:mysql:restart': Error: port 3306 is in use by pid 4242 (/usr/sbin/mysqld)"));
         assert_eq!(crate::app::telemetry::start_failed_props("mysql", &crate::services::supervisor::port_held_reason(3306))["code"], "port_in_use");
+    }
+
+    /// createLaravel, createLaravelRust, createLaravelGo and their Prepare put the step before it.
+    #[test]
+    fn the_database_step_reports_a_held_port_as_the_start_does() {
+        let step = |why: &str| format!("Error occurred in handler for 'envkit:sites:createLaravelRust': Error: Database failed: {why}");
+        assert!(is_benign(&step("port 5432 is in use by another program. Stop it, or pick another port in Settings → Ports.")));
+        assert!(is_benign(&step(&crate::services::supervisor::port_held_reason(3306))));
+        // A holder EnvKit names (possibly its own leftover), and any other failed start.
+        assert!(!is_benign(&step("port 5432 is in use by pid 4242 (/usr/lib/postgresql/16/bin/postgres)")));
+        assert!(!is_benign(&step("PostgreSQL did not start")));
     }
 
     #[test]
