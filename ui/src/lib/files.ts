@@ -243,6 +243,7 @@ export type FilesCommand =
   | 'path'
   | 'refresh'
   | 'filter'
+  | 'search'
   | 'hidden'
   | 'bookmark'
   | 'bookmarks'
@@ -254,7 +255,7 @@ export type FilesCommand =
 /**
  * The commander's keys (WinSCP / Total Commander): F5 copy to the other side, F6 move, F2 rename,
  * F7 new folder (⌘⇧N), Del or F8 delete (⌘⌫; Shift: permanently, this machine), F4 edit, Tab
- * the other pane, Ctrl/⌘L the path, Ctrl/⌘R refresh, Ctrl/⌘F filter, Ctrl+H / ⌘⇧. hidden files,
+ * the other pane, Ctrl/⌘L the path, Ctrl/⌘R refresh, Ctrl/⌘F filter, Ctrl/⌘⇧F search below, Ctrl+H / ⌘⇧. hidden files,
  * Ctrl/⌘D bookmark this folder, Ctrl/⌘B bookmarks, Alt+Enter / ⌘I properties.
  */
 export function filesCommandFor(e: KeyLike, mac: boolean): FilesCommand | null {
@@ -303,6 +304,7 @@ export function filesCommandFor(e: KeyLike, mac: boolean): FilesCommand | null {
   if (e.shiftKey) {
     if (k === 'n') return 'newFolder';
     if (k === 'c') return 'copyPath';
+    if (k === 'f') return 'search';
     if (mac && (k === '.' || e.code === 'Period')) return 'hidden';
     if (mac && k === 'Backspace') return 'deletePermanent';
     return null;
@@ -348,6 +350,7 @@ export function filesShortcut(cmd: FilesCommand, mac: boolean): string {
     path: `${m}L`,
     refresh: `${m}R`,
     filter: `${m}F`,
+    search: mac ? '⌘⇧F' : 'Ctrl+Shift+F',
     hidden: mac ? '⌘⇧.' : 'Ctrl+H',
     bookmark: `${m}D`,
     bookmarks: `${m}B`,

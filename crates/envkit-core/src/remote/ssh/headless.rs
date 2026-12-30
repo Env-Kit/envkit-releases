@@ -235,13 +235,7 @@ impl FilesConn {
         let live = self.live.guard().clone().ok_or("Not connected: open the server in Files again.")?;
         let s = live
             .sftp
-            .get_or_try_init(|| async {
-                let ch = live.handle.channel_open_session().await.map_err(|e| format!("The server refused a file channel ({e})."))?;
-                ch.request_subsystem(true, "sftp").await.map_err(|e| format!("The server has no SFTP ({e})."))?;
-                let cfg = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
-                let s = SftpSession::new_with_config(ch.into_stream(), cfg).await.map_err(super::transport::sftp_not_started)?;
-                Ok::<_, String>(Arc::new(s))
-            })
+            .get_or_try_init(|| super::transport::open_sftp(&live.handle, super::transport::SFTP_OPEN_LIMIT))
             .await?;
         if live.home.guard().is_none() {
             if let Ok(h) = s.canonicalize(".").await {

@@ -27,6 +27,7 @@ use tokio::sync::Notify;
 use super::local::LocalVfs;
 use super::storage_conn::StorageConn;
 use super::store::{self as storage, StorageDef};
+use super::search::Searches;
 use super::sftp::SftpVfs;
 use super::transfer::{base_name, Connector, Endpoint, Engine, Policy, State, DEFAULT_CONCURRENCY, LOCAL, MAX_CONCURRENCY};
 use super::{Entry, Kind, RemoveOpts, Vfs, VfsError};
@@ -50,6 +51,9 @@ pub const OPS: &[OpDef] = &[
     op("files.watch", "Files: waits (up to 25 s) until the queue or a connection changed after since; {seq}", false, &["since:integer?"]),
     op("files.roots", "Files: this machine's home folder and drives", false, &[]),
     op("files.list", "Files: a folder's entries (local or conn; default: the home folder)", false, &["conn", "path?"]),
+    op("files.search", "Files: search by name in every folder below path (conn, or tab: a Servers tab); {id}, the results come from files.searchResults", false, &["conn?", "tab?", "path", "query"]),
+    op("files.searchResults", "Files: a search's results from the after-th on (waits up to 2 s for new ones): {hits, folders, unreadable, end, error}; a search nobody asks about ends", false, &["id", "after:integer?"]),
+    op("files.searchCancel", "Files: end a search", false, &["id"]),
     op("files.mkdir", "Files: make a folder", true, &["conn", "dir", "name"]),
     op("files.rename", "Files: rename or move a file or folder (never over an existing one)", true, &["conn", "from", "to"]),
     op("files.remove", "Files: delete files and folders (this machine: to the Trash unless permanent); a system or home folder needs typed = its path", true, &["conn", "paths:array", "permanent:boolean?", "typed?"]),
@@ -103,6 +107,7 @@ pub struct Hub {
     seq: AtomicU64,
     notify: Notify,
     moves: Mutex<Vec<MoveGroup>>,
+    searches: Searches,
     me: Weak<Hub>,
 }
 
@@ -156,6 +161,7 @@ impl Hub {
             seq: AtomicU64::new(1),
             notify: Notify::new(),
             moves: Mutex::default(),
+            searches: Searches::default(),
             me: me.clone(),
         });
         hub.engine.set_concurrency(concurrency(root));
@@ -211,6 +217,7 @@ impl Hub {
         if let Some(c) = self.storage.guard().remove(conn) {
             c.close();
         }
+        self.searches.cancel_conn(conn);
         self.bump();
     }
 
@@ -291,10 +298,12 @@ impl Hub {
         if storage::is_storage_conn(id) {
             let c = self.storage.guard().remove(id);
             c.iter().for_each(|c| c.close());
+            self.searches.cancel_conn(id);
             self.bump();
             return c.is_some();
         }
         let c = self.conns.guard().remove(id);
+        self.searches.cancel_conn(id);
         match c {
             Some(c) => {
                 c.close().await;
@@ -324,6 +333,20 @@ impl Hub {
         let c = self.conn(conn).ok_or_else(|| OpError::new("NOT_CONNECTED", "The server isn't open in Files."))?;
         let sftp = c.sftp().await.map_err(|m| OpError::new("NOT_CONNECTED", m))?;
         Ok(Arc::new(SftpVfs::with_handle(sftp, c.handle())))
+    }
+
+    /// Starts a search on `v`, the backend the caller got for `conn`. A storage's backend goes on
+    /// working after a disconnect, so one closed since then is refused here. Closing takes the
+    /// connection away first and ends its searches after that, and this looks at the connection
+    /// once the search is registered: one of the two always sees the other.
+    fn start_search(&self, conn: &str, v: Arc<dyn Vfs>, path: &str, query: &str) -> Result<String, OpError> {
+        let id = self.searches.start(conn, v.clone(), path, query).map_err(|m| OpError::new("BAD_PARAMS", m))?;
+        let open = || self.storage.guard().get(conn).and_then(|c| c.vfs()).is_some_and(|now| Arc::ptr_eq(&now, &v));
+        if storage::is_storage_conn(conn) && !open() {
+            self.searches.cancel(&id);
+            return Err(OpError::new("NOT_CONNECTED", "The storage isn't open in Files."));
+        }
+        Ok(id)
     }
 
     pub fn jobs(&self) -> Vec<Value> {
@@ -567,6 +590,28 @@ pub async fn call(engine: &Arc<Daemon>, name: &str, p: Value) -> Result<Value, O
             v["home"] = json!(c.home());
             Ok(v)
         }
+        "files.search" => {
+            let path = s(&p, "path")?;
+            let (conn, v): (String, Arc<dyn Vfs>) = match p.get("tab").and_then(Value::as_str) {
+                Some(id) => {
+                    let t = manager::manager(&root).tab(id).map_err(|m| OpError::new("NOT_FOUND", m))?;
+                    let sftp = t.sftp().await.map_err(failed)?;
+                    (format!("tab:{id}"), Arc::new(SftpVfs::with_handle(sftp, t.handle())))
+                }
+                None => {
+                    let conn = s(&p, "conn")?;
+                    (conn.to_string(), hub.vfs(conn).await?)
+                }
+            };
+            let path = if conn == LOCAL { local_clean(path) } else { rpath::normalize(path) };
+            let id = hub.start_search(&conn, v, &path, s(&p, "query")?)?;
+            Ok(json!({ "id": id }))
+        }
+        "files.searchResults" => {
+            let after = p.get("after").and_then(Value::as_u64).unwrap_or(0) as usize;
+            hub.searches.results(s(&p, "id")?, after).await.ok_or_else(|| OpError::new("NOT_FOUND", "That search has ended."))
+        }
+        "files.searchCancel" => Ok(json!({ "ok": hub.searches.cancel(s(&p, "id")?) })),
         "files.mkdir" => {
             let (conn, dir, nm) = (s(&p, "conn")?, s(&p, "dir")?, s(&p, "name")?);
             if !rpath::valid_name(nm) || nm.contains('\\') {
@@ -833,6 +878,27 @@ mod tests {
             assert!(crate::api::ops::find(o.name).is_some(), "{} not in the registry", o.name);
         }
         assert!(crate::api::mcp_setup::published().all(|o| !o.name.starts_with("files.") && !o.name.starts_with("xfer.")));
+    }
+
+    /// A disconnect between getting the backend and starting the search on it.
+    #[tokio::test]
+    async fn a_search_does_not_start_on_a_storage_closed_since() {
+        let (t, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (hub, path) = (Hub::new(t.path()), dir.path().to_string_lossy().to_string());
+        let open = || {
+            let (c, v) = (StorageConn::new(t.path(), "s3:x", Arc::new(|| {})), Arc::new(LocalVfs) as Arc<dyn Vfs>);
+            c.set_open(v.clone());
+            hub.storage.guard().insert("s3:x".into(), c);
+            v
+        };
+        let v = open();
+        assert!(hub.start_search("s3:x", v.clone(), &path, "a").is_ok());
+        assert!(hub.disconnect("s3:x").await);
+        assert_eq!(hub.start_search("s3:x", v.clone(), &path, "a").unwrap_err().code, "NOT_CONNECTED");
+        // Opened again meanwhile: the old backend is still the closed one.
+        let now = open();
+        assert_eq!(hub.start_search("s3:x", v, &path, "a").unwrap_err().code, "NOT_CONNECTED");
+        assert!(hub.start_search("s3:x", now, &path, "a").is_ok());
     }
 
     #[tokio::test]

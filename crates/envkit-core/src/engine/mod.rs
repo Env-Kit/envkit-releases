@@ -12027,8 +12027,9 @@ impl Engine {
         let keep_own = own.as_ref().is_some_and(|(c, _)| {
             (script.is_none() && same_runtime(c))
                 // The form sends every field it has. For a command line it can't show as a script
-                // (the bridge's NPM_RUN), no script and Node.js is "nothing chosen".
-                || (!turn_on && shown_script(c).is_none() && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"))
+                // (the bridge's NPM_RUN), no script and Node.js is "nothing chosen": Start runs what
+                // the switch does. One that is on shows `dev`, so there it is a choice.
+                || (!(turn_on && running) && shown_script(c).is_none() && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"))
         });
         // A command EnvKit made for its port follows a new one.
         let made = |p: u16| crate::services::node_runtime::dev_command(&framework, p);

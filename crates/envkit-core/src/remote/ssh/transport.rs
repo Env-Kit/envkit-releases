@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use russh::client::{self, Handle};
 use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
+use russh_sftp::client::SftpSession;
 
 use crate::base::sync::Lock;
 
@@ -147,6 +148,33 @@ pub fn sftp_not_started(e: russh_sftp::client::error::Error) -> String {
         m if m.contains("sender dropped") || m.contains("RecvError") => "SFTP didn't start: the server closed the file channel right away. Its SFTP program is missing or not allowed for this user.".into(),
         m => format!("SFTP didn't start ({m})."),
     }
+}
+
+/// How long a server may take to open the file channel (SFTP's own requests have a limit of 30 s
+/// each after that). Its keepalives can go on while it never answers this one.
+pub const SFTP_OPEN_LIMIT: Duration = Duration::from_secs(30);
+
+/// A session channel; None when the server didn't answer within `limit`. One it confirms after
+/// that, or after the caller went away, is closed: a server allows a connection only a few.
+pub async fn open_channel(handle: &Arc<Handle<Client>>, limit: Duration) -> Option<Result<russh::Channel<Msg>, russh::Error>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let handle = handle.clone();
+    // Ends with the connection at the latest.
+    tokio::spawn(async move {
+        if let Err(Ok(late)) = tx.send(handle.channel_open_session().await) {
+            let _ = late.close().await;
+        }
+    });
+    tokio::time::timeout(limit, rx).await.ok()?.ok()
+}
+
+/// An SFTP session on a channel of its own; `limit` is for opening the channel.
+pub async fn open_sftp(handle: &Arc<Handle<Client>>, limit: Duration) -> Result<Arc<SftpSession>, String> {
+    let ch = open_channel(handle, limit).await.ok_or("The server didn't open a file channel in time. Try again, or connect again.")?.map_err(|e| format!("The server refused a file channel ({e})."))?;
+    ch.request_subsystem(true, "sftp").await.map_err(|e| format!("The server has no SFTP ({e})."))?;
+    let cfg = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
+    let s = SftpSession::new_with_config(ch.into_stream(), cfg).await.map_err(sftp_not_started)?;
+    Ok(Arc::new(s))
 }
 
 /// Network-class failures a reconnect may fix.

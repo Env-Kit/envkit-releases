@@ -3148,6 +3148,9 @@
         watch: (since) => op('files.watch', { since: Math.max(0, Math.floor(Number(since) || 0)) }),
         roots: () => op('files.roots'),
         list: (conn, path) => op('files.list', path ? { conn: str(conn), path: str(path) } : { conn: str(conn) }),
+        search: (where, path, query) => op('files.search', { ...(where && where.tab ? { tab: str(where.tab) } : { conn: str(where && where.conn) }), path: str(path), query: str(query) }),
+        searchResults: (i, after) => op('files.searchResults', { id: str(i), after: Math.max(0, Math.floor(Number(after) || 0)) }),
+        searchCancel: (i) => op('files.searchCancel', { id: str(i) }),
         mkdir: (conn, dir, name) => op('files.mkdir', { conn: str(conn), dir: str(dir), name: str(name) }),
         rename: (conn, from, to) => op('files.rename', { conn: str(conn), from: str(from), to: str(to) }),
         remove: (conn, paths, o) => {
