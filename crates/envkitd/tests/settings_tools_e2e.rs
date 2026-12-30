@@ -390,3 +390,43 @@ async fn settings_and_tools_ops() {
     assert!(e.message.starts_with("The data directory was moved to"), "{}", e.message);
     lap("done");
 }
+
+/// Tools → Environment offers EnvKit's own GitHub CLI once it is installed, unticked, and ticking
+/// it writes its folder to PATH.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_github_cli_can_be_put_on_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, home) = (tmp.path().join("data"), tmp.path().join("home"));
+    for d in [&data, &home] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(data.join("config.toml"), "[general]\ntld = \"test\"\nmanage_hosts = false\n").unwrap();
+    common::auto_park_off(&data);
+    let (_daemon, c) = common::spawn(&data, &home).await;
+    let gh = |info: &Value| info["candidates"].as_array().unwrap().iter().find(|c| c["id"] == "gh:bin").cloned();
+
+    let info = c.call("env.info", json!({})).await.unwrap();
+    assert!(gh(&info).is_none(), "nothing to offer before it is installed: {info}");
+
+    let bin = data.join("tools").join("gh").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("gh.exe"), b"").unwrap();
+    let info = c.call("env.info", json!({})).await.unwrap();
+    assert!(gh(&info).is_none(), "a broken download is not offered: {info}");
+
+    std::fs::write(bin.join("gh.exe"), b"MZ\x90\x00").unwrap();
+    let info = c.call("env.info", json!({})).await.unwrap();
+    let entry = gh(&info).unwrap_or_else(|| panic!("offered: {info}"));
+    assert_eq!((entry["label"].clone(), entry["service"].clone()), (json!("GitHub CLI"), json!("gh")));
+    assert!(Path::new(entry["path"].as_str().unwrap()).ends_with("tools/gh/bin"), "{entry}");
+    assert!(!info["selected"].as_array().unwrap().contains(&json!("gh:bin")), "unticked until the user ticks it: {info}");
+
+    c.call("env.addToPath", json!({ "ids": ["gh:bin"] })).await.unwrap();
+    let info = c.call("env.info", json!({})).await.unwrap();
+    assert!(info["selected"].as_array().unwrap().contains(&json!("gh:bin")), "{info}");
+    assert!(info["paths"].as_array().unwrap().contains(&entry["path"]), "{info}");
+    if cfg!(windows) {
+        let written = std::fs::read_to_string(home.join("path-target").join("user.path")).unwrap();
+        assert!(written.split(';').any(|d| d == entry["path"].as_str().unwrap()), "{written}");
+    }
+}

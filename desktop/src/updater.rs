@@ -211,7 +211,7 @@ fn not_installed_message(exe: &std::path::Path, version: &str) -> String {
 fn relaunch_installed(app: &AppHandle, shared: &Shared) -> Result<(), String> {
     let exe = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(std::path::PathBuf::from).map_or_else(std::env::current_exe, Ok).map_err(|e| e.to_string())?;
     shared.window.flush();
-    envkit_core::base::process::std_command(&exe)
+    envkit_core::base::process::outliving_command(&exe)
         .args(std::env::args_os().skip(1))
         .env(crate::RELAUNCH_WAIT, std::process::id().to_string())
         .spawn()

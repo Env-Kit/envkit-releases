@@ -38,6 +38,17 @@ pub fn std_command(program: impl AsRef<OsStr>) -> std::process::Command {
     cmd
 }
 
+/// [`std_command`] for a program that must go on after this process exits: the app started again,
+/// or a script that replaces it. When macOS started EnvKit at login, launchd ends whatever is left
+/// in the app's process group as soon as the app exits, so the program gets a group of its own.
+pub fn outliving_command(program: impl AsRef<OsStr>) -> std::process::Command {
+    #[allow(unused_mut)] // only unix has process groups
+    let mut cmd = std_command(program);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    cmd
+}
+
 /// A `std::process::Command` that shares the caller's terminal: for a command-line wrapper whose
 /// child must print to, prompt in and take Ctrl+C from the user's console (the `laravel`
 /// wrapper). CREATE_NO_WINDOW would leave it without that console.
@@ -641,6 +652,34 @@ mod spawn_scan_tests {
     /// This file, and the tests' own helper, which envkitd's tests compile without `process`.
     fn is_this_file(p: &Path) -> bool {
         p.ends_with("envkit-core/src/base/process.rs") || p.ends_with("envkit-core/src/test_tools.rs")
+    }
+
+    /// Every start of the app that waits for this one to exit, and the switch back to classic.
+    #[test]
+    fn what_outlives_the_window_leaves_its_process_group() {
+        let start = regex::Regex::new(r#"\b(\w+_command)\([^;]*?(?:\.env\((?:crate::)?(?:RELAUNCH_WAIT|LOCK_RETRY),|\.arg\(&script\))[^;]*?\.spawn\(\)"#).unwrap();
+        let sources = sources();
+        if sources.is_empty() {
+            return; // sources() said why: a Windows test binary away from its source tree
+        }
+        let mut helpers = vec![];
+        for (path, text) in sources {
+            if path.components().any(|c| c.as_os_str() == "desktop") {
+                helpers.extend(start.captures_iter(&text).map(|c| (path.file_name().unwrap().to_owned(), c[1].to_string())));
+            }
+        }
+        assert!(helpers.len() >= 4, "found only {helpers:?}");
+        assert!(helpers.iter().all(|(_, h)| h == "outliving_command"), "launchd ends these with the window it started at login: {helpers:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_outliving_command_leads_its_own_process_group() {
+        let mut child = super::outliving_command("sleep").arg("5").spawn().unwrap();
+        let group = envkit_platform::current().process_group(child.id());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(group, Some(child.id()));
     }
 
     #[test]

@@ -368,6 +368,7 @@ impl Engine {
             }
             r => r,
         }
+        .map_err(lr::console_error)
     }
 
     async fn find_toolchain_now(&self) -> Option<Toolchain> {
