@@ -15,9 +15,11 @@
 //! 404 (nginx's unknown-host server does the same) and a `localhost`/`127.0.0.1` vhost serving
 //! Settings → Default site, else that 404 (this build has no dashboard), share host
 //! vhost pairs (password, link rewrite) and the share-host catch-all Included last. Not yet:
-//! LAN ports, the Mercure, pgAdmin and mongo-express
+//! the Mercure, pgAdmin and mongo-express
 //! vhosts, Adminer, Xdebug/Dumps and the per-project error log (FcgidInitialEnv), and seeding
 //! the custom vhost folder (it is Included, and a Custom config site is left to it).
+//! LAN ports (`settings::lan`) are a `Listen` and a vhost of their own in the sites file; the
+//! vhost for this computer's IP address is the very last one, after the share-host catch-all.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -432,6 +434,46 @@ struct SiteVhosts {
     own: Vec<String>,
 }
 
+/// What a site serves on its own names. Asleep, or a project that waits for Prepare: only that page.
+fn own_serve(ctx: &Ctx, site: &Site) -> (PathBuf, String) {
+    match crate::services::not_ready_page::held_dir(ctx.data, site) {
+        Some(dir) => {
+            let body = crate::services::sleep_page::apache_body(&q(&dir));
+            (dir, body)
+        }
+        None => site_serve_with_routes(ctx, site, None),
+    }
+}
+
+/// A site's own plain-HTTP port for other devices. The only vhost on it, so it answers any Host.
+/// The protocol is named: Apache takes 443 for HTTPS otherwise.
+fn lan_vhost(ctx: &Ctx, site: &Site, port: u16) -> String {
+    let host = site.hostname(&ctx.cfg.tld);
+    let (root, body) = own_serve(ctx, site);
+    let cert = Default::default();
+    let v = Vhost { name: &host, aliases: &[], doc_root: &root, log: &site.name, body: &body, cert: &cert, force_https: false };
+    format!("# LAN port of {}\nListen {IPV4_ANY}:{port} http\n{}", site.name, virtual_host(ctx, &v, port, false, &body))
+}
+
+/// The ServerName of the vhost for this computer's IP address; a name nobody sends.
+const IP_HOST: &str = "envkit-ip-address.invalid";
+
+/// The site this computer's IP address opens, on Apache's own HTTP port. Its names are wildcards
+/// that fit every IPv4 address (this computer's changes), and some other names with three dots, so
+/// it has to come after every other vhost: Apache takes the first that fits. The rule in front
+/// refuses what is no address after all, and a tunnel's request.
+fn ip_vhost(ctx: &Ctx, site: &Site) -> String {
+    let (root, body) = own_serve(ctx, site);
+    let body = format!("{REFUSE}\n  RewriteCond %{{HTTP_HOST}} \"!^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?$\"\n  RewriteRule ^ - [R=404,L]\n{body}");
+    let aliases: Vec<String> = (0..10).map(|d| format!("*.*.*.*{d}")).collect();
+    let cert = Default::default();
+    let v = Vhost { name: IP_HOST, aliases: &aliases, doc_root: &root, log: &site.name, body: &body, cert: &cert, force_https: false };
+    virtual_host(ctx, &v, ctx.cfg.ports.apache_http, false, &body)
+}
+
+/// Never public: a request through a Cloudflare tunnel is refused.
+const REFUSE: &str = "  RewriteEngine On\n  RewriteCond %{HTTP:Cf-Ray} .\n  RewriteRule ^ - [R=404,L]";
+
 fn site_vhosts(ctx: &Ctx, site: &Site) -> SiteVhosts {
     let host = site.hostname(&ctx.cfg.tld);
     if !valid_host(&host) {
@@ -447,14 +489,8 @@ fn site_vhosts(ctx: &Ctx, site: &Site) -> SiteVhosts {
     }
     let cert = crate::os::ca::serve_cert_paths(ctx.data, site, &host);
     let force_https = site.forces_https(ctx.cfg.system.force_https);
-    // Asleep, or a project that waits for Prepare: only that page.
     let held = crate::services::not_ready_page::held_dir(ctx.data, site);
-    let (root, body) = if let Some(dir) = held.clone() {
-        let body = crate::services::sleep_page::apache_body(&q(&dir));
-        (dir, body)
-    } else {
-        site_serve_with_routes(ctx, site, None)
-    };
+    let (root, body) = own_serve(ctx, site);
     let mut own = vec![http_and_ssl(ctx, &Vhost { name: &host, aliases: &aliases, doc_root: &root, log: &site.name, body: &body, cert: &cert, force_https })];
     if let Some(split) = &split {
         let names: Vec<String> = split.names.iter().filter(|h| valid_host(h)).cloned().collect();
@@ -522,17 +558,17 @@ fn share_closed_body(data: &DataDir) -> String {
 }
 
 /// renderApacheShareFallback: the catch-all for share hosts no site claims, in its own file
-/// Included after the generated sites and the user's custom vhosts.
-pub fn render_share_fallback(cfg: &Config, data: &DataDir) -> String {
-    let php = PhpSet { default: None, versions: BTreeMap::new() };
-    let short = |s: &str| s.to_string();
-    let ctx = Ctx { cfg, data, php: &php, short: &short };
+/// Included after the generated sites and the user's custom vhosts. The site this computer's IP
+/// address opens comes after even that (see [`ip_vhost`]).
+pub fn render_share_fallback(cfg: &Config, data: &DataDir, php: &PhpSet, short: &dyn Fn(&str) -> String) -> String {
+    let ctx = Ctx { cfg, data, php, short };
     let root = share_fallback_root(data);
     let body = share_closed_body(data);
     let wildcards = crate::sharing::share_render::share_fallback_wildcards();
     let cert = crate::os::ca::site_cert_paths(data, crate::services::render::SHARE_FALLBACK_CERT);
+    let ip = crate::settings::lan::ip_site(cfg, "apache").map(|site| format!("\n# {}: this computer's IP address\n{}\n", site.name, ip_vhost(&ctx, site))).unwrap_or_default();
     format!(
-        "# Generated by envkitd — catch-all for share hosts no site claims (Included last)\n\n{}\n",
+        "# Generated by envkitd — catch-all for share hosts no site claims (Included last)\n\n{}\n{ip}",
         http_and_ssl(&ctx, &Vhost { name: "envkit-share-fallback.invalid", aliases: &wildcards, doc_root: &root, log: "default", body: &body, cert: &cert, force_https: false })
     )
 }
@@ -563,7 +599,6 @@ pub fn render(cfg: &Config, data: &DataDir, php: &PhpSet, short: &dyn Fn(&str) -
     // The first vhost answers every name no other claims: a 404. Never public: a request through
     // a Cloudflare tunnel (share-fallback.ts) is refused by name, as Electron's default vhost
     // does. Its cert is the loopback one: a browser sends no SNI for https://127.0.0.1 (#211).
-    const REFUSE: &str = "  RewriteEngine On\n  RewriteCond %{HTTP:Cf-Ray} .\n  RewriteRule ^ - [R=404,L]";
     const LOCAL_ONLY: &str = "  <Location \"/\">\n    Require local\n  </Location>";
     let unknown = format!("{REFUSE}\n  RewriteRule ^ - [R=404,L]\n  ErrorDocument 404 \"{}\"", crate::services::render::UNKNOWN_HOST_HTML);
     blocks.push(http_and_ssl(&ctx, &Vhost { name: UNKNOWN_HOST, aliases: &[], doc_root: &default_root(data), log: "default", body: &unknown, cert: &default_cert, force_https: false }));
@@ -602,6 +637,9 @@ pub fn render(cfg: &Config, data: &DataDir, php: &PhpSet, short: &dyn Fn(&str) -
         own.extend(v.own);
     }
     blocks.append(&mut own);
+    for (site, ports) in crate::settings::lan::port_sites(cfg, "apache") {
+        blocks.extend(ports.iter().map(|p| lan_vhost(&ctx, site, *p)));
+    }
     // mod_cache_disk wants one server-wide CacheRoot, only when a production server is cached.
     // Apache includes every custom/*.conf (a Custom config site's own file, or one of no site);
     // one that caches on disk needs the server-wide CacheRoot too, or Apache refuses it.
@@ -961,11 +999,11 @@ pub fn configure_install(root: &Path, data: &DataDir) -> Result<(), String> {
 }
 
 /// [`sync_listen`] on httpd.conf and the files it Includes (the stock httpd-ssl.conf has its own
-/// `Listen 443`). Runs before every start: a reinstall brings a fresh httpd.conf.
+/// `Listen 443`), not on EnvKit's own files: a LAN port of 80 or 443 there is meant as it is. Runs before every start: a reinstall brings a fresh httpd.conf.
 pub fn sync_listen_scope(root: &Path, hosts: &[&str], http: u16, ssl: u16) -> Result<(), String> {
     let conf_path = root.join("conf").join("httpd.conf");
     let Ok(conf) = std::fs::read_to_string(&conf_path) else { return Ok(()) };
-    for file in std::iter::once(conf_path.clone()).chain(plain_includes(&conf, root)) {
+    for file in std::iter::once(conf_path.clone()).chain(plain_includes(&outside_block(&conf), root)) {
         // A missing include is Apache's to report.
         let Ok(text) = std::fs::read_to_string(&file) else { continue };
         write_if_changed(&file, &text, &sync_listen(&text, Some(hosts), http, ssl))?;
@@ -1160,7 +1198,7 @@ mod tests {
         let default = blocks.iter().find(|b| b.contains("ServerName localhost\n")).unwrap();
         assert!(default.contains("RewriteCond %{HTTP:Cf-Ray} .\n  RewriteRule ^ - [R=404,L]"), "{default}");
         // The catch-all for share hosts no site claims, in its own file.
-        let fallback = render_share_fallback(&cfg, &data);
+        let fallback = render_share_fallback(&cfg, &data, &php_set(tmp.path()), &|p| p.to_string());
         assert!(fallback.contains("ServerName envkit-share-fallback.invalid\n  ServerAlias *.trycloudflare.com *.envkit.net"), "{fallback}");
         assert!(fallback.contains("RewriteRule ^ - [R=404,L]") && fallback.contains("This site isn't shared right now."), "{fallback}");
         assert!(fallback.contains("Header always set X-Robots-Tag \"noindex, nofollow\""), "{fallback}");
@@ -1335,7 +1373,7 @@ mod tests {
             assert!(b.contains("\"public, max-age=31536000, immutable\"") && !b.contains("Cloudflare-CDN"), "{b}");
         }
         assert_eq!((named("spa.example.com").len(), named("fuzzy-cats.trycloudflare.com").len(), named("spa.test").len()), (2, 2, 2), "{out}");
-        assert!(render_share_fallback(&cfg, &data).contains(cdn));
+        assert!(render_share_fallback(&cfg, &data, &php_set(tmp.path()), &|p| p.to_string()).contains(cdn));
         cfg.sites[0].asleep = true;
         let out = render(&cfg, &data, &php_set(tmp.path()), &|s| s.to_string());
         assert_eq!(out.matches(cdn).count(), 2, "asleep: {out}");
@@ -1393,6 +1431,54 @@ mod tests {
         let out = render(&cfg, &data, &php_set(tmp.path()), &|p| p.to_string());
         let local = local_of(&out);
         assert!(!local.contains("shop/public") && !local.contains("FcgidWrapper") && local.contains("RewriteRule ^ - [R=404,L]\n  RewriteRule ^ - [R=404,L]"), "{local}");
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn lan_ports_and_the_ip_address() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path());
+        let mut cfg = cfg(tmp.path());
+        cfg.lan_access = true;
+        cfg.sites[0].force_https = Some(true);
+        cfg.sites[0].lan_ports = vec![8081, 8082];
+        cfg.sites[0].lan_ip = true;
+        let sites = |cfg: &Config| render(cfg, &data, &php_set(tmp.path()), &|p| p.to_string());
+        let last = |cfg: &Config| render_share_fallback(cfg, &data, &php_set(tmp.path()), &|p| p.to_string());
+        // Not the active web server: neither.
+        assert!(!sites(&cfg).contains("Listen ") && !last(&cfg).contains("*.*.*.*"));
+        cfg.web_server = "apache".into();
+        let out = sites(&cfg);
+        for port in [8081, 8082] {
+            let v = section(&out, &format!("Listen 0.0.0.0:{port} http\n<VirtualHost *:{port}>\n"));
+            let v = &v[..v.find("</VirtualHost>").unwrap()];
+            assert!(v.contains("FcgidWrapper") && !v.contains("SSLEngine") && !v.contains("R=301"), "{v}");
+        }
+        let out = last(&cfg);
+        let v = section(&out, "<VirtualHost *:8080>\n  ServerName envkit-ip-address.invalid\n");
+        assert!(v.contains("*.*.*.*0 ") && v.contains("*.*.*.*9\n") && v.contains("FcgidWrapper") && !v.contains("R=301") && !v.contains("SSLEngine"), "{v}");
+        assert_eq!(v.matches("<VirtualHost").count(), 1, "the last vhost of all: {out}");
+        let guard = v.find("RewriteCond %{HTTP_HOST} \"!^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?$\"\n  RewriteRule ^ - [R=404,L]").unwrap_or_else(|| panic!("{v}"));
+        assert!(v.find("Cf-Ray").unwrap() < guard && guard < v.find("FcgidWrapper").unwrap(), "{v}");
+        // The site keeps its own vhosts, and the ones for unknown names stay first.
+        assert!(sites(&cfg).contains("  ServerName shop.test\n"));
+        cfg.lan_access = false;
+        assert!(!sites(&cfg).contains("Listen ") && !last(&cfg).contains("*.*.*.*"));
+    }
+
+    /// A site's LAN port of 80 is no stock `Listen 80` to move to Settings → Ports.
+    #[test]
+    fn the_listen_lines_of_envkits_own_files_stay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::new(tmp.path().join("data"));
+        let root = tmp.path().join("apache");
+        std::fs::create_dir_all(root.join("conf")).unwrap();
+        std::fs::write(root.join("conf/httpd.conf"), "Listen 80\n").unwrap();
+        configure_install(&root, &data).unwrap();
+        std::fs::write(sites_conf_path(&data), "Listen 0.0.0.0:80 http\n").unwrap();
+        sync_listen_scope(&root, &[IPV4_ANY], 8080, 8443).unwrap();
+        assert_eq!(std::fs::read_to_string(sites_conf_path(&data)).unwrap(), "Listen 0.0.0.0:80 http\n");
+        assert!(std::fs::read_to_string(root.join("conf/httpd.conf")).unwrap().contains("Listen 0.0.0.0:8080"));
     }
 
     #[test]

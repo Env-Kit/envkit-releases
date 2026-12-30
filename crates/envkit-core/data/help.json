@@ -159,15 +159,16 @@
    "port",
    "share on lan"
   ],
-  "title": "LAN port (open a site from a phone or another computer by IP)",
-  "summary": "A site can also be served over plain HTTP on a port of its own, on every IPv4 address of this computer and for any Host, so devices on the same network open http://<this PC's LAN IP>:<port> with no hosts-file edits and no certificate. Off by default; the .test HTTPS address stays as it is. nginx and Apache only.",
+  "title": "LAN port and IP address (open a site from a phone or another computer by IP)",
+  "summary": "A site can also be served over plain HTTP on one or more ports of its own, on every IPv4 address of this computer and for any Host, so devices on the same network open http://<this PC's LAN IP>:<port> with no hosts-file edits and no certificate. One site can also be the one that http://<this PC's LAN IP> itself opens, on the web server's own HTTP port (usually 80); every site keeps opening by its name. Off by default; the .test HTTPS address stays as it is. nginx and Apache only.",
   "where": "A site → Configuration tab → LAN port.",
   "how": [
    "Make sure Settings → Ports → LAN access is on (with it off the web server only listens on this computer).",
-   "Open the site, go to the Configuration tab, type a free port (for example 8081) under \"LAN port\" and Save.",
+   "Open the site, go to the Configuration tab, type a free port (for example 8081, or several: 8081, 8082) under \"LAN port\" and Save.",
+   "For the address without a port, turn on \"Open this site at this computer's IP address\" in the same place. Port 80 can't be typed as a LAN port: the web server already uses it for all sites. One site at a time can have the address; turn it off on that site first.",
    "Copy the http://<LAN IP>:<port> address shown there and open it on the other device. The OS firewall may ask to allow the web server the first time.",
    "Apps that build absolute links from their own URL setting (Laravel APP_URL, WordPress siteurl) still point at .test; EnvKit does not change the project's .env.",
-   "From an AI assistant: set_site_lan_port with a port, or \"off\" to stop."
+   "From an AI assistant: set_site_lan_port with port (one, several with commas, or \"off\" to stop) and ip (true or false)."
   ]
  },
  {

@@ -97,7 +97,7 @@ fn forwards(site: &Site) -> Vec<u16> {
 
 /// The ports the site itself answers on now.
 fn answers(site: &Site) -> Vec<u16> {
-    [site.proxy_port, site.prod_port, site.lan_port, crate::sites::octane::port(site), crate::sites::reverb::port(site)].into_iter().flatten().collect()
+    [site.proxy_port, site.prod_port, crate::sites::octane::port(site), crate::sites::reverb::port(site)].into_iter().flatten().chain(site.lan_ports.iter().copied()).collect()
 }
 
 /// The ones a server of the site that is off comes back on.
@@ -350,7 +350,7 @@ mod tests {
             let t = tempfile::tempdir().unwrap();
             let tmp = t.path();
             let dev = |enabled: bool| ClassicDev { enabled, port: Some(5181), ..Default::default() };
-            let shop = Site { framework: Some("vite".into()), share_auth: Some(login()), classic_dev: Some(dev(true)), proxy_port: Some(5181), command: Some("dev".into()), prod_port: Some(5182), lan_port: Some(8099), proxy_routes: vec![Route { path: "/api".into(), port: 5183, strip_prefix: false }], ..site(tmp, "shop", "shop") };
+            let shop = Site { framework: Some("vite".into()), share_auth: Some(login()), classic_dev: Some(dev(true)), proxy_port: Some(5181), command: Some("dev".into()), prod_port: Some(5182), lan_ports: vec![8099], proxy_routes: vec![Route { path: "/api".into(), port: 5183, strip_prefix: false }], ..site(tmp, "shop", "shop") };
             let same = Site { root: shop.root.clone(), ..site(tmp, "same", "shop") };
             let routed = Site { proxy_routes: vec![Route { path: "/x".into(), port: 5181, strip_prefix: true }], ..site(tmp, "routed", "routed") };
             let own_login = Site { root: shop.root.clone(), share_auth: Some(json!({ "user": "guest", "password": "another-password", "apr1": "$apr1$x$y", "bcrypt": "$2y$x" })), ..site(tmp, "own-login", "shop") };

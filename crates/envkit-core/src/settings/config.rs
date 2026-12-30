@@ -583,9 +583,13 @@ pub struct Site {
     /// Path prefixes the vhost forwards to other local ports (see `proxy_routes`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_routes: Vec<crate::settings::proxy_routes::Route>,
-    /// Also serve the site over plain HTTP on this port, on every IPv4 interface (see `lan`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lan_port: Option<u16>,
+    /// Also serve the site over plain HTTP on these ports, on every IPv4 interface (see `lan`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lan_ports: Vec<u16>,
+    /// The site that `http://<this computer's IP>` opens, on the web server's own HTTP port (see
+    /// `lan`). One site at most.
+    #[serde(default)]
+    pub lan_ip: bool,
     /// "Custom config": EnvKit seeds `conf/nginx/custom/<name>.conf` once and the user owns it;
     /// the generated config leaves the site out.
     #[serde(default)]
@@ -1179,7 +1183,8 @@ pub(crate) fn site_from_json(v: &Value) -> Option<Site> {
         },
         not_started: o.get("not_started").and_then(Value::as_bool) == Some(true),
         resleep: o.get("resleep").and_then(Value::as_bool) == Some(true),
-        lan_port: o.get("lan_port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0),
+        lan_ports: crate::settings::lan::stored_ports(o.get("lan_port"), o.get("lan_ports")),
+        lan_ip: o.get("lan_ip").and_then(Value::as_bool) == Some(true),
         nginx_extra: o.get("nginx_extra").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string),
         aliases: crate::settings::site_meta::normalize_aliases(o.get("aliases").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default()),
         refused: None,
@@ -1236,7 +1241,11 @@ fn site_into_json(site: &Site, entry: &mut Map<String, Value>) {
     set(entry, "framework", site.framework.clone().map(Value::from));
     set(entry, "scheduler", site.scheduler.clone());
     set(entry, "nginx_extra", site.nginx_extra.clone().map(Value::from));
-    set(entry, "lan_port", site.lan_port.map(Value::from));
+    // The first port under the key older versions read, so going back keeps that one; the whole
+    // list next to it only when there is more than one (`lan::stored_ports`).
+    set(entry, "lan_port", site.lan_ports.first().copied().map(Value::from));
+    set(entry, "lan_ports", (site.lan_ports.len() > 1).then(|| Value::from(site.lan_ports.clone())));
+    set(entry, "lan_ip", site.lan_ip.then_some(Value::Bool(true)));
     keep(entry, "custom_config", Value::Bool(site.custom_config), !site.custom_config);
     keep(entry, "dumps", Value::Bool(site.dumps), !site.dumps);
     set(entry, "frankenphp_worker", site.frankenphp_worker.clone());
@@ -2535,6 +2544,29 @@ tld = \"test\"
         let mut entry = Map::new();
         site_into_json(&site, &mut entry);
         assert!(!entry.contains_key("public_hosts"));
+    }
+
+    #[test]
+    fn lan_ports_are_stored_so_that_an_older_version_reads_the_first() {
+        let read = |v: &Value| site_from_json(v).unwrap();
+        let old = serde_json::json!({ "name": "shop", "root": "/srv/shop", "lan_port": 8081 });
+        let mut site = read(&old);
+        assert_eq!((site.lan_ports.clone(), site.lan_ip), (vec![8081], false));
+        assert_eq!(site_to_json(&site), old, "one port is written as it always was");
+        site.lan_ports.push(8082);
+        site.lan_ip = true;
+        let new = site_to_json(&site);
+        assert_eq!((&new["lan_port"], &new["lan_ports"], &new["lan_ip"]), (&serde_json::json!(8081), &serde_json::json!([8081, 8082]), &Value::Bool(true)));
+        assert_eq!(read(&new), site);
+        // An older version kept the keys it doesn't know and turned the port off; then a port is
+        // set here: the ports of before don't come back.
+        let mut entry = new.as_object().unwrap().clone();
+        entry.remove("lan_port");
+        let mut site = read(&Value::Object(entry.clone()));
+        assert!(site.lan_ports.is_empty());
+        site.lan_ports = vec![9000];
+        site_into_json(&site, &mut entry);
+        assert!(entry["lan_port"] == 9000 && !entry.contains_key("lan_ports"), "{entry:?}");
     }
 
     #[test]

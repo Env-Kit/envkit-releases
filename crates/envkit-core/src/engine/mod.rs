@@ -528,9 +528,9 @@ fn apache_files(cfg: &Config, data: &DataDir, problems: &mut Vec<crate::services
     for d in [crate::services::apache::custom_dir(data), crate::services::apache::default_root(data), crate::services::apache::cache_dir(data), crate::services::apache::share_fallback_root(data)].into_iter().chain(logs.map(|l| crate::services::apache::site_log_dir(data, &l))) {
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
-    let fallback = crate::services::apache::share_fallback_conf_path(data);
-    crate::base::atomic::write_atomic(&fallback, crate::services::apache::render_share_fallback(cfg, data).as_bytes()).map_err(|e| format!("{}: {e}", fallback.display()))?;
     let php = apache_php(cfg, data, problems)?;
+    let fallback = crate::services::apache::share_fallback_conf_path(data);
+    crate::base::atomic::write_atomic(&fallback, crate::services::apache::render_share_fallback(cfg, data, &php, &crate::services::apache::short_path).as_bytes()).map_err(|e| format!("{}: {e}", fallback.display()))?;
     let file = crate::services::apache::sites_conf_path(data);
     crate::base::atomic::write_atomic(&file, crate::services::apache::render(cfg, data, &php, &crate::services::apache::short_path).as_bytes()).map_err(|e| format!("{}: {e}", file.display()))
 }
@@ -4149,7 +4149,7 @@ impl Engine {
             let mut v = json!({
                 "name": s.name, "root": s.root, "docRoot": s.doc_root, "hostname": host, "url": format!("https://{host}{https}"), "secure": true,
                 "php": s.php, "proxyPort": s.proxy_port, "command": s.command,
-                "domain": s.domain, "aliases": s.aliases, "force_https": s.force_https, "nginx_extra": s.nginx_extra, "proxy_routes": s.proxy_routes, "log_paths": s.log_paths, "lanPort": s.lan_port, "custom_config": s.custom_config, "lanPortUrls": crate::settings::lan::port_urls(s.lan_port, &if s.lan_port.is_some() { Self::lan_addresses() } else { vec![] }), "rewrite": s.rewrite, "ssl": s.ssl, "framework": s.framework(), "frameworkStored": s.framework, "queue_workers": s.queue_workers, "scheduler": s.scheduler, "processes": s.processes, "defaultHostname": format!("{}.{}", crate::settings::config::site_host_slug(&s.name), cfg.tld),
+                "domain": s.domain, "aliases": s.aliases, "force_https": s.force_https, "nginx_extra": s.nginx_extra, "proxy_routes": s.proxy_routes, "log_paths": s.log_paths, "lanPort": s.lan_ports.first(), "custom_config": s.custom_config, "lanPortUrls": crate::settings::lan::site_urls(cfg, s, Self::lan_addresses), "rewrite": s.rewrite, "ssl": s.ssl, "framework": s.framework(), "frameworkStored": s.framework, "queue_workers": s.queue_workers, "scheduler": s.scheduler, "processes": s.processes, "defaultHostname": format!("{}.{}", crate::settings::config::site_host_slug(&s.name), cfg.tld),
                 "favorite": s.favorite, "group": s.group, "notes": s.notes, "sleep_suggest": s.sleep_suggest,
                 "enabled": !s.disabled, "asleep": s.asleep, "asleep_since": s.asleep_since, "wake_until": s.wake_until,
                 "devServer": dev.map(|d| json!({ "state": d.state, "pid": d.pid, "reason": d.reason })),
@@ -4157,6 +4157,8 @@ impl Engine {
                 "buildScript": s.build_script, "startScript": s.start_script, "outputDir": s.output_dir, "prodPort": s.prod_port,
             });
             v["resleep"] = json!(s.resleep);
+            v["lanPorts"] = json!(s.lan_ports);
+            v["lanIp"] = json!(s.lan_ip);
             // Set to a PHP version that isn't installed: the site runs on the default PHP.
             v["phpMissing"] = json!(matches!(crate::services::site_php::choose(&phps, s.php.as_deref()), crate::services::site_php::Choice::Missing(_)));
             v["publicHosts"] = json!(s.public_hosts);
@@ -9137,36 +9139,55 @@ impl Engine {
         Ok(json!({ "ok": true, "path": dest }))
     }
 
-    /// Electron's setSiteLanPort (#190): also serve the site over plain HTTP on `port` on every
-    /// IPv4 interface, or None to stop. A changed port must be free: a port another program
-    /// holds would stop nginx for every site.
-    pub async fn set_site_lan_port(&self, name: &str, port: Option<i64>) -> Result<Value, String> {
+    /// Electron's setSiteLanPort (#190): also serve the site over plain HTTP on `ports`, on every
+    /// IPv4 interface, and with `ip` as the one site this computer's IP address opens. None leaves
+    /// that part as it is. A new port must be free: one another program holds would stop the web
+    /// server for every site. What the site already has is not checked again, so a port can be
+    /// taken away whatever has changed since.
+    pub async fn set_site_lan(&self, name: &str, ports: Option<Vec<i64>>, ip: Option<bool>) -> Result<Value, String> {
+        // Held from the first check on: two sites asking at once must not both get the address.
+        let _g = self.apply_lock.lock().await;
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).ok_or_else(|| format!("Site not found: {name}"))?;
-        let before = site.lan_port;
-        if let Some(p) = port {
-            if let Some(problem) = crate::settings::lan::port_problem(p, &cfg, name, cfg!(target_os = "macos"), running_as_root()) {
+        let before = (site.lan_ports.clone(), site.lan_ip);
+        let mut after = before.clone();
+        if let Some(wanted) = ports {
+            after.0.clear();
+            for p in wanted {
+                let had = u16::try_from(p).is_ok_and(|p| before.0.contains(&p));
+                if !had {
+                    if let Some(problem) = crate::settings::lan::port_problem(p, &cfg, name, cfg!(target_os = "macos"), running_as_root()) {
+                        return Err(problem);
+                    }
+                }
+                let p = p as u16;
+                if after.0.contains(&p) {
+                    continue;
+                }
+                if !had && crate::base::process::port_in_use(p) {
+                    return Err(format!("Port {p} is already in use by another process."));
+                }
+                after.0.push(p);
+            }
+        }
+        if let Some(on) = ip {
+            if let Some(problem) = crate::settings::lan::ip_problem(&cfg, name).filter(|_| on && !before.1) {
                 return Err(problem);
             }
-            let p = p as u16;
-            if before != Some(p) && crate::base::process::port_in_use(p) {
-                return Err(format!("Port {p} is already in use by another process."));
-            }
+            after.1 = on;
         }
-        let port = port.map(|p| p as u16);
-        if before == port {
+        if before == after {
             return Ok(self.sites_json(&cfg));
         }
-        let _g = self.apply_lock.lock().await;
         self.config.update_site(name, |s| {
-            s.lan_port = port;
+            (s.lan_ports, s.lan_ip) = after;
             Ok(())
         }).map_err(|e| e.to_string())?;
         let store = self.config.clone();
         let site = name.to_string();
         self.apply_and_reload(move || {
             let _ = store.update_site(&site, |s| {
-                s.lan_port = before;
+                (s.lan_ports, s.lan_ip) = before;
                 Ok(())
             });
         })
@@ -14521,7 +14542,7 @@ impl Engine {
         if p < DEV_PORT_MIN {
             return Some(dev_port_out_of_range(p));
         }
-        let sites = cfg.sites.iter().any(|s| s.lan_port == Some(p) || (s.name != name && [s.prod_port, crate::sites::octane::port(s), crate::sites::reverb::port(s)].contains(&Some(p))));
+        let sites = cfg.sites.iter().any(|s| s.lan_ports.contains(&p) || (s.name != name && [s.prod_port, crate::sites::octane::port(s), crate::sites::reverb::port(s)].contains(&Some(p))));
         let extras = || {
             EXTRA_UNITS.iter().any(|(id, ..)| {
                 let section = self.config.raw_section(&["services", id]).unwrap_or_default();

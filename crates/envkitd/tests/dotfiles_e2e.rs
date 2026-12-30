@@ -268,7 +268,7 @@ async fn secret_dot_files_are_never_served() {
         from.push((l.into(), http, "dots-vite.envkit.net".into(), "vitephp (share Host)".into()));
         if let Some(ip) = &lan {
             from.extend(disk.iter().map(|s| (ip.clone(), http, format!("{s}.test"), format!("{s} (LAN address)"))));
-            if server == "nginx" {
+            if server == "nginx" || server == "apache" {
                 from.push((ip.clone(), lan_port, ip.clone(), "php (own LAN port)".into()));
             }
         }

@@ -90,9 +90,10 @@ export function LanShareModal({
   const [exporting, setExporting] = useState(false);
 
   const [reloadKey, setReloadKey] = useState(0);
-  // The site's own LAN port (Site → Configuration → LAN port, #190): a phone opens
-  // http://<LAN IP>:<port> with no hosts entries and no certificate (engine/lan-port.ts lanPortUrls).
-  const [lanPort, setLanPort] = useState<number | null>(null);
+  // Where the site opens by IP address (Site → Configuration → LAN port, #190): a phone opens
+  // http://<LAN IP>, or with a LAN port http://<LAN IP>:<port>, with no hosts entries and no
+  // certificate. The engine lists what is served now, the shortest address first.
+  const [lan, setLan] = useState<{ ports: number[]; urls: string[] }>({ ports: [], urls: [] });
   const [portDraft, setPortDraft] = useState('');
   const [savingPort, setSavingPort] = useState(false);
 
@@ -103,14 +104,17 @@ export function LanShareModal({
     const portLookup = siteName
       ? envkit.site
           .detail(siteName)
-          .then((d) => (d as { lanPort?: number | null }).lanPort ?? null)
-          .catch(() => null)
-      : Promise.resolve(null);
+          .then((d) => {
+            const { lanPorts, lanPortUrls } = d as { lanPorts?: number[]; lanPortUrls?: string[] };
+            return { ports: lanPorts ?? [], urls: lanPortUrls ?? [] };
+          })
+          .catch(() => ({ ports: [], urls: [] }))
+      : Promise.resolve({ ports: [], urls: [] });
     void Promise.all([envkit.lan.info(siteName), portLookup])
-      .then(([data, port]) => {
+      .then(([data, found]) => {
         if (!alive) return;
         setInfo(data);
-        setLanPort(port);
+        setLan(found);
         setIp(data.addresses[0]?.address ?? '');
       })
       .catch((err) => {
@@ -133,7 +137,7 @@ export function LanShareModal({
   const selected = info?.addresses.find((a) => a.address === ip) ?? info?.addresses[0];
   const nonDefaultPorts =
     !!info && (info.webPorts.http !== 80 || info.webPorts.https !== 443);
-  const phoneUrl = siteName && lanPort !== null && selected ? `http://${selected.address}:${lanPort}` : '';
+  const phoneUrl = (siteName && selected && lan.urls.find((u) => new URL(u).hostname === selected.address)) || '';
   const siteUrls = useMemo(() => {
     if (!info) return [];
     const port = info.webPorts.https === 443 ? '' : `:${info.webPorts.https}`;
@@ -170,9 +174,9 @@ export function LanShareModal({
     }
     setSavingPort(true);
     try {
-      await envkit.sitesActions.setLanPort(siteName, next);
+      await envkit.sitesActions.setLanPort(siteName, { ports: [...lan.ports, next] });
       await refresh();
-      setLanPort(next);
+      setReloadKey((k) => k + 1);
       onLanPortSaved?.();
       toast.success(t('siteDetail.lanPort.saved', { port: next }));
     } catch (err) {

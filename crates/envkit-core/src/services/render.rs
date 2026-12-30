@@ -192,9 +192,16 @@ pub fn nginx_main(cfg: &Config, data: &DataDir) -> Result<String, RenderError> {
     // After the custom vhosts: between regex names nginx takes the first match in config
     // order, so a custom vhost's own regex for a share domain wins over this catch-all.
     out.push_str(&share_fallback_block(cfg, data, &hosts, &share_fallback_names(), "default", SHARE_FALLBACK_CERT, false)?);
-    // A site's own plain-HTTP port on every IPv4 interface, any Host (one block per port).
-    for (site, port) in crate::settings::lan::port_sites(cfg) {
-        out.push_str(&nginx_site(cfg, data, site, &hosts, Some(port), None)?);
+    // The site this computer's IP address opens. Its name is a pattern, which nginx tries after
+    // every exact and wildcard name: no site, tool or custom vhost loses a request to it, and
+    // 127.0.0.1 stays the default site's. It fits any IPv4 address, since this computer's changes
+    // (DHCP).
+    if let Some(site) = crate::settings::lan::ip_site(cfg, "nginx") {
+        out.push_str(&nginx_site(cfg, data, site, &hosts, Some(Lan::Ip), None)?);
+    }
+    // A site's own plain-HTTP ports on every IPv4 interface, any Host (one block per site).
+    for (site, ports) in crate::settings::lan::port_sites(cfg, "nginx") {
+        out.push_str(&nginx_site(cfg, data, site, &hosts, Some(Lan::Ports(&ports)), None)?);
     }
     out.push_str("}\n");
     Ok(out)
@@ -731,8 +738,19 @@ fn share_fallback_block(cfg: &Config, data: &DataDir, hosts: &[&str], names: &st
     ))
 }
 
-fn nginx_site(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan_port: Option<u16>, share: Option<&ShareBlock>) -> Result<String, RenderError> {
-    nginx_site_ctx(cfg, data, site, hosts, lan_port, share.map(|block| ShareCtx { block, can: NginxCan { sub_filter: false, absolute_redirect: true } }).as_ref(), false)
+/// A site's plain-HTTP block for other devices (see `settings::lan`): on ports of its own, for any
+/// Host, or on the web server's HTTP port for a Host that is an IPv4 address.
+#[derive(Clone, Copy, PartialEq)]
+enum Lan<'a> {
+    Ports(&'a [u16]),
+    Ip,
+}
+
+/// The server name of [`Lan::Ip`].
+const IPV4_NAME: &str = r"~^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$";
+
+fn nginx_site(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan: Option<Lan>, share: Option<&ShareBlock>) -> Result<String, RenderError> {
+    nginx_site_ctx(cfg, data, site, hosts, lan, share.map(|block| ShareCtx { block, can: NginxCan { sub_filter: false, absolute_redirect: true } }).as_ref(), false)
 }
 
 /// The block for a local-primary site's real-domain aliases, on their Let's Encrypt certificate
@@ -743,17 +761,17 @@ fn nginx_site_le(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], spli
 
 /// `loopback`: the default site's block for localhost / 127.0.0.1 / [::1] (#211): those names
 /// on the loopback cert, the site's upstream reused (its own block defines it), tunnels refused.
-fn nginx_site_ctx(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan_port: Option<u16>, share_ctx: Option<&ShareCtx>, loopback: bool) -> Result<String, RenderError> {
-    nginx_site_full(cfg, data, site, hosts, lan_port, share_ctx, loopback, None)
+fn nginx_site_ctx(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan: Option<Lan>, share_ctx: Option<&ShareCtx>, loopback: bool) -> Result<String, RenderError> {
+    nginx_site_full(cfg, data, site, hosts, lan, share_ctx, loopback, None)
 }
 
 /// `le`: render the block of a local-primary site's real-domain aliases (`nginx_site_le`).
 #[allow(clippy::too_many_arguments)]
-fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan_port: Option<u16>, share_ctx: Option<&ShareCtx>, loopback: bool, le: Option<&crate::os::ca::LeSplit>) -> Result<String, RenderError> {
+fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], lan: Option<Lan>, share_ctx: Option<&ShareCtx>, loopback: bool, le: Option<&crate::os::ca::LeSplit>) -> Result<String, RenderError> {
     let share = share_ctx.map(|c| c.block);
     let host = site.hostname(&cfg.tld);
     // Real-domain aliases with a block of their own leave the main HTTPS block (not the LAN one).
-    let split = if le.is_none() && share.is_none() && !loopback && lan_port.is_none() { crate::os::ca::le_split(data, site, &cfg.tld) } else { None };
+    let split = if le.is_none() && share.is_none() && !loopback && lan.is_none() { crate::os::ca::le_split(data, site, &cfg.tld) } else { None };
     // The primary name, its subdomains (branch sites), then the aliases (Electron's serverNames).
     let mut names = vec![host.clone(), format!("*.{host}")];
     for a in &site.aliases {
@@ -770,6 +788,9 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
     }
     if loopback {
         names = LOOPBACK_NAMES.iter().map(|n| n.to_string()).collect();
+    }
+    if lan == Some(Lan::Ip) {
+        names = vec![IPV4_NAME.to_string()];
     }
     let names = names.join(" ");
     let https_suffix = if cfg.ports.https == 443 { String::new() } else { format!(":{}", cfg.ports.https) };
@@ -840,7 +861,7 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
     }
     let upstream = match (&prod, prod_port) {
         // Defined once, by the site's main block; the LAN block reuses it.
-        _ if lan_port.is_some() || share.is_some() || loopback || le.is_some() => String::new(),
+        _ if lan.is_some() || share.is_some() || loopback || le.is_some() => String::new(),
         (Some(Kind::Server), Some(p)) => format!(
             "{}    proxy_cache_path {} levels=1:2 keys_zone={}:10m max_size=200m inactive=60m use_temp_path=off;\n",
             dev_upstream(site, p, &PROD_HOSTS),
@@ -873,17 +894,18 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
         access_log = nginx_path(&site_access_log(data, &site.name))?,
         visitor = crate::services::visitor::nginx_set(share.is_some()),
         // Electron's forceHttpsDirective: one block on both ports, HTTP redirected only when asked.
-        lan_note = if lan_port.is_some() { " (LAN port)" } else if le.is_some() { " (real domain, Let's Encrypt)" } else if share.is_some() { " (share host)" } else if loopback { " (default site: localhost)" } else { "" },
-        // LAN: plain HTTP on every IPv4 interface, the only server on that port, no redirect.
-        listen = match lan_port {
-            Some(p) => format!("        listen {p} default_server;\n"),
+        lan_note = if let Some(l) = lan { if l == Lan::Ip { " (this computer's IP address)" } else { " (LAN port)" } } else if le.is_some() { " (real domain, Let's Encrypt)" } else if share.is_some() { " (share host)" } else if loopback { " (default site: localhost)" } else { "" },
+        // LAN: plain HTTP on every IPv4 interface, the only server on those ports, no redirect.
+        listen = match lan {
+            Some(Lan::Ports(ports)) => ports.iter().map(|p| format!("        listen {p} default_server;\n")).collect(),
+            Some(Lan::Ip) => hosts.iter().map(|h| format!("        listen {h}{};\n", cfg.ports.http)).collect(),
             None => hosts.iter().map(|h| format!("        listen {h}{http};\n        listen {h}{https} ssl;\n", http = cfg.ports.http, https = cfg.ports.https)).collect::<String>(),
         },
-        certs = if lan_port.is_some() { String::new() } else { format!("\n        ssl_certificate {};\n        ssl_certificate_key {};", nginx_path(&crt)?, nginx_path(&key)?) },
+        certs = if lan.is_some() { String::new() } else { format!("\n        ssl_certificate {};\n        ssl_certificate_key {};", nginx_path(&crt)?, nginx_path(&key)?) },
         redirect = {
-            // Never public: a tunnel's request (Cf-Ray) never reaches the default site.
-            let guard = if loopback { "\n        if ($http_cf_ray) { return 404; }" } else { "" };
-            let force = if lan_port.is_none() && site.forces_https(cfg.system.force_https) && cfg.ports.http != cfg.ports.https {
+            // Never public: a tunnel's request (Cf-Ray) never reaches the default site, or the IP address's.
+            let guard = if loopback || lan == Some(Lan::Ip) { "\n        if ($http_cf_ray) { return 404; }" } else { "" };
+            let force = if lan.is_none() && site.forces_https(cfg.system.force_https) && cfg.ports.http != cfg.ports.https {
                 format!("\n        if ($scheme = http) {{ return 301 https://$host{https_suffix}$request_uri; }}")
             } else {
                 String::new()
@@ -939,6 +961,8 @@ fn nginx_site_full(cfg: &Config, data: &DataDir, site: &Site, hosts: &[&str], la
                 let bp = if xdebug.is_some() && crate::sites::xdebug_breakpoints::setting_on(cfg) && !site.custom_config { Some(nginx_path(&crate::sites::xdebug_breakpoints::flag_path(data, &site.name))?) } else { None };
                 let block = php_locations_share(port, &crate::services::nginx_opts::merge(&cfg.nginx_options), rewrite_try_files(site), &env, xdebug, loc.as_deref(), hmr, bp.as_deref());
                 let block = if site.rewrite.as_deref() == Some("phpbb") { phpbb_locations(&block) } else { block };
+                // `$server_name` would be the pattern itself: PHP gets the address that was asked for.
+                let block = if lan == Some(Lan::Ip) { block.replace("fastcgi_param SERVER_NAME $server_name;", "fastcgi_param SERVER_NAME $host;") } else { block };
                 let source = crate::services::php_source::nginx(Some(site), &format!("            {}\n", rewrite_try_files(site)));
                 format!("{vite_block}{block}{source}")
             }
@@ -1497,7 +1521,7 @@ mod tests {
         let mut cfg = cfg_with_site("/srv/hello");
         cfg.sites[0].custom_config = true;
         cfg.sites[0].asleep = true;
-        cfg.sites[0].lan_port = Some(8081);
+        cfg.sites[0].lan_ports = vec![8081];
         let data = DataDir::new("/d");
         let conf = nginx_main(&cfg, &data).unwrap();
         assert!(!conf.contains("# site hello") && !conf.contains("8081"), "{conf}");
@@ -1510,7 +1534,7 @@ mod tests {
     fn lan_access_off_binds_loopback_and_lan_ports_get_their_own_block() {
         let mut cfg = cfg_with_site("/srv/hello");
         cfg.lan_access = false;
-        cfg.sites[0].lan_port = Some(8081);
+        cfg.sites[0].lan_ports = vec![8081];
         let conf = nginx_main(&cfg, &DataDir::new("/d")).unwrap();
         assert!(conf.contains("listen 127.0.0.1:8080 default_server;") && conf.contains("listen 127.0.0.1:8443 ssl;"), "{conf}");
         assert!(!conf.contains("        listen 8080;"), "no wildcard bind: {conf}");
@@ -1528,6 +1552,42 @@ mod tests {
         b.name = "other".into();
         cfg.sites.push(b);
         assert_eq!(nginx_main(&cfg, &DataDir::new("/d")).unwrap().matches("listen 8081 default_server;").count(), 1, "one block per port");
+    }
+
+    #[test]
+    fn several_lan_ports_share_a_block_and_the_ip_address_takes_no_name() {
+        let mut cfg = cfg_with_site("/srv/hello");
+        cfg.lan_access = true;
+        cfg.sites[0].lan_ports = vec![8081, 8082];
+        cfg.sites[0].lan_ip = true;
+        cfg.sites[0].force_https = Some(true);
+        cfg.sites.push(Site { name: "blog".into(), root: "/srv/blog".into(), aliases: vec!["*.blog.example.com".into()], ..Default::default() });
+        let conf = nginx_main(&cfg, &DataDir::new("/d")).unwrap();
+        assert!(conf.contains("        listen 8081 default_server;\n        listen 8082 default_server;\n        server_name hello.test"), "{conf}");
+        let at = conf.find("# site hello (this computer's IP address)").expect(&conf);
+        let ip = &conf[at..at + conf[at..].find("\n    }\n").unwrap()];
+        assert!(ip.contains("        listen 8080;\n        server_name ~^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$;"), "a pattern, never the default server: {ip}");
+        assert!(!ip.contains("default_server") && !ip.contains("ssl") && !ip.contains("return 301"), "{ip}");
+        assert!(ip.contains("if ($http_cf_ray) { return 404; }"), "never through a tunnel: {ip}");
+        assert!(ip.contains("SERVER_NAME $host;") && !ip.contains("$server_name"), "{ip}");
+        assert_eq!(conf.matches("server_name ~^[0-9]+").count(), 1);
+        assert!(at > conf.find("custom/*.conf").or(conf.find("custom\\*.conf")).unwrap(), "a custom vhost's own pattern goes first: {conf}");
+        // Everything else is as it was without it.
+        let mut without = cfg.clone();
+        without.sites[0].lan_ip = false;
+        let end = conf[at..].find("\n    }\n").unwrap() + at + "\n    }\n".len();
+        let start = conf[..at].rfind("\n\n").unwrap();
+        assert_eq!(nginx_main(&without, &DataDir::new("/d")).unwrap().replace(char::is_whitespace, ""), format!("{}{}", &conf[..start], &conf[end..]).replace(char::is_whitespace, ""));
+        cfg.lan_access = false;
+        let conf = nginx_main(&cfg, &DataDir::new("/d")).unwrap();
+        assert!(!conf.contains("IP address)") && !conf.contains("8081"), "{conf}");
+        // Apache is the web server: it has the ports and the address.
+        cfg.lan_access = true;
+        cfg.web_server = "apache".into();
+        let conf = nginx_main(&cfg, &DataDir::new("/d")).unwrap();
+        if crate::services::web_server::AVAILABLE.contains(&"apache") {
+            assert!(!conf.contains("IP address)") && !conf.contains("8081"), "{conf}");
+        }
     }
 
     // #202: a Herd-style site is served from public/; a dev server classic stored on a site it

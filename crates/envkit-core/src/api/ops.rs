@@ -125,7 +125,7 @@ pub const OPS: &[OpDef] = &[
     OpDef { name: "sites.setProxyRoutes", summary: "Replace a site's proxy routes ({path, port, strip_prefix?} rows; an empty list removes them); a bad row is refused by number and nothing changes", mutates: true, entitlement: Entitlement::Free, params: &["name", "routes"] },
     OpDef { name: "sites.setCustomConfig", summary: "Custom config on: the site is served from its own vhost file, seeded once and never rewritten; off: the file goes and EnvKit generates the vhost again", mutates: true, entitlement: Entitlement::Free, params: &["name", "enabled:boolean"] },
     OpDef { name: "sites.webConfig", summary: "The config file that serves a site (its own vhost with Custom config, else the active web server's generated file); open: false only returns the path", mutates: false, entitlement: Entitlement::Free, params: &["name", "open:boolean?"] },
-    OpDef { name: "sites.setLanPort", summary: "Also serve a site over plain HTTP on this port on every IPv4 interface (null stops); refused while LAN access is off, for a port EnvKit or another site uses, a busy port, and below 1024 on macOS", mutates: true, entitlement: Entitlement::Free, params: &["name", "port?"] },
+    OpDef { name: "sites.setLanPort", summary: "Also serve a site over plain HTTP on these ports on every IPv4 interface (port: one, null stops; ports: the whole list), and with ip as the one site this computer's IP address opens on the web server's own HTTP port; what is left out stays as it is when ip is given. nginx and Apache only; refused while LAN access is off, for a port EnvKit or another site uses, a busy port, below 1024 on macOS, and when another site has the IP address", mutates: true, entitlement: Entitlement::Free, params: &["name", "port?", "ports:array?", "ip:boolean?"] },
     OpDef { name: "lan.info", summary: "Open from another device: LAN IPv4 addresses, hostnames (one site's or all), hosts-file lines, the local CA's path and SHA-256 fingerprint, web ports, LAN access", mutates: false, entitlement: Entitlement::Free, params: &["site?"] },
     OpDef { name: "lan.exportCa", summary: "Copy the local CA certificate to a file (to install on another device)", mutates: true, entitlement: Entitlement::Free, params: &["path"] },
     OpDef { name: "settings.general", summary: "The Settings page's [general] values", mutates: false, entitlement: Entitlement::Free, params: &[] },
@@ -590,6 +590,29 @@ fn instance(params: &Value) -> Result<Option<&str>, OpError> {
     }
 }
 
+/// What `sites.setLanPort` changes: the ports, and whether the site has the IP address; None for a
+/// part that stays as it is.
+type LanChange = (Option<Vec<i64>>, Option<bool>);
+
+/// Its own function: `dispatch` is one future, and what it keeps on the stack every operation pays for.
+fn lan_change(params: &Value) -> Result<LanChange, OpError> {
+    let failed = |m: String| OpError::new("FAILED", m);
+    let invalid = || failed("Enter a port between 1 and 65535.".to_string());
+    let port = |v: &Value| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()).ok_or_else(invalid);
+    let ip = match params.get("ip") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_bool().ok_or_else(|| failed("ip must be true or false".to_string()))?),
+    };
+    let ports = match (params.get("ports"), params.get("port")) {
+        (Some(Value::Array(list)), _) => Some(list.iter().map(port).collect::<Result<Vec<_>, _>>()?),
+        (Some(v), _) if !v.is_null() => return Err(invalid()),
+        (_, Some(v)) if !v.is_null() => Some(vec![port(v)?]),
+        (_, None) if ip.is_some() => None,
+        _ => Some(vec![]),
+    };
+    Ok((ports, ip))
+}
+
 /// db.schemaOpen: the structure as db.schema reads it, registered with the local ER diagram server
 /// (erd_server.rs) under a one-time token; the window opens the returned URL through its usual
 /// link opener (ENVKIT_URL_OPENER in tests).
@@ -805,11 +828,8 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
         }
         "sites.webConfig" => engine.site_web_config(str_param(&params, "name")?, params.get("open").and_then(Value::as_bool).unwrap_or(true)).map_err(failed),
         "sites.setLanPort" => {
-            let port = match params.get("port") {
-                None | Some(Value::Null) => None,
-                Some(v) => Some(v.as_i64().filter(|_| v.as_f64().is_some_and(|f| f.fract() == 0.0)).ok_or_else(|| failed("Enter a port between 1 and 65535.".to_string()))?),
-            };
-            Box::pin(engine.set_site_lan_port(str_param(&params, "name")?, port)).await.map_err(failed)
+            let (ports, ip) = lan_change(&params)?;
+            Box::pin(engine.set_site_lan(str_param(&params, "name")?, ports, ip)).await.map_err(failed)
         }
         "lan.info" => Ok(engine.lan_info(params.get("site").and_then(Value::as_str))),
         "lan.exportCa" => engine.lan_export_ca(str_param(&params, "path")?).map_err(failed),
