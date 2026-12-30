@@ -65,7 +65,7 @@ async fn files_page_end_to_end() {
     let (port, _seen) = start_server(remote.path()).await;
     let (_daemon, plain) = common::spawn_env(data.path(), home.path(), &[("ENVKIT_SSH_KEYSTORE", Path::new("memory"))]).await;
 
-    for op in ["files.list", "files.conns", "files.connect", "files.watch", "xfer.list", "xfer.copy"] {
+    for op in ["files.list", "files.search", "files.searchResults", "files.searchCancel", "files.conns", "files.connect", "files.watch", "xfer.list", "xfer.copy"] {
         assert_eq!(plain.call(op, json!({})).await.unwrap_err().code, "NOT_FOR_THIS_CLIENT", "{op}");
     }
 
@@ -310,4 +310,82 @@ async fn a_paused_download_resumes_after_a_restart() {
     let last = fake.seen.lock().unwrap().first_reads.last().cloned().unwrap();
     assert!(last.1 > 0, "it went on from the partial file ({kept} bytes kept): {last:?}");
     wait_conn(&c, &conn, "connected", |s| s["phase"] == "connected").await;
+}
+
+/// A search to its end: its results' relative paths, sorted, and the last answer.
+async fn search(c: &Client, params: Value) -> (Vec<String>, Value) {
+    let id = c.call("files.search", params).await.unwrap()["id"].clone();
+    let mut hits: Vec<Value> = Vec::new();
+    loop {
+        let r = c.call("files.searchResults", json!({ "id": id, "after": hits.len() })).await.unwrap();
+        hits.extend(r["hits"].as_array().unwrap().iter().cloned());
+        if !r["end"].is_null() {
+            let mut rels: Vec<String> = hits.iter().map(|h| h["rel"].as_str().unwrap().to_string()).collect();
+            rels.sort();
+            return (rels, r);
+        }
+    }
+}
+
+/// files.search on a server: with a shell that has GNU find in one command, without one folder
+/// by folder over SFTP, with the same results; a cancel closes the command's channel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_is_searched_by_name() {
+    let (data, home, remote) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let www = remote.path().join("www/wwwroot");
+    std::fs::create_dir_all(www.join("erp.example.com/public")).unwrap();
+    std::fs::create_dir_all(www.join("test.example.com/src/config")).unwrap();
+    std::fs::create_dir_all(www.join("locked")).unwrap();
+    std::fs::write(www.join("test.example.com/src/config/erp.php"), "").unwrap();
+    std::fs::write(www.join("test.example.com/src/index.php"), "").unwrap();
+    let fake = ssh_fake::start(remote.path()).await;
+    fake.seen.lock().unwrap().no_list.push("/www/wwwroot/locked".into());
+    let (_daemon, _plain) = common::spawn_env(data.path(), home.path(), &[("ENVKIT_SSH_KEYSTORE", Path::new("memory"))]).await;
+    let c = window_client(data.path()).await;
+    let sid = c.call("ssh.saveSession", json!({ "session": { "name": "testbox", "host": "127.0.0.1", "port": fake.port, "auth": "password" }, "password": "pw" })).await.unwrap()["id"].as_str().unwrap().to_string();
+    let conn = c.call("files.connect", json!({ "sessionId": sid })).await.unwrap()["conn"].as_str().unwrap().to_string();
+    wait_conn(&c, &conn, "the host-key question", |s| s["phase"] == "hostKey").await;
+    c.call("files.answerHostKey", json!({ "conn": conn, "trust": true })).await.unwrap();
+    wait_conn(&c, &conn, "connected", |s| s["phase"] == "connected").await;
+
+    let ask = json!({ "conn": conn, "path": "/www/wwwroot", "query": "erp" });
+    let want = (vec!["erp.example.com".to_string(), "test.example.com/src/config/erp.php".to_string()], Some("complete"), Some(1), Some(7));
+    let got = |(rels, r): (Vec<String>, Value)| (rels, r["end"].as_str().map(str::to_string), r["unreadable"].as_u64(), r["folders"].as_u64());
+    let want = (want.0, want.1.map(str::to_string), want.2, want.3);
+
+    // No find on the server: every folder over SFTP.
+    assert_eq!(got(search(&c, ask.clone()).await), want);
+    assert!(fake.seen.lock().unwrap().listed.contains(&"/www/wwwroot/test.example.com/src/config".to_string()));
+
+    // With find: only the start folder is listed over SFTP.
+    {
+        let mut s = fake.seen.lock().unwrap();
+        s.listed.clear();
+        s.find = Some(ssh_fake::Find::Works);
+    }
+    assert_eq!(got(search(&c, ask.clone()).await), want);
+    assert_eq!(fake.seen.lock().unwrap().listed, ["/www/wwwroot"]);
+    // What is searched for never reaches the server's shell.
+    let cmd = fake.seen.lock().unwrap().execs.last().cloned().unwrap();
+    assert!(cmd.ends_with(" sh '/www/wwwroot'") && !cmd.contains("erp"), "{cmd}");
+
+    // Cancel: the command's channel is closed at once, and the connection still works.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let closed = {
+        let mut s = fake.seen.lock().unwrap();
+        s.find = Some(ssh_fake::Find::Endless);
+        s.closed
+    };
+    let id = c.call("files.search", ask).await.unwrap()["id"].clone();
+    assert!(c.call("files.searchResults", json!({ "id": id })).await.unwrap()["end"].is_null());
+    assert_eq!(c.call("files.searchCancel", json!({ "id": id })).await.unwrap()["ok"], true);
+    for _ in 0..100 {
+        if fake.seen.lock().unwrap().closed > closed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.seen.lock().unwrap().closed, closed + 1);
+    assert_eq!(c.call("files.searchResults", json!({ "id": id })).await.unwrap_err().code, "NOT_FOUND");
+    assert_eq!(c.call("files.list", json!({ "conn": conn, "path": "/www/wwwroot" })).await.unwrap()["path"], "/www/wwwroot");
 }

@@ -62,6 +62,41 @@ pub struct Seen {
     /// done but not answered, "rename" (posix-rename) and the new path or "move" (the plain
     /// rename) and the old one.
     pub cut_at: Option<(&'static str, String)>,
+    /// There is a shell with GNU find for the search by name.
+    pub find: Option<Find>,
+    /// Folders SFTP can't list.
+    pub no_list: Vec<String>,
+    /// Folders listed over SFTP.
+    pub listed: Vec<String>,
+    /// Channels the client closed.
+    pub closed: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Find {
+    /// Names what is in the server's folder, and one folder it can't read.
+    Works,
+    /// Never comes to an end.
+    Endless,
+}
+
+/// What `find -mindepth 2 -printf '%y%Y%P\0'` prints for `dir`.
+fn find_output(dir: &std::path::Path) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), String::new())];
+    while let Some((d, rel)) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let name = format!("{rel}{}", e.file_name().to_string_lossy());
+            let is_dir = e.file_type().unwrap().is_dir();
+            if !rel.is_empty() {
+                out.extend_from_slice(format!("{}{name}\0", if is_dir { "dd" } else { "ff" }).as_bytes());
+            }
+            if is_dir {
+                stack.push((e.path(), format!("{name}/")));
+            }
+        }
+    }
+    out
 }
 
 /// What a setstat of a mode does.
@@ -345,6 +380,27 @@ root
             session.eof(channel)?;
             return session.close(channel);
         }
+        // The search by name: the folder is the command's last word.
+        if let Some(find) = self.srv.seen.lock().unwrap().find.filter(|_| cmd.contains("ENVKIT-FIND")) {
+            let h = session.handle();
+            let start = cmd.rsplit(" sh '").next().unwrap_or("").trim_end_matches('\'').to_string();
+            let dir = self.srv.root.join(start.trim_start_matches('/'));
+            tokio::spawn(async move {
+                let _ = h.data(channel, b"motd\nENVKIT-FIND\0".to_vec()).await;
+                if find == Find::Endless {
+                    while h.data(channel, b"ffa/b\0".to_vec()).await.is_ok() {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    return;
+                }
+                let _ = h.extended_data(channel, 1, b"find: '/locked': Permission denied\n".to_vec()).await;
+                let _ = h.data(channel, find_output(&dir)).await;
+                let _ = h.exit_status_request(channel, 1).await;
+                let _ = h.eof(channel).await;
+                let _ = h.close(channel).await;
+            });
+            return Ok(());
+        }
         // No cp here (a server without a POSIX shell): the panel's copy goes over SFTP.
         if cmd.starts_with("cp -a -- ") {
             session.extended_data(channel, 1, b"sh: cp: not found\n".to_vec())?;
@@ -359,6 +415,11 @@ root
         session.exit_status_request(channel, 0)?;
         session.eof(channel)?;
         session.close(channel)
+    }
+
+    async fn channel_close(&mut self, _: ChannelId, _: &mut Session) -> Result<(), Self::Error> {
+        self.srv.seen.lock().unwrap().closed += 1;
+        Ok(())
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> Result<(), Self::Error> {
@@ -646,6 +707,14 @@ impl russh_sftp::server::Handler for Fs {
 
     async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, Self::Error> {
         let mut list = Vec::new();
+        {
+            let mut s = self.seen.lock().unwrap();
+            let p = norm(&path.to_string());
+            if s.no_list.contains(&p) {
+                return Err(StatusCode::PermissionDenied);
+            }
+            s.listed.push(p);
+        }
         for e in std::fs::read_dir(self.local(&path)).map_err(io_status)?.flatten() {
             let md = e.metadata().map_err(io_status)?;
             list.push(File::new(e.file_name().to_string_lossy().to_string(), FileAttributes::from(&md)));

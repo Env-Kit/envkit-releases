@@ -155,6 +155,32 @@ export interface FilesWindowAPI {
   onTabArrived: (cb: (tab: FilesTabRef) => void) => () => void;
 }
 
+/** Where a search by name runs: a Files connection (`local` too), or a Servers tab. */
+export type FilesSearchWhere = { conn: FilesConnId } | { tab: string };
+
+export interface FilesSearchHit {
+  name: string;
+  path: string;
+  /** The path below the folder searched. */
+  rel: string;
+  kind: 'dir' | 'file' | 'link';
+  /** A folder, or a link to one. */
+  targetDir: boolean;
+}
+
+/** `complete`: every folder was looked at; `results`, `folders` and `time` are limits. */
+export type FilesSearchEnd = 'complete' | 'results' | 'folders' | 'time' | 'canceled' | 'failed';
+
+export interface FilesSearchResults {
+  hits: FilesSearchHit[];
+  /** Folders looked at so far, and those that could not be read. */
+  folders: number;
+  unreadable: number;
+  /** null: still searching, or more results to fetch. */
+  end: FilesSearchEnd | null;
+  error: string | null;
+}
+
 export interface FilesAPI {
   /** Files windows; absent in a shell without them. */
   window?: FilesWindowAPI;
@@ -168,6 +194,11 @@ export interface FilesAPI {
   watch: (since: number) => Promise<{ seq: number }>;
   roots: () => Promise<FilesRoots>;
   list: (conn: FilesConnId, path?: string | null) => Promise<FilesListing>;
+  /** Search by name in every folder below `path`. It ends by itself when nobody asks for its results for a while. */
+  search: (where: FilesSearchWhere, path: string, query: string) => Promise<{ id: string }>;
+  /** The results from the `after`th on; waits up to 2 s for new ones. */
+  searchResults: (id: string, after: number) => Promise<FilesSearchResults>;
+  searchCancel: (id: string) => Promise<{ ok: boolean }>;
   mkdir: (conn: FilesConnId, dir: string, name: string) => Promise<{ path: string }>;
   rename: (conn: FilesConnId, from: string, to: string) => Promise<{ path: string }>;
   remove: (conn: FilesConnId, paths: string[], opts?: { permanent?: boolean; typed?: string }) => Promise<{ removed: number; failed: { path: string; error: string }[] }>;

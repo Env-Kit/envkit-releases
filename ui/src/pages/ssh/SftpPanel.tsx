@@ -12,9 +12,10 @@
  * Enter) opens a folder or a file in the editor over the terminal (FileEditor); Space previews.
  * Shortcuts act only while the file list has the focus, never in the terminal.
  */
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type Ref } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import type { FilesSearchHit } from '@shared/files';
 import type { SftpCaps, SftpEntry, SftpListing } from '@shared/ssh';
 import { Icon, type IconName } from '@/components/Icon';
 import { Modal } from '@/components/ui/Modal';
@@ -49,8 +50,10 @@ import { tabMemo } from '@/lib/ssh-tab-memo';
 import { breadcrumbs, entryIsDir, followReducer, joinPath, parentPath, sortEntries, type FollowState } from '@/lib/ssh';
 import { useToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { FileSearch, SearchButton } from '@/components/files/FileSearch';
 import { FileList, rowTitle } from '@/components/files/FileList';
 import { defaultColumns, toggleColumn, useColumnPrefs, type ColumnPrefs } from '@/lib/file-columns';
+import { useFileSearch } from '@/lib/file-search';
 import { sortFiles, type Sort } from '@/lib/files';
 import { PathCrumbs } from '@/components/files/PathCrumbs';
 import { PermissionsDialog, type PermItem } from './PermissionsDialog';
@@ -119,6 +122,9 @@ export interface SftpViewProps {
   onRowDragOver: (name: string | null) => void;
   listRef?: Ref<HTMLDivElement>;
   filterRef?: Ref<HTMLInputElement>;
+  /** The button that opens the search below this folder, and the search, shown instead of the list. */
+  searchButton?: ReactNode;
+  search?: ReactNode;
 }
 
 const DEFAULT_SERVER_COLUMNS = defaultColumns('servers');
@@ -184,6 +190,7 @@ export function SftpView(p: SftpViewProps) {
           ) : (
             <span className="shrink-0 whitespace-nowrap text-xs text-text-muted">{p.listing ? t('ssh.items', { count: entries.length }) : ''}</span>
           )}
+          {p.searchButton}
           <IconButton size="xs" label={t('ssh.upload')} onClick={p.onUploadClick} disabled={!path}>
             <Icon name="upload" size={15} />
           </IconButton>
@@ -217,39 +224,41 @@ export function SftpView(p: SftpViewProps) {
           </div>
         )}
       </div>
-      <FileList
-        entries={entries}
-        here={path}
-        up={path && path !== '/' ? up : null}
-        loading={p.loading}
-        error={p.error}
-        listed={!!p.listing}
-        filtered={!!p.filter}
-        truncated={p.listing?.truncated}
-        selection={p.selection}
-        focusName={p.focusName}
-        cutNames={p.cutNames}
-        columns={columns ?? DEFAULT_SERVER_COLUMNS}
-        onColumns={p.onColumns}
-        openName={p.openName}
-        flashNames={p.flashNames}
-        dropTarget={p.dropTarget}
-        moveTarget={p.moveTarget}
-        band={p.band}
-        lang={p.lang}
-        label={t('ssh.sftpTitle')}
-        onUp={p.onUp}
-        onOpen={p.onOpen}
-        onRowClick={p.onRowClick}
-        onRowPointerDown={p.onRowPointerDown}
-        onRowContextMenu={p.onRowContextMenu}
-        onListPointerDown={p.onListPointerDown}
-        onKeyDown={p.onKeyDown}
-        rowActions={p.rowActions}
-        listActions={p.listActions}
-        onRowDragOver={p.onRowDragOver}
-        listRef={setListRef}
-      />
+      {p.search ?? (
+        <FileList
+          entries={entries}
+          here={path}
+          up={path && path !== '/' ? up : null}
+          loading={p.loading}
+          error={p.error}
+          listed={!!p.listing}
+          filtered={!!p.filter}
+          truncated={p.listing?.truncated}
+          selection={p.selection}
+          focusName={p.focusName}
+          cutNames={p.cutNames}
+          columns={columns ?? DEFAULT_SERVER_COLUMNS}
+          onColumns={p.onColumns}
+          openName={p.openName}
+          flashNames={p.flashNames}
+          dropTarget={p.dropTarget}
+          moveTarget={p.moveTarget}
+          band={p.band}
+          lang={p.lang}
+          label={t('ssh.sftpTitle')}
+          onUp={p.onUp}
+          onOpen={p.onOpen}
+          onRowClick={p.onRowClick}
+          onRowPointerDown={p.onRowPointerDown}
+          onRowContextMenu={p.onRowContextMenu}
+          onListPointerDown={p.onListPointerDown}
+          onKeyDown={p.onKeyDown}
+          rowActions={p.rowActions}
+          listActions={p.listActions}
+          onRowDragOver={p.onRowDragOver}
+          listRef={setListRef}
+        />
+      )}
     </aside>
   );
 }
@@ -645,6 +654,38 @@ export function SftpPanel({
     requestAnimationFrame(() => filterRef.current?.focus());
   };
 
+  // Search by name below this folder (over this tab's connection).
+  const [searching, setSearching] = useState(false);
+  const search = useFileSearch(envkit.files, { tab });
+  const closeSearch = () => {
+    setSearching(false);
+    requestAnimationFrame(() => listRef.current?.focus());
+  };
+  /** A file to select once its folder is listed. */
+  const goingTo = useRef<{ dir: string; name: string } | null>(null);
+  const goTo = (h: FilesSearchHit) => {
+    setSearching(false);
+    const dir = h.targetDir ? h.path : parentPath(h.path);
+    if (!dir) return;
+    goingTo.current = h.targetDir ? null : { dir, name: h.name };
+    if (!h.targetDir) {
+      // Nothing may hide the row it goes to.
+      setFilter(null);
+      if (h.name.startsWith('.')) setShowHidden(true);
+    }
+    navigate(dir);
+    if (h.targetDir) requestAnimationFrame(() => listRef.current?.focus());
+  };
+  useEffect(() => {
+    const to = goingTo.current;
+    if (!to || listing?.path !== to.dir) return;
+    goingTo.current = null;
+    if (!listing.entries.some((e) => e.name === to.name)) return;
+    setSel(selectOnly(to.name));
+    requestAnimationFrame(() => focusRow(to.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a listing arrives
+  }, [listing]);
+
   const newFile = () => (setText(''), setAsk({ kind: 'newfile' }));
   const newFolder = () => (setText(''), setAsk({ kind: 'mkdir' }));
 
@@ -746,6 +787,7 @@ export function SftpPanel({
           ...editActions([]),
           { id: 'select-all', label: t('ssh.selectAll'), icon: 'selectAll', shortcut: sc('selectAll'), separatorBefore: true, onSelect: () => setSel(selectAll(names, selRef.current)) },
           { id: 'filter', label: t('ssh.filter'), icon: 'filter', shortcut: sc('find'), onSelect: openFilter },
+          ...(envkit.files ? [{ id: 'search', label: t('files.search.title'), icon: 'search' as const, shortcut: sc('search'), onSelect: () => setSearching(true) }] : []),
           { id: 'copy-here', label: t('ssh.copyPath'), icon: 'copy', separatorBefore: true, onSelect: () => void copyText(here) },
           { id: 'cd-here', label: t('ssh.openTerminalHere'), icon: 'terminal', onSelect: () => onOpenTerminalHere(here) },
           { id: 'hidden', label: showHidden ? t('ssh.hideHidden') : t('ssh.showHidden'), icon: showHidden ? 'eyeOff' : 'eye', onSelect: toggleHidden },
@@ -823,6 +865,9 @@ export function SftpPanel({
         break;
       case 'find':
         openFilter();
+        break;
+      case 'search':
+        if (envkit.files) setSearching(true);
         break;
       case 'duplicate':
         void duplicate(list);
@@ -1044,6 +1089,8 @@ export function SftpPanel({
         onUploadClick={() => void pickUpload()}
         listRef={listRef}
         filterRef={filterRef}
+        searchButton={envkit.files && <SearchButton size="xs" iconSize={15} shortcut={sc('search')} pressed={searching} disabled={!connected || !here} onClick={() => (searching ? closeSearch() : setSearching(true))} />}
+        search={searching && connected ? <FileSearch search={search} here={here} onClose={closeSearch} onGo={goTo} /> : undefined}
         dropHandlers={{
           onDragOver: (e) => {
             if (!connected || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;

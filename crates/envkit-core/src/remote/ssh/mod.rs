@@ -13,6 +13,7 @@
 pub mod ai;
 pub mod ekx;
 pub mod files;
+pub mod find;
 pub mod headless;
 pub mod known_hosts;
 pub mod layout;

@@ -149,6 +149,7 @@ export type SftpCommand =
   | 'newFile'
   | 'refresh'
   | 'find'
+  | 'search'
   | 'duplicate'
   | 'selectAll'
   | 'clear'
@@ -201,6 +202,7 @@ export function commandFor(e: KeyLike, mac: boolean): SftpCommand | null {
   if (e.altKey) return mac && !e.shiftKey && k === 'c' ? 'copyPath' : null;
   if (e.shiftKey) {
     if (k === 'n') return 'newFolder';
+    if (k === 'f') return 'search';
     if (!mac && k === 'c') return 'copyPath';
     return null;
   }
@@ -271,6 +273,7 @@ const LABELS: Record<SftpCommand, { mac: string; win: string }> = {
   newFile: { mac: '⌘N', win: 'Ctrl+N' },
   refresh: { mac: '⌘R', win: 'F5' },
   find: { mac: '⌘F', win: 'Ctrl+F' },
+  search: { mac: '⇧⌘F', win: 'Ctrl+Shift+F' },
   duplicate: { mac: '⌘D', win: 'Ctrl+D' },
   selectAll: { mac: '⌘A', win: 'Ctrl+A' },
   clear: { mac: 'Esc', win: 'Esc' },

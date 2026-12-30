@@ -28,7 +28,7 @@ use suppaftp::{FtpError, Mode, Status};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::store::FtpTls;
-use super::{Caps, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Caps, Child, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 use crate::remote::ssh::rpath;
 use crate::base::sync::Lock;
 
@@ -183,6 +183,13 @@ fn parse_mlsx(line: &str, dir: &str, name_is_path: bool) -> Option<Entry> {
     }
     let kind = kind.unwrap_or(Kind::File);
     Some(Entry { path: rpath::join(dir, &name), name, kind, size: if kind == Kind::Dir { 0 } else { size }, mtime, perm, uid: None, gid: None, owner: None, group: None, target: None })
+}
+
+/// The `unique` fact: the same for two paths of one folder (a server may show a link to a folder
+/// as the folder itself).
+fn unique_of(line: &str) -> Option<String> {
+    let (facts, _) = line.split_once(' ')?;
+    facts.split(';').filter_map(|f| f.split_once('=')).find(|(k, v)| k.eq_ignore_ascii_case("unique") && !v.is_empty()).map(|(_, v)| v.to_string())
 }
 
 /// `YYYYMMDDHHMMSS[.sss]` (UTC) → seconds since the epoch.
@@ -550,6 +557,25 @@ impl Vfs for FtpVfs {
             })
         })
         .await
+    }
+
+    async fn children(&self, path: &str) -> Result<Vec<Child>, VfsError> {
+        let p = rpath::normalize(path);
+        self.with(&p.clone(), |me, s| {
+            Box::pin(async move {
+                if !me.mlsd {
+                    return Ok(me.list_with(s, &p).await?.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect());
+                }
+                let lines = s.mlsd(Some(&p)).await.map_err(|e| map_err(e, &p))?;
+                Ok(lines.iter().filter_map(|l| parse_mlsx(l, &p, false).map(|e| Child { name: e.name, kind: e.kind, id: unique_of(l) })).collect())
+            })
+        })
+        .await
+    }
+
+    /// Each listing takes a connection of its own, and servers allow a user only a few.
+    fn listings_at_once(&self) -> usize {
+        2
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, VfsError> {

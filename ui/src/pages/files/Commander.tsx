@@ -7,7 +7,7 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilesConnView, FilesEntry, FilesRoots, FilesSource, XferCopyRequest, XferCopyResult, XferJob } from '@shared/files';
+import type { FilesConnView, FilesEntry, FilesRoots, FilesSearchHit, FilesSource, XferCopyRequest, XferCopyResult, XferJob } from '@shared/files';
 import type { SshEnvTag } from '@shared/ssh';
 import { Icon } from '@/components/Icon';
 import { Dropdown } from '@/components/ui/Dropdown';
@@ -156,9 +156,11 @@ export function Commander(p: CommanderProps) {
       try {
         const listing = await api.list(conn, path);
         dispatch({ type: 'loaded', side, seq, listing, keep });
+        return seq === seqs.current[side];
       } catch (e) {
         dispatch({ type: 'failed', side, seq, error: errText(e) });
       }
+      return false;
     },
     [api],
   );
@@ -387,6 +389,27 @@ export function Commander(p: CommanderProps) {
       const dir = st.panes[0].listing?.path;
       if (dir) void transfer(side, [path], 0, dir, false);
     }
+  };
+
+  /** A search result: into the folder, or to the file in its folder, selected. */
+  const goTo = async (side: Side, h: FilesSearchHit) => {
+    const dir = h.targetDir ? h.path : parentAny(h.path);
+    if (!dir || !(await load(side, dir))) return;
+    let row = '';
+    if (!h.targetDir) {
+      // Nothing may hide the row it goes to.
+      dispatch({ type: 'filter', side, filter: null });
+      if (h.name.startsWith('.')) dispatch({ type: 'hidden', side, show: true });
+      dispatch({ type: 'select', side, sel: { items: new Set([h.name]), anchor: h.name, focus: h.name } });
+      row = ` [data-name="${CSS.escape(h.name)}"]`;
+    }
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(`#${uid}-list-${side}${row}`);
+        el?.focus({ preventScroll: true });
+        if (row) el?.scrollIntoView({ block: 'nearest' });
+      }),
+    );
   };
 
   // ── rename / new folder / delete ──
@@ -646,6 +669,7 @@ export function Commander(p: CommanderProps) {
         onCommand={(cmd, e) => run(side, cmd, e)}
         onOpen={(e) => open(side, e)}
         onNavigate={(path) => void load(side, path)}
+        onGo={(h) => void goTo(side, h)}
         rowActions={rowActions(side)}
         listActions={listActions(side)}
         onDragRows={(names, x, y) => onDragRows(side, names, x, y)}
