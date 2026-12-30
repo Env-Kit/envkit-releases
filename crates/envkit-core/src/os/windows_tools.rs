@@ -81,6 +81,23 @@ pub fn set_run_as_user(_data: &DataDir, on: bool) -> Result<Value, String> {
     Ok(json!({ "runAsUser": true, "dataDirAccess": "unchanged" }))
 }
 
+/// EnvKit's own GitHub CLI (services/gh_tool.rs installs it).
+pub fn gh_dir(data: &DataDir) -> std::path::PathBuf {
+    data.root().join("tools").join("gh")
+}
+
+pub fn gh_exe(data: &DataDir) -> std::path::PathBuf {
+    gh_dir(data).join("bin").join("gh.exe")
+}
+
+/// isRunnableExe: a Windows executable starts with "MZ". A truncated download or an antivirus
+/// stub made every `gh` spawn fail while EnvKit counted gh as installed.
+pub fn is_runnable_exe(file: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 2];
+    std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == *b"MZ"
+}
+
 /// `where.exe gh` found a gh.exe (getGhStatus's system half; Windows only).
 pub fn system_gh() -> bool {
     system_gh_path().is_some()

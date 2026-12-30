@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 
 use crate::services::installer::Fetch;
 use crate::base::paths::DataDir;
+// Where the copy lives is known one folder down: the PATH list (os/env_path.rs) reads it too.
+pub use crate::os::windows_tools::{gh_dir as dir, gh_exe as exe, is_runnable_exe};
 
 pub const GH_VERSION: &str = "2.108.0";
 /// sha256 of gh_2.108.0_windows_amd64.zip (the mirror's copy and upstream's are the same file).
@@ -19,22 +21,6 @@ pub fn urls() -> Vec<String> {
         format!("https://github.com/Env-Kit/envkit-releases/releases/download/services/gh-{GH_VERSION}-windows-amd64.zip"),
         format!("https://github.com/cli/cli/releases/download/v{GH_VERSION}/gh_{GH_VERSION}_windows_amd64.zip"),
     ]
-}
-
-pub fn dir(data: &DataDir) -> PathBuf {
-    data.root().join("tools").join("gh")
-}
-
-pub fn exe(data: &DataDir) -> PathBuf {
-    dir(data).join("bin").join("gh.exe")
-}
-
-/// isRunnableExe: a Windows executable starts with "MZ". A truncated download or an antivirus
-/// stub made every `gh` spawn fail while EnvKit counted gh as installed.
-pub fn is_runnable_exe(file: &Path) -> bool {
-    use std::io::Read;
-    let mut head = [0u8; 2];
-    std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == *b"MZ"
 }
 
 /// "gh version 2.95.0 (2026-06-17)" → "2.95.0".
