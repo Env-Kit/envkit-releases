@@ -81,6 +81,7 @@ async fn a_dev_server_that_is_off_keeps_what_is_saved() {
             c.sites.push(Site { saved_dev: saved(3000, &vite(3000)), ..site("cloned", "vite") });
             c.sites.push(Site { saved_dev: saved(3001, "./serve.sh"), ..site("own", "node") });
             c.sites.push(Site { proxy_port: Some(18003), command: Some("node b.js".into()), ..site("other", "node") });
+            c.sites.push(Site { saved_dev: Some(SavedDev { port: None, command: "./serve.sh".into() }), ..site("portless", "node") });
             c.sites.push(Site { proxy_port: Some(18004), ..site("forwarded", "node") });
             c.sites.push(site("go", "laravel-go"));
             Ok(())
@@ -106,11 +107,18 @@ async fn a_dev_server_that_is_off_keeps_what_is_saved() {
     save("app", json!({ "port": 43125, "script": "dev -- --host ::", "runtime": "node" })).await.unwrap();
     assert_eq!(stored("app"), json!({ "enabled": false, "port": 43125, "script": "npm run dev -- --host ::", "command": "npm run dev -- --host ::" }));
 
-    // A command line that is kept stays, and one EnvKit made follows the port.
+    // The script the form shows, cleared: the default one.
+    save("app", json!({ "port": 43125, "script": "", "runtime": "node" })).await.unwrap();
+    assert_eq!(stored("app"), json!({ "enabled": false, "port": 43125 }));
+
+    // A command line that is kept stays, also without a port, and one EnvKit made follows the port.
     save("cloned", json!({ "port": 43126, "script": "", "runtime": "node" })).await.unwrap();
     assert_eq!(stored("cloned"), json!({ "enabled": false, "port": 43126, "script": vite(43126), "command": vite(43126) }));
     save("own", json!({ "port": 43127 })).await.unwrap();
     assert_eq!(stored("own"), json!({ "enabled": false, "port": 43127, "script": "./serve.sh", "command": "./serve.sh" }));
+
+    save("portless", json!({ "script": "", "runtime": "node" })).await.unwrap();
+    assert_eq!(stored("portless"), json!({ "enabled": false, "script": "./serve.sh", "command": "./serve.sh" }));
 
     // What can't be used or kept is refused, and changes nothing.
     let taken = save("own", json!({ "port": 18003 })).await.unwrap_err();

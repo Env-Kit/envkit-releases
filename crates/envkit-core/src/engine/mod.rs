@@ -2544,6 +2544,13 @@ impl DevRecord {
     }
 }
 
+/// Whether Site → Run shows `command` as a script name, with the arguments after ` -- `.
+fn shown_as_script(command: &str) -> bool {
+    let Some(rest) = ["npm run ", "pnpm run ", "yarn run ", "bun run "].iter().find_map(|r| command.strip_prefix(r)) else { return false };
+    let (name, args) = rest.split_once(' ').unwrap_or((rest, "-- x"));
+    !name.is_empty() && args.strip_prefix("-- ").is_some_and(|a| !a.trim().is_empty())
+}
+
 fn dev_port_problem(cfg: &Config, name: &str, p: u16) -> Option<String> {
     let taken = crate::settings::config::Ports::NAMES.iter().filter_map(|n| cfg.ports.by_name(n)).chain(cfg.php_ports.values().copied()).chain(cfg.sites.iter().filter(|s| s.name != name).filter_map(|s| s.proxy_port)).any(|t| t == p);
     (p < DEV_PORT_MIN || taken).then(|| dev_port_taken(p))
@@ -11981,12 +11988,13 @@ impl Engine {
             if !dev_args.is_empty() {
                 return DevRecord::Own(SavedDev { port, command: format!("npm run {} -- {}", script.as_deref().unwrap_or("dev"), dev_args.join(" ")) });
             }
-            if let (true, Some(p)) = (keep_own, port) {
+            if keep_own {
                 // A command EnvKit made for the old port follows the new one.
-                let command = match &own {
-                    Some((c, Some(old))) if *c == crate::services::node_runtime::dev_command(&framework, *old) => crate::services::node_runtime::dev_command(&framework, p),
-                    Some((c, _)) if !c.trim().is_empty() => c.clone(),
-                    _ => crate::services::node_runtime::dev_command(&framework, p),
+                let made = |p: u16| crate::services::node_runtime::dev_command(&framework, p);
+                let command = match (&own, port) {
+                    (Some((c, Some(old))), Some(p)) if *c == made(*old) => made(p),
+                    (Some((c, _)), _) if !c.trim().is_empty() => c.clone(),
+                    _ => made(port.unwrap_or(3000)),
                 };
                 return DevRecord::Own(SavedDev { port, command });
             }
@@ -12034,9 +12042,9 @@ impl Engine {
                     return Err(format!("{name} has no dev server yet. Prepare the site first (Sites → {name}), then change its dev server."));
                 }
             }
-            // The form sends every field it shows: no script and Node.js is "nothing chosen", which
-            // leaves a kept command line as it is.
-            let keep_own = keep_own || (own.is_some() && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"));
+            // The form sends every field it has. For a command line it can't show as a script (the
+            // bridge's NPM_RUN), no script and Node.js is "nothing chosen": the command stays.
+            let keep_own = keep_own || (own.as_ref().is_some_and(|(c, _)| !shown_as_script(c)) && script.as_deref().is_none_or(str::is_empty) && runtime.as_deref().is_none_or(|r| r == "node"));
             let port = match port {
                 Some(Some(p)) if !known(p) => Some(self.new_dev_port_problem(&self.config.get(), name, p).map_or(Ok(p), Err)?),
                 Some(Some(p)) => Some(p),
@@ -12079,6 +12087,7 @@ impl Engine {
                     Ok(())
                 })
                 .map_err(|e| e.to_string())?;
+            self.notify_sites();
         }
 
         if enabled == Some(false) {
