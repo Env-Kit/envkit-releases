@@ -315,6 +315,9 @@ fn caller_input_benign(text: &str) -> bool {
             // through logs:tail and sites:setFramework, which still page).
             on("tail_log|read_log_range", r#""[^\n]*" is not a log name\. (?:This site's logs: |Use a `name` from )[^\n]+"#),
             on("set_site_framework", r"Unknown framework: [^\n]+ \(one of [^\n]+"),
+            // An agent's grant without a level EnvKit has; the answer names them. The window only
+            // offers those, so from its own db:createUser it still pages.
+            on("create_db_user|update_db_user", r#"Choose an access level for "[^\n]+"(?:\.|: "access" is "full" [^\n]+)"#),
             // Tinker through MCP on a site that isn't Laravel.
             on("tinker_eval", r"Not a Laravel project"),
             // Confirming a task without the commands the user agreed to: nothing ran, and the answer
@@ -1339,6 +1342,19 @@ then something broke"));
         // Anything else from these handlers still pages.
         assert!(!is_benign("Error occurred in handler for 'envkit:set_site_proxy_routes': Error: nginx -t failed: unknown directive"));
         assert!(!is_benign("Error occurred in handler for 'envkit:start_site_process': Error: Process is not enabled for this site, and the config could not be read"));
+    }
+
+    #[test]
+    fn an_agents_grant_without_an_access_level_is_benign() {
+        let e = |op: &str, why: &str| is_benign(&format!("Error occurred in handler for 'envkit:{op}': Error: {why}"));
+        let grants = serde_json::json!([{ "database": "shop" }]);
+        let now = crate::databases::db_users::checked_grants("mariadb", &grants, &[], |_| true).unwrap_err();
+        // The first one is what 1.0.17 and older say.
+        for why in ["Choose an access level for \"shop\".", now.as_str()] {
+            assert!(e("create_db_user", why) && e("update_db_user", why), "{why}");
+            assert!(!e("db:createUser", why) && !e("db:updateUser", why), "{why}");
+        }
+        assert!(!e("create_db_user", "The database server closed the connection"));
     }
 
     #[test]

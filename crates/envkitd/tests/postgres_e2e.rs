@@ -101,6 +101,20 @@ async fn postgres_installs_runs_and_manages_databases() {
     assert!(made["users"].as_array().unwrap().iter().any(|u| u["name"] == "postgres" && u["protected"] == true), "{made}");
     assert!(login("app_user", "shop", "CREATE TABLE t_users (id int)").status.success(), "full rights on shop");
     assert!(!login("app_user", "blog", "CREATE TABLE t_users (id int)").status.success(), "read-only on blog");
+    // A refused list of rights leaves the password as it was.
+    let stored = || {
+        let out = login("postgres", "postgres", "SELECT rolpassword FROM pg_authid WHERE rolname = 'app_user'");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let before = stored();
+    assert!(before.starts_with("SCRAM-SHA-256$"), "{before}");
+    for grants in [json!([{ "database": "shop" }]), json!([{ "database": "nope", "access": "full" }])] {
+        c.call("db.updateUser", json!({ "engine": "postgres", "name": "app_user", "patch": { "password": "n3w", "grants": grants } })).await.unwrap_err();
+        assert_eq!(stored(), before, "{grants}");
+    }
+    c.call("db.updateUser", json!({ "engine": "postgres", "name": "app_user", "patch": { "password": "n3w", "grants": [{ "database": "shop", "access": "full" }] } })).await.unwrap();
+    assert_ne!(stored(), before);
     assert!(c.call("db.deleteUser", json!({ "engine": "postgres", "name": "postgres" })).await.is_err());
     let gone = c.call("db.deleteUser", json!({ "engine": "postgres", "name": "app_user" })).await.unwrap();
     assert!(!gone["users"].as_array().unwrap().iter().any(|u| u["name"] == "app_user"));
