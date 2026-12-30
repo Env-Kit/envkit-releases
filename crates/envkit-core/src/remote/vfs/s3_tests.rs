@@ -70,6 +70,8 @@ pub(crate) struct Store {
     next: u64,
     /// A lookalike without multi-object delete and without a list of unfinished uploads.
     basic: bool,
+    /// The next answer to this method ends after so many bytes of its body, and the connection with it.
+    cut: Option<(&'static str, usize)>,
 }
 
 fn pct_decode(s: &str) -> String {
@@ -303,7 +305,9 @@ pub(crate) async fn fake_s3() -> (String, Arc<Mutex<Store>>) {
                         head.push_str(&format!("Content-Length: {}\r\n", out.len()));
                     }
                     head.push_str("\r\n");
-                    if w.write_all(head.as_bytes()).await.is_err() || w.write_all(&out).await.is_err() {
+                    let cut = st.lock().unwrap().cut.take_if(|(m, _)| *m == method).map(|(_, n)| n);
+                    let sent = &out[..cut.unwrap_or(out.len())];
+                    if w.write_all(head.as_bytes()).await.is_err() || w.write_all(sent).await.is_err() || cut.is_some() {
                         return;
                     }
                 }
@@ -370,6 +374,35 @@ async fn passes_the_conformance_suite_against_a_fake_s3() {
     assert!(st.lock().unwrap().uploads.is_empty(), "no upload left behind");
     assert!(matches!(v.list("/nope").await, Err(VfsError::NotFound(_))));
     v.remove("/files", RemoveOpts { recursive: false, permanent: true }).await.unwrap();
+}
+
+/// An answer cut off in the middle is an error, never a shorter list or a copy that worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_off_answer_is_an_error() {
+    let (addr, st) = fake_s3().await;
+    let v = S3Vfs::new(cfg(&addr, "AKIDTEST", "secret"));
+    v.mkdir("/files").await.unwrap();
+    for name in ["a.txt", "erp.txt"] {
+        let mut w = v.open_write(&format!("/files/{name}"), WriteMode::Overwrite).await.unwrap();
+        w.write_all(b"hi").await.unwrap();
+        w.shutdown().await.unwrap();
+    }
+    let xml = String::from_utf8(handle(&st, "GET", "/files?list-type=2&prefix=&delimiter=%2F", &HashMap::new(), &[]).2).unwrap();
+    let first = xml.find("</Contents>").unwrap() + "</Contents>".len();
+    assert!(xml[..first].contains("a.txt") && !xml[..first].contains("erp.txt"), "{xml}");
+    let cut = |method: &'static str, n: usize| st.lock().unwrap().cut = Some((method, n));
+
+    cut("GET", first);
+    assert!(matches!(v.list("/files").await, Err(VfsError::Network(_))));
+    cut("GET", first);
+    assert!(matches!(v.children("/files").await, Err(VfsError::Network(_))));
+    cut("GET", 10);
+    assert!(matches!(v.list("/").await, Err(VfsError::Network(_))));
+    // A rename is a copy and a delete: the source stays when the copy's answer is not whole.
+    cut("PUT", 5);
+    assert!(matches!(v.rename("/files/a.txt", "/files/b.txt", false).await, Err(VfsError::Network(_))));
+    assert!(st.lock().unwrap().objects.contains_key(&("files".to_string(), "a.txt".to_string())));
+    assert_eq!(v.list("/files/").await.unwrap().iter().filter(|e| e.name == "a.txt" || e.name == "erp.txt").count(), 2);
 }
 
 /// Deleting a folder and a large upload still work on a storage that answers 501 to the

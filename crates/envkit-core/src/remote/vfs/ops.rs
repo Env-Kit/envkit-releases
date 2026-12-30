@@ -214,10 +214,10 @@ impl Hub {
 
     /// Closes and forgets a storage connection (deleted or changed).
     fn drop_storage(&self, conn: &str) {
-        self.searches.cancel_conn(conn);
         if let Some(c) = self.storage.guard().remove(conn) {
             c.close();
         }
+        self.searches.cancel_conn(conn);
         self.bump();
     }
 
@@ -295,14 +295,15 @@ impl Hub {
     }
 
     pub async fn disconnect(&self, id: &str) -> bool {
-        self.searches.cancel_conn(id);
         if storage::is_storage_conn(id) {
             let c = self.storage.guard().remove(id);
             c.iter().for_each(|c| c.close());
+            self.searches.cancel_conn(id);
             self.bump();
             return c.is_some();
         }
         let c = self.conns.guard().remove(id);
+        self.searches.cancel_conn(id);
         match c {
             Some(c) => {
                 c.close().await;
@@ -332,6 +333,20 @@ impl Hub {
         let c = self.conn(conn).ok_or_else(|| OpError::new("NOT_CONNECTED", "The server isn't open in Files."))?;
         let sftp = c.sftp().await.map_err(|m| OpError::new("NOT_CONNECTED", m))?;
         Ok(Arc::new(SftpVfs::with_handle(sftp, c.handle())))
+    }
+
+    /// Starts a search on `v`, the backend the caller got for `conn`. A storage's backend goes on
+    /// working after a disconnect, so one closed since then is refused here. Closing takes the
+    /// connection away first and ends its searches after that, and this looks at the connection
+    /// once the search is registered: one of the two always sees the other.
+    fn start_search(&self, conn: &str, v: Arc<dyn Vfs>, path: &str, query: &str) -> Result<String, OpError> {
+        let id = self.searches.start(conn, v.clone(), path, query).map_err(|m| OpError::new("BAD_PARAMS", m))?;
+        let open = || self.storage.guard().get(conn).and_then(|c| c.vfs()).is_some_and(|now| Arc::ptr_eq(&now, &v));
+        if storage::is_storage_conn(conn) && !open() {
+            self.searches.cancel(&id);
+            return Err(OpError::new("NOT_CONNECTED", "The storage isn't open in Files."));
+        }
+        Ok(id)
     }
 
     pub fn jobs(&self) -> Vec<Value> {
@@ -589,7 +604,7 @@ pub async fn call(engine: &Arc<Daemon>, name: &str, p: Value) -> Result<Value, O
                 }
             };
             let path = if conn == LOCAL { local_clean(path) } else { rpath::normalize(path) };
-            let id = hub.searches.start(&conn, v, &path, s(&p, "query")?).map_err(|m| OpError::new("BAD_PARAMS", m))?;
+            let id = hub.start_search(&conn, v, &path, s(&p, "query")?)?;
             Ok(json!({ "id": id }))
         }
         "files.searchResults" => {
@@ -863,6 +878,27 @@ mod tests {
             assert!(crate::api::ops::find(o.name).is_some(), "{} not in the registry", o.name);
         }
         assert!(crate::api::mcp_setup::published().all(|o| !o.name.starts_with("files.") && !o.name.starts_with("xfer.")));
+    }
+
+    /// A disconnect between getting the backend and starting the search on it.
+    #[tokio::test]
+    async fn a_search_does_not_start_on_a_storage_closed_since() {
+        let (t, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (hub, path) = (Hub::new(t.path()), dir.path().to_string_lossy().to_string());
+        let open = || {
+            let (c, v) = (StorageConn::new(t.path(), "s3:x", Arc::new(|| {})), Arc::new(LocalVfs) as Arc<dyn Vfs>);
+            c.set_open(v.clone());
+            hub.storage.guard().insert("s3:x".into(), c);
+            v
+        };
+        let v = open();
+        assert!(hub.start_search("s3:x", v.clone(), &path, "a").is_ok());
+        assert!(hub.disconnect("s3:x").await);
+        assert_eq!(hub.start_search("s3:x", v.clone(), &path, "a").unwrap_err().code, "NOT_CONNECTED");
+        // Opened again meanwhile: the old backend is still the closed one.
+        let now = open();
+        assert_eq!(hub.start_search("s3:x", v, &path, "a").unwrap_err().code, "NOT_CONNECTED");
+        assert!(hub.start_search("s3:x", now, &path, "a").is_ok());
     }
 
     #[tokio::test]

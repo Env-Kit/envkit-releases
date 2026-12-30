@@ -89,6 +89,12 @@ impl StorageConn {
         self.vfs.guard().clone()
     }
 
+    /// Signed in with `v` (for tests: no server and no saved connection).
+    #[cfg(test)]
+    pub fn set_open(&self, v: Arc<dyn Vfs>) {
+        *self.vfs.guard() = Some(v);
+    }
+
     /// Connects in the background (the window follows files.conns).
     pub fn connect(self: &Arc<Self>, typed: Option<String>, save: bool) {
         if matches!(self.phase().as_str(), "connecting" | "connected") {

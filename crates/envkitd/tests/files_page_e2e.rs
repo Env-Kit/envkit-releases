@@ -389,3 +389,22 @@ async fn a_server_is_searched_by_name() {
     assert_eq!(c.call("files.searchResults", json!({ "id": id })).await.unwrap_err().code, "NOT_FOUND");
     assert_eq!(c.call("files.list", json!({ "conn": conn, "path": "/www/wwwroot" })).await.unwrap()["path"], "/www/wwwroot");
 }
+
+/// A server that never answers the request for a file channel (its connection stays up): the wait
+/// has an end, and the next try works once the server answers again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_channel_that_never_opens_is_given_up() {
+    use envkit_core::remote::ssh::transport::{self, Credential};
+    let remote = tempfile::tempdir().unwrap();
+    let fake = ssh_fake::start(remote.path()).await;
+    let c = transport::connect("127.0.0.1", fake.port, "root", Credential::Password("pw".into()), |_| async { true }).await.unwrap();
+    fake.seen.lock().unwrap().mute = Some(Vec::new());
+    let open = tokio::time::timeout(Duration::from_secs(10), transport::open_sftp(&c.handle, Duration::from_millis(300))).await.expect("the wait has an end");
+    let e = open.err().unwrap();
+    assert!(e.contains("in time"), "{e}");
+    assert!(transport::ping(&c.handle).await.is_some(), "the connection is still up");
+
+    fake.seen.lock().unwrap().mute = None;
+    let sftp = transport::open_sftp(&c.handle, Duration::from_secs(10)).await.unwrap();
+    assert!(!sftp.canonicalize(".").await.unwrap().is_empty());
+}

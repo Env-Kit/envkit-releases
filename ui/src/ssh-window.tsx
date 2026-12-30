@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import './globals.css';
 import './styles/ssh.css';
+import './styles/files.css';
 import '@xterm/xterm/css/xterm.css';
 import { AppContextMenu } from '@/components/ui/ContextMenu';
 import { ErrorBoundary } from '@/components/ErrorBoundary';

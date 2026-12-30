@@ -70,6 +70,8 @@ pub struct Seen {
     pub listed: Vec<String>,
     /// Channels the client closed.
     pub closed: usize,
+    /// Session channels asked for are never answered: they wait here.
+    pub mute: Option<Vec<russh::server::ChannelOpenHandle>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -271,6 +273,10 @@ impl russh::server::Handler for Conn {
     async fn channel_open_session(&mut self, channel: Channel<Msg>, reply: russh::server::ChannelOpenHandle, session: &mut Session) -> Result<(), Self::Error> {
         if self.srv.opts.max_sessions.is_some_and(|m| self.sessions >= m) {
             reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        }
+        if let Some(waiting) = &mut self.srv.seen.lock().unwrap().mute {
+            waiting.push(reply);
             return Ok(());
         }
         self.sessions += 1;
