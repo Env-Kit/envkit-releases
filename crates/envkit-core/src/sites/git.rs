@@ -67,10 +67,17 @@ fn parse_version(out: &str) -> Option<String> {
     (v.split('.').count() >= 2).then_some(v)
 }
 
+/// A git that hangs is one whose version isn't known, not a wait without end.
+const VERSION_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 fn read_version(git: &Path) -> Option<String> {
+    version_output(git, VERSION_LIMIT).ok().filter(|o| o.status.success()).and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)))
+}
+
+fn version_output(git: &Path, limit: std::time::Duration) -> Result<std::process::Output, crate::base::process::SetupError> {
     let mut cmd = crate::base::process::std_command(git);
     cmd.arg("--version");
-    cmd.output().ok().filter(|o| o.status.success()).and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)))
+    crate::base::process::output_within(cmd, limit)
 }
 
 pub(crate) fn older(a: &str, b: &str) -> bool {
@@ -995,6 +1002,47 @@ pub fn action(git: &Path, root: &Path, action: &str, payload: &Value, backup_dir
 
 #[cfg(test)]
 mod tests {
+    /// A git that hangs, and the file it makes once it runs. Written by a child `sh`: on Linux an
+    /// exec fails with "Text file busy" when another test thread forked while this process still
+    /// held the script open for writing.
+    #[cfg(unix)]
+    fn hanging_git(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let (git, started) = (dir.join("git"), dir.join("started"));
+        let made = std::process::Command::new("/bin/sh")
+            .args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh"])
+            .arg(format!("#!/bin/sh\n: > '{}'\nsleep 60\necho git version 2.55.0\n", started.display()))
+            .arg(&git)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        (git, started)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_that_hangs_is_ended_at_the_limit() {
+        let _one = crate::base::process::setup_test_lock();
+        let t = tempfile::tempdir().unwrap();
+        let (git, started) = hanging_git(t.path());
+        let began = std::time::Instant::now();
+        let out = super::version_output(&git, std::time::Duration::from_secs(2));
+        assert!(matches!(out, Err(crate::base::process::SetupError::TimedOut)), "{out:?}");
+        assert!(began.elapsed() < std::time::Duration::from_secs(6), "{:?}", began.elapsed());
+        assert!(started.exists(), "the stand-in ran");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_that_hangs_has_no_known_version() {
+        let _one = crate::base::process::setup_test_lock();
+        let t = tempfile::tempdir().unwrap();
+        let (git, started) = hanging_git(t.path());
+        let began = std::time::Instant::now();
+        assert_eq!(super::read_version(&git), None);
+        assert!(began.elapsed() < super::VERSION_LIMIT + std::time::Duration::from_secs(4), "{:?}", began.elapsed());
+        assert!(started.exists(), "the stand-in ran");
+    }
+
     #[test]
     fn repo_names_from_urls() {
         use super::repo_name_from_url as r;
