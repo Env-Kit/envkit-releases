@@ -2444,6 +2444,8 @@ export default {
         installed: "Установлено",
         notInstalled: "Не установлено",
         checking: "проверка…",
+        checkFailed: "Не удалось проверить",
+        retry: "Повторить",
         save: "Сохранить",
       },
       paths: {

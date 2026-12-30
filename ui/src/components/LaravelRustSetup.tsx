@@ -7,6 +7,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { ServiceLogo } from '@/components/ServiceLogo';
 import { StepList, useProgressLines } from '@/components/LaravelSetup';
 import { envkit } from '@/lib/envkit';
+import { shownBuildTools } from '@/lib/build-tools-view';
 import { siteAuthority } from '@/lib/site-url';
 import { useStore } from '@/lib/store';
 import { filterRoutes, methodTone, parseRustRoutes, shownMethods, type RustRoute } from '@/lib/laravel-rust-routes';
@@ -170,7 +171,7 @@ function ReadyChip({ ready, label, title }: { ready: boolean; label: string; tit
  */
 function Toolchain({ plan, spec }: { plan: CreatePlan; spec: LangSpec }) {
   const { t } = useTranslation();
-  const bt = 'buildTools' in plan && plan.buildTools.needed && plan.buildTools.status.installed !== null ? plan.buildTools.status : null;
+  const bt = 'buildTools' in plan ? shownBuildTools(plan.buildTools) : null;
   const rt = runtimeOf(plan);
   const rustSentence = rt.found ? t(spec.found, { version: rt.version }) : t(spec.willInstall, { min: rt.min });
   const cliSentence = plan.cli.found ? t('laravelRust.cliFound') : t('laravelRust.cliWillInstall', { version: plan.cli.version });

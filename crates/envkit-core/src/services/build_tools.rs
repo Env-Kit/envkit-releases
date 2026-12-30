@@ -162,15 +162,24 @@ pub fn may_build(tools: Option<bool>) -> bool {
     tools != Some(false)
 }
 
-/// The C compiler and linker the system provides are there (macOS/Linux). On Windows they are part
-/// of what makes a toolchain usable (laravel_rust.rs, `host_usable`), so there is nothing to add.
-pub fn system_ready() -> bool {
+/// The C compiler and linker the system provides are there (macOS/Linux), None when the check had
+/// no answer. On Windows they are part of what makes a toolchain usable (laravel_rust.rs,
+/// `host_usable`), so there is nothing to add.
+pub fn system_tools() -> Option<bool> {
     if cfg!(windows) {
-        true
+        Some(true)
     } else if cfg!(target_os = "macos") {
-        may_build(xcode_clt())
+        xcode_clt()
     } else {
-        system_cc()
+        Some(system_cc())
+    }
+}
+
+/// The step's line once the setup goes on: "ready" only when the check said so.
+pub fn checked_line(name: &str, tools: Option<bool>) -> String {
+    match tools {
+        Some(true) => format!("{name} ready"),
+        _ => format!("Couldn't check the {name}, going on without an answer"),
     }
 }
 
@@ -225,6 +234,8 @@ mod tests {
         assert!(may_build(Some(true)));
         assert!(may_build(None), "xcode-select hung: Apple's installer stays closed");
         assert!(!may_build(Some(false)));
+        assert_eq!(checked_line("Command Line Tools", Some(true)), "Command Line Tools ready");
+        assert_eq!(checked_line("Command Line Tools", None), "Couldn't check the Command Line Tools, going on without an answer");
         assert_eq!(xcode_status(None)["installed"], Value::Null, "neither installed nor missing");
         assert_eq!(xcode_status(Some(false))["installed"], json!(false));
         assert_eq!(xcode_status(Some(true))["installed"], json!(true));

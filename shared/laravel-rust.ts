@@ -30,8 +30,8 @@ export interface LaravelRustCreatePlan {
     min: string;
     windows: boolean;
   };
-  /** The C build tools Rust needs; `needed` = nothing here builds the app yet. */
-  buildTools: { needed: boolean; status: BuildToolsStatus };
+  /** The C build tools Rust needs; `needed` = nothing here builds the app yet. `status` is null when the check itself failed. */
+  buildTools: { needed: boolean; status: BuildToolsStatus | null };
   cli: { found: boolean; version: string };
   node: boolean;
   git: boolean;

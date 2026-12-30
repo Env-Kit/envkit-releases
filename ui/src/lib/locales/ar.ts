@@ -2487,6 +2487,8 @@ export default {
         installed: 'مثبَّت',
         notInstalled: 'غير مثبَّت',
         checking: 'جارٍ التحقق…',
+        checkFailed: "تعذّر التحقق",
+        retry: "إعادة المحاولة",
         save: 'حفظ',
       },
       paths: {
