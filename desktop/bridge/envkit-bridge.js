@@ -595,6 +595,7 @@
     if (s === 'failed') return 'error';
     return 'stopped';
   }
+  const NPM_RUN = /^(?:npm|pnpm|yarn|bun) run (\S+)( -- \S.*)?$/;
   const devServerOf = (s) => {
     const prod = { mode: s.serveModeStored || undefined, build_script: s.buildScript || undefined, start_script: s.startScript || undefined, output_dir: s.outputDir || undefined, prod_port: s.prodPort || undefined };
     // Electron's shape (classic's record, or one set through Site → Run): a turned-off one keeps
@@ -611,12 +612,16 @@
       };
     }
     if (s.proxyPort && s.command) return { enabled: true, port: s.proxyPort, script: scriptOf(s.command), ...prod };
+    // Turned off, with a command line of this build's own: its script only where it runs one, as
+    // saving another name here would replace the command.
+    const kept = s.savedDev;
+    if (kept) return { enabled: false, port: kept.port || undefined, script: NPM_RUN.test(kept.command || '') ? scriptOf(kept.command) : undefined, ...prod };
     return s.serveModeStored ? prod : null;
   };
   const scriptOf = (cmd) => {
     // Arguments after ` -- ` stay in the field (Site → Run saves `dev -- --host ::` as
     // `npm run dev -- --host ::`), so saving it again keeps them.
-    const m = /^(?:npm|pnpm|yarn|bun) run (\S+)( -- \S.*)?$/.exec(cmd || '');
+    const m = NPM_RUN.exec(cmd || '');
     // A site carried over from classic stores the script name itself (`start`).
     if (!m && /^[A-Za-z0-9_][A-Za-z0-9:._-]*$/.test(cmd || '')) return cmd;
     return m ? m[1] + (m[2] || '') : 'dev';

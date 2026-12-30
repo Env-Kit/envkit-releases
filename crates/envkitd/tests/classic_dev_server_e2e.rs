@@ -102,6 +102,16 @@ async fn a_classic_dev_server_keeps_classics_model_through_site_run() {
         assert!(Instant::now() < until, "the dev server stopped");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+
+    // A port saved while it is off is the one it comes back on.
+    let next = common::free_port();
+    let sites = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "port": next, "script": "start", "runtime": "node" } })).await.unwrap_or_else(|e| panic!("off, port: {}", e.message));
+    assert_eq!((site(&sites, "app")["classicDev"]["port"].clone(), site(&sites, "app")["command"].clone()), (json!(next), Value::Null));
+    assert_eq!(record(&data)["dev_server"], json!({ "enabled": false, "port": next, "script": "start" }));
+    let sites = c.call("sites.setDevServerPatch", json!({ "name": "app", "patch": { "enabled": true } })).await.unwrap_or_else(|e| panic!("on, new port: {}", e.message));
+    let s = site(&sites, "app");
+    assert_eq!((s["proxyPort"].clone(), s["devServer"]["state"].clone()), (json!(next), json!("running")), "{s}");
+    assert!(answers(next));
 }
 
 /// A dev server with a command line of this build's own is kept when it is
