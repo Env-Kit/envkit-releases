@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
-type Api = { site: { detail: (name: string) => Promise<{ devServer?: { enabled?: boolean; script?: string; port?: number } | null }> } };
+type Api = { site: { detail: (name: string) => Promise<{ devServer?: { enabled?: boolean; script?: string; command?: string; port?: number } | null }> } };
 
 function loadBridge(command: string, dev: object = { proxyPort: 5171, command }) {
   const status = {
@@ -52,10 +52,14 @@ describe('dev server script field', () => {
     expect(d.devServer?.port).toBe(5171);
   });
 
-  it('reads a plain script command as its name, and anything else as dev', async () => {
+  it('reads a plain script command as its name, and anything else as the command itself', async () => {
     expect((await loadBridge('npm run start').site.detail('app')).devServer?.script).toBe('start');
-    expect((await loadBridge('pnpm run dev --silent').site.detail('app')).devServer?.script).toBe('dev');
-    expect((await loadBridge('./serve.sh').site.detail('app')).devServer?.script).toBe('dev');
+    // Shown as `dev`, the next save of the port would replace the command.
+    for (const own of ['laravel dev', './serve.sh', 'pnpm run dev --silent']) {
+      const ds = (await loadBridge(own).site.detail('app')).devServer;
+      expect(ds).toMatchObject({ enabled: true, port: 5171, command: own });
+      expect(ds?.script).toBeUndefined();
+    }
   });
 
   it('shows what is kept of a dev server that is off', async () => {
@@ -63,7 +67,7 @@ describe('dev server script field', () => {
     expect(await kept('npm run dev -- --host ::')).toMatchObject({ enabled: false, port: 4000, script: 'dev -- --host ::' });
     // No script name stands for it: saving one would replace the command.
     const own = await kept('./serve.sh');
-    expect(own).toMatchObject({ enabled: false, port: 4000 });
+    expect(own).toMatchObject({ enabled: false, port: 4000, command: './serve.sh' });
     expect(own?.script).toBeUndefined();
   });
 });

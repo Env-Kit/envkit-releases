@@ -3024,6 +3024,7 @@ export default {
         port: 'Port',
         script: 'Script',
         portHint: 'Leave the port empty to pick a free one (5170–5199), or enter the one the script sets itself (1024–65535). The script defaults to dev.',
+        ownCommandHint: 'This dev server runs its own command, <mono>{{command}}</mono>. Enter a script or choose another runtime to replace it. Leave the port empty to pick a free one, or enter the one the command listens on (1024–65535).',
         portInvalid: 'Enter a port between 1024 and 65535, or leave it empty for a free one.',
       },
       nav: {

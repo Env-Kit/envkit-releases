@@ -3023,6 +3023,7 @@ export default {
         port: 'Port',
         script: 'Skript',
         portHint: 'Port leer lassen, um einen freien zu wählen (5170–5199), oder den Port eingeben, den das Skript selbst festlegt (1024–65535). Das Skript ist standardmäßig dev.',
+        ownCommandHint: 'Dieser Dev-Server führt einen eigenen Befehl aus: <mono>{{command}}</mono>. Geben Sie ein Skript ein oder wählen Sie eine andere Laufzeit, um ihn zu ersetzen. Port leer lassen, um einen freien zu wählen, oder den Port eingeben, auf dem der Befehl lauscht (1024–65535).',
         portInvalid: 'Geben Sie einen Port zwischen 1024 und 65535 ein oder lassen Sie das Feld für einen freien leer.',
       },
       nav: {

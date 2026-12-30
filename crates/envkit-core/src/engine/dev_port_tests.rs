@@ -98,6 +98,39 @@ async fn start_runs_the_command_line_that_was_kept() {
     }
 }
 
+/// The same form saved while the dev server is on: another field changed keeps the command.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_command_line_stays_when_another_field_is_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = crate::test_engine::engine(tmp.path());
+    let (old, new) = (43141, 43142);
+    for (framework, command, script, runtime, stays) in [
+        ("laravel-go", "laravel dev", "", "node", true),
+        ("node", "./serve.sh", "", "node", true),
+        // A script typed, another runtime picked, or the shown script cleared is a choice.
+        ("node", "./serve.sh", "watch", "node", false),
+        ("node", "./serve.sh", "", "bun", false),
+        ("node", "npm run serve", "", "node", false),
+    ] {
+        e.config
+            .update(|c| {
+                c.sites = vec![Site { name: "app".into(), root: tmp.path().join("app"), framework: Some(framework.into()), proxy_port: Some(old), command: Some(command.into()), ..Default::default() }];
+                Ok(())
+            })
+            .unwrap();
+        let form = json!({ "enabled": true, "port": new, "script": script, "runtime": runtime });
+        e.set_dev_server_patch("app", form.as_object().unwrap()).await.unwrap();
+        let site = e.config.get().sites[0].clone();
+        assert_eq!(site.proxy_port, Some(new), "{command}");
+        if stays {
+            assert_eq!((site.command.as_deref(), site.classic_dev), (Some(command), None), "{command}");
+        } else {
+            let cd = site.classic_dev.unwrap_or_else(|| panic!("{command} is replaced by {script:?} with {runtime}"));
+            assert_eq!((cd.script.unwrap_or_default().as_str(), cd.runtime.as_deref().unwrap_or("node")), (script, runtime), "{command}");
+        }
+    }
+}
+
 /// The settings saved while "Start with the site" is off: kept on disk for turning it on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dev_server_that_is_off_keeps_what_is_saved() {
