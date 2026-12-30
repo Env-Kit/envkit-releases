@@ -488,11 +488,13 @@ pub const OPS: &[OpDef] = &[
     OpDef { name: "mailpit.open", summary: "A notice for message `id` was clicked: sends mailpit.open {id} to every window", mutates: false, entitlement: Entitlement::Free, params: &["id"] },
     // --- backup (site backups: each create/restore step goes out live as a progress event with opId)
     OpDef { name: "backup.create", summary: "Zip a site's files (node_modules, vendor, .git, storage/logs skipped) plus a dump of the database its .env (DB_DATABASE or DATABASE_URL) / wp-config.php names, else the one saved with backup.setDatabase (which also wins over a DATABASE_URL), into destDir (default <data>/backups/<site>): {path, skipped, leftOut, databasesLeftOut, databases}; leftOut lists what could not be archived (unreadable folders, links to folders, and a DATABASE_URL database EnvKit doesn't have, which is also in databasesLeftOut with the reason)", mutates: true, entitlement: Entitlement::Free, params: &["name", "destDir?", "opId?"] },
-    OpDef { name: "backup.list", summary: "A site's backups, newest first: [{path, fileName, size, createdAt, siteName, databases}]", mutates: false, entitlement: Entitlement::Free, params: &["name"] },
+    OpDef { name: "backup.list", summary: "A site's backups, newest first: [{path, fileName, size, createdAt, siteName, databases, automatic, incomplete}]. automatic: made by its schedule, also those in the schedule's folder; incomplete: without the site's database", mutates: false, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "backup.restore", summary: "Restore a site backup: files (the current root is kept as <root>.pre-restore-<stamp>) and/or its databases (created when missing); both unless false. A copy of each database is kept until its dump is in; when an import fails, the files and databases go back to what they were. {files, databases, preRestorePath, leftOut?, warning?}", mutates: true, entitlement: Entitlement::Free, params: &["name", "zipPath", "files:boolean?", "databases:boolean?", "opId?"] },
     OpDef { name: "backup.remove", summary: "Delete one backup .zip", mutates: true, entitlement: Entitlement::Free, params: &["zipPath"] },
     OpDef { name: "backup.database", summary: "The database a site backup includes: {detected: {engine, name, source, url} | null (from .env / .env.local / wp-config.php; url = named by DATABASE_URL), chosen: {engine, name} | null (saved with backup.setDatabase), chosenNone (none saved: files only), effective: {engine, name, from: detected|chosen} | null (a database the config names by key wins; a saved choice wins over a DATABASE_URL), available: [{engine, name}] (databases of the running MySQL/MariaDB and PostgreSQL), running: {mysql, postgres}}", mutates: false, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "backup.setDatabase", summary: "Save the database a site's backups include when its config names none or only a DATABASE_URL (engine mysql|postgres + database; a running server must have it), none: true for files only, or clear the choice (all omitted or null); returns backup.database", mutates: true, entitlement: Entitlement::Free, params: &["name", "engine?", "database?", "none:boolean?"] },
+    OpDef { name: "backup.schedule", summary: "A site's automatic backup: {enabled, every: daily|weekly, weekday 0-6 (0 = Sunday), time HH:MM, keep, folder (null: the default one), defaultFolder, next, nextTry, running, last: {status: ok|incomplete|failed, at, path, size, reason, error: {code, message, …}} | null}; with check: true also folderOk (the folder is there now)", mutates: false, entitlement: Entitlement::Free, params: &["name", "check"] },
+    OpDef { name: "backup.setSchedule", summary: "Set a site's automatic backup; a setting left out stays. folder: a full path (the backups go into a folder named after the site in it; it has to be there) or null for the default. Only the newest `keep` backups this schedule made are kept. Returns backup.schedule", mutates: true, entitlement: Entitlement::Free, params: &["name", "enabled", "every", "weekday", "time", "keep", "folder"] },
     OpDef { name: "backup.openFolder", summary: "Open a site's backups folder (made when missing) in the OS file manager: {opened}", mutates: true, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "ca.info", summary: "Local CA certificate path and PEM", mutates: false, entitlement: Entitlement::Free, params: &[] },
     OpDef { name: "daemon.stop", summary: "Stop every service and end the daemon", mutates: true, entitlement: Entitlement::Free, params: &[] },
@@ -1663,7 +1665,7 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
         "mailpit.open" => engine.mailpit_open(str_param(&params, "id")?).map(|_| Value::Null).map_err(failed),
         // --- backup (Electron: files/databases default on unless false)
         "backup.create" => Box::pin(engine.backup_site(str_param(&params, "name")?, params.get("destDir").and_then(Value::as_str))).await.map_err(failed),
-        "backup.list" => engine.list_site_backups(str_param(&params, "name")?).map(|v| v["backups"].clone()).map_err(failed),
+        "backup.list" => engine.list_site_backups(str_param(&params, "name")?).await.map(|v| v["backups"].clone()).map_err(failed),
         "backup.restore" => {
             let files = params.get("files") != Some(&Value::Bool(false));
             let databases = params.get("databases") != Some(&Value::Bool(false));
@@ -1682,6 +1684,8 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
             let none = params.get("none").and_then(Value::as_bool).unwrap_or(false);
             Box::pin(engine.set_backup_database(str_param(&params, "name")?, choice, none)).await.map_err(failed)
         }
+        "backup.schedule" => Box::pin(engine.backup_schedule(str_param(&params, "name")?, params.get("check") == Some(&Value::Bool(true)))).await.map_err(failed),
+        "backup.setSchedule" => Box::pin(engine.set_backup_schedule(str_param(&params, "name")?, &params)).await.map_err(failed),
         "backup.openFolder" => engine.open_site_backups_folder(str_param(&params, "name")?).map_err(failed),
         "daemon.stop" => {
             engine.shutdown.notify_one();

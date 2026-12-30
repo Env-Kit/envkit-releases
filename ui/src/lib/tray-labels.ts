@@ -22,6 +22,8 @@ export function trayLabels(i18n: Pick<I18n, 't'>): TrayLabels {
     noTray: t('tray.noTray'),
     noWindow: t('tray.noWindow'),
     cancel: t('common.cancel'),
+    backupTitle: t('tray.backupTitle'),
+    backupBody: t('tray.backupBody', { site: '{{site}}' }),
   };
 }
 

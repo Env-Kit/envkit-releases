@@ -55,6 +55,7 @@ pub mod mail_tools;
 pub mod octane;
 pub mod reverb;
 pub mod site_backup;
+pub mod backup_schedule;
 pub mod site_check;
 pub mod site_clone;
 pub mod site_delete;

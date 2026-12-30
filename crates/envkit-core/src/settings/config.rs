@@ -543,6 +543,9 @@ pub struct Site {
     /// `{ engine: "mysql"|"postgres", name }` (see `backup_database`). One the config names wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_database: Option<Value>,
+    /// The site's automatic backup (see `backup_schedule`); None = never set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_schedule: Option<Value>,
     /// Laravel Octane as Electron stores it: `{ enabled, port?, server?, workers? }` (see `octane`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub octane: Option<Value>,
@@ -1151,6 +1154,7 @@ pub(crate) fn site_from_json(v: &Value) -> Option<Site> {
         octane: o.get("octane").filter(|v| v.is_object()).cloned(),
         own_database: o.get("own_database").filter(|v| v.is_object()).cloned(),
         backup_database: o.get("backup_database").filter(|v| v.is_object()).cloned(),
+        backup_schedule: o.get("backup_schedule").filter(|v| v.is_object()).cloned(),
         scheduler: o.get("scheduler").filter(|v| v.is_object()).cloned(),
         processes: o.get("processes").and_then(Value::as_array).cloned().unwrap_or_default(),
         env: o.get("env").and_then(Value::as_object).map(|e| e.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default(),
@@ -1267,6 +1271,7 @@ fn site_into_json(site: &Site, entry: &mut Map<String, Value>) {
     set(entry, "octane", site.octane.clone());
     set(entry, "own_database", site.own_database.clone());
     set(entry, "backup_database", site.backup_database.clone());
+    set(entry, "backup_schedule", site.backup_schedule.clone());
     keep(entry, "processes", Value::from(site.processes.clone()), site.processes.is_empty());
     set(entry, "env", (!site.env.is_empty()).then(|| Value::from_iter(site.env.clone())));
     keep(entry, "wake_until", site.wake_until.clone().map(Value::from).unwrap_or(Value::Null), site.wake_until.is_none());

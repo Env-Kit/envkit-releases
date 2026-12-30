@@ -1396,6 +1396,10 @@ async fn connection_loop(app: AppHandle, shared: Arc<Shared>) {
                         if ev["type"] == "mailpit.new" {
                             mail_notice(&app, &shared, &ev["data"]);
                         }
+                        // The page shows it as a toast; this one is for a user who is not looking.
+                        if let Some(notice) = (ev["type"] == "app.warning").then(|| tray::backup_notice(&app, &ev["data"])).flatten() {
+                            os_notice::raise(&app, &shared, true, notice);
+                        }
                         if let Some(notice) = envkit_core::extensions::notice(&ev) {
                             os_notice::raise(&app, &shared, true, notice);
                         }
@@ -1466,6 +1470,10 @@ fn mail_notice(app: &AppHandle, shared: &Shared, data: &Value) {
 /// The click on a notice: Electron's n.on('click') (restore, show, focus, mailpit:open), or the
 /// operation the notice names (envkit-core extensions.rs).
 async fn notice_clicked(app: &AppHandle, shared: &Shared, notice: &Value) -> Result<(), String> {
+    if let Some(route) = notice["route"].as_str() {
+        navigate(app, route);
+        return Ok(());
+    }
     // Right after launch the page is still loading; a rebuilt window starts over.
     let loading = app.get_webview_window("main").is_none() || !shared.main_loaded.load(Ordering::SeqCst);
     show_main(app);

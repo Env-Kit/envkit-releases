@@ -283,6 +283,33 @@
   ]
  },
  {
+  "id": "site-backups",
+  "keywords": [
+   "backup",
+   "backups",
+   "automatic backup",
+   "scheduled backup",
+   "backup schedule",
+   "back up site",
+   "restore site",
+   "nas",
+   "external drive"
+  ],
+  "title": "Site backups (by hand or automatic)",
+  "summary": "One archive with a site's files and a dump of its database, made by hand or automatically every day or week. An automatic backup is the same archive and restores the same way. It is off until you turn it on for the site.",
+  "where": "Sites → a site → Backups.",
+  "how": [
+   "Press Create backup, or Save to folder… to put one somewhere else. node_modules, vendor, .git and storage/logs are left out.",
+   "For automatic backups turn on Back up this site automatically, then choose every day or every week, the time and how many to keep.",
+   "Choose folder… puts them on an external drive or network storage, in a folder with the site's name. Without it they go into EnvKit's own backups folder.",
+   "If the computer was off or asleep at that time, one backup is made a few minutes after EnvKit is running again.",
+   "Only automatic backups of this schedule are deleted when there are more than you keep, and only after the new one was written and checked. Backups made by hand stay.",
+   "When one fails (the drive is not connected, the disk is full), the older ones stay, EnvKit tries again after 15 minutes, 1 hour, 4 hours and then once a day, and the Backups page says what to do.",
+   "A stopped database server is started for the backup and stopped again, also for an automatic one.",
+   "Restore on a backup in the list puts the files and the database back. The current folder is kept next to it."
+  ]
+ },
+ {
   "id": "postgres-upgrade",
   "keywords": [
    "upgrade postgres",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Button, Empty, Hint, NewDot, ProgressBar, Section } from '@/components/ui/primitives';
+import { Badge, Button, Empty, Hint, NewDot, ProgressBar, Section } from '@/components/ui/primitives';
 import { Dropdown, type DropdownOption } from '@/components/ui/Dropdown';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmModal } from '@/components/ConfirmModal';
@@ -20,6 +20,7 @@ import type {
   SiteBackupDatabaseRef,
   SiteBackupListItem,
 } from '../../../../shared/ipc';
+import { AutoBackup } from './AutoBackup';
 
 const NO_DB = '__none';
 const dbKey = (d: SiteBackupDatabaseRef) => `${d.engine}:${d.name}`;
@@ -210,6 +211,15 @@ export function BackupsSection({ name }: { name: string }) {
     return off;
   }, [name]);
 
+  // An automatic backup came, or old ones went.
+  useEffect(
+    () =>
+      envkit.backup.onScheduleChanged((ev) => {
+        if (ev.site === name) loadList();
+      }),
+    [name, loadList],
+  );
+
   const createBackup = async (chooseFolder: boolean) => {
     // The folder is picked BEFORE the action starts: a cancelled dialog is not a finished backup
     // (no "completed" toast, no progress line while the dialog is open).
@@ -337,6 +347,7 @@ export function BackupsSection({ name }: { name: string }) {
         />
         <Hint>{t('siteDetail.backups.hint')}</Hint>
         <BackupDatabasePicker name={name} busy={busy} />
+        <AutoBackup key={name} name={name} />
 
         {progress && (
           <div className="mt-3 flex flex-col gap-1.5">
@@ -372,8 +383,10 @@ export function BackupsSection({ name }: { name: string }) {
                 className="flex items-center justify-between gap-2 px-1 py-2"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-foreground">
-                    {formatWhen(item.createdAt)}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
+                    <span className="truncate">{formatWhen(item.createdAt)}</span>
+                    {item.automatic && <Badge tone="muted" count className="shrink-0">{t('siteDetail.backups.auto.badge')}</Badge>}
+                    {item.incomplete && <Badge tone="warning" count className="shrink-0">{t('siteDetail.backups.auto.noDatabase')}</Badge>}
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
                     {formatBytes(item.size)}

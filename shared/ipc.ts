@@ -352,7 +352,59 @@ export interface SiteBackupListItem {
   createdAt: string;
   size: number;
   databases: { engine: 'mysql' | 'postgres'; name: string }[];
+  /** Made by the site's schedule, not by hand. */
+  automatic?: boolean;
+  /** An automatic one that had to go without the site's database. */
+  incomplete?: boolean;
 }
+
+/** Why an automatic backup failed. `message` is English; the code has a text of its own in every language. */
+export interface SiteBackupProblem {
+  code: 'folderMissing' | 'folderSilent' | 'diskFull' | 'diskFilled' | 'tooLong' | 'other';
+  message: string;
+  folder?: string;
+  /** Bytes. */
+  free?: number;
+  need?: number;
+  hours?: number;
+}
+
+/** A site's automatic backup: its settings and how the last one went. */
+export interface SiteBackupSchedule {
+  enabled: boolean;
+  every: 'daily' | 'weekly';
+  /** 0 = Sunday; null for a daily one. */
+  weekday: number | null;
+  /** "HH:MM", local time. */
+  time: string;
+  /** How many of its own backups stay. */
+  keep: number;
+  /** null: `defaultFolder`. */
+  folder: string | null;
+  defaultFolder: string;
+  /** With `check`: the chosen folder is there now. */
+  folderOk?: boolean;
+  next: string | null;
+  /** After a failure: when it is tried again. */
+  nextTry: string | null;
+  running: boolean;
+  last: {
+    status: 'ok' | 'incomplete' | 'failed';
+    at: string;
+    path?: string;
+    size?: number;
+    /** incomplete: why the database is missing. */
+    reason?: string | null;
+    /** Links to folders and unreadable folders that are not in it. */
+    leftOut?: string[];
+    error?: SiteBackupProblem;
+  } | null;
+}
+
+/** What backup.setSchedule changes; a key left out stays. `folder` null = the default one. */
+export type SiteBackupSchedulePatch = Partial<Pick<SiteBackupSchedule, 'enabled' | 'every' | 'time' | 'keep' | 'folder'>> & {
+  weekday?: number;
+};
 
 export interface SiteBackupCreateResult {
   path: string;
@@ -1127,6 +1179,9 @@ export interface TrayLabels {
   /** Said when WebView2 does not start and no window can open (Windows). At most 200 characters. */
   noWindow: string;
   cancel: string;
+  /** The desktop notice for an automatic backup that failed or lacks its database; the body keeps `{{site}}`. */
+  backupTitle: string;
+  backupBody: string;
 }
 
 
@@ -2720,6 +2775,12 @@ export interface EnvKitAPI {
      */
     setDatabase: (name: string, choice: SiteBackupDatabaseChoice) => Promise<SiteBackupDatabaseInfo>;
     onProgress: (callback: (event: BackupProgressEvent) => void) => () => void;
+    /** The site's automatic backup; `check` also looks whether its folder is there (takes up to 5 s). */
+    schedule: (name: string, opts?: { check?: boolean }) => Promise<SiteBackupSchedule>;
+    /** A picked folder gets a folder with the site's name for the backups. */
+    setSchedule: (name: string, patch: SiteBackupSchedulePatch) => Promise<SiteBackupSchedule>;
+    /** An automatic backup started or ended, or its settings changed. */
+    onScheduleChanged: (callback: (event: { site: string }) => void) => () => void;
   };
 
   /**
