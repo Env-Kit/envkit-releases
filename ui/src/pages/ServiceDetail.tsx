@@ -66,6 +66,7 @@ import { RuntimeToolSettings } from '@/pages/service/RuntimeToolSettings';
 import { NodeSettings, NvmSection } from '@/pages/service/NodeSettings';
 import { PackageManagers } from '@/pages/service/PackageManagers';
 import { FrankenphpSettings } from '@/pages/service/FrankenphpSettings';
+import { PhpCommands } from '@/pages/service/PhpCommands';
 import { FtpSettings } from '@/pages/service/FtpSettings';
 import { useSeenAfterVisit, useSeenFeature } from '@/lib/seen-feature';
 import { configReplacesMinio, loadSiloSettings, minioStartLocked, SILO_FEATURE_ID } from '@/lib/silo';
@@ -1540,6 +1541,7 @@ export function ServiceDetail() {
             };
           })}
           <Hint className="text-xs">{t('serviceDetail.phpVersionsHint')}</Hint>
+          <PhpCommands versions={phpVersions} />
         </div>
       )}
 

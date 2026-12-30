@@ -232,6 +232,32 @@
   ]
  },
  {
+  "id": "php-commands",
+  "keywords": [
+   "php",
+   "php84",
+   "php85",
+   "php version",
+   "php-version",
+   ".php-version",
+   "command",
+   "alias",
+   "php-legacy",
+   "terminal",
+   "cli",
+   "launcher"
+  ],
+  "title": "PHP in the terminal: php, php84, your own names, .php-version",
+  "summary": "In a terminal, php84, php85, … always run that installed version. The bare php runs the PHP of the site you are in, and the default PHP elsewhere. You can add your own names (php-legacy) that always run one version. In a folder that belongs to no site, php follows the nearest .php-version file (8.4, 8.4.12 or php-8.4) in that folder or above it: the exact version when it is installed, else one of the same major.minor; when none is installed it runs the default PHP and says so on stderr. In a site the site's PHP setting is the only rule, for the browser and the terminal alike. A folder added as a site without a PHP version starts on the installed one its .php-version asks for. EnvKit never writes that file. On Linux PHP comes from the distribution, so there are no such commands; adding a site still reads the file.",
+  "where": "Services → PHP → Versions (Your own PHP commands), and a site's PHP version on its page.",
+  "how": [
+   "Tick PHP in Settings → Environment Path and open a new terminal.",
+   "Add a name: Services → PHP → Versions → Your own PHP commands. Type a name, choose a version, click Add.",
+   "Updating PHP to a newer patch in EnvKit moves the command to it. If its version is uninstalled, the command stops with an error and never runs another PHP; the list shows it, and you can choose another version there.",
+   "When a site's .php-version asks for another PHP than the site runs, its page says so and offers a button to use it. Nothing switches by itself."
+  ]
+ },
+ {
   "id": "webserver",
   "keywords": [
    "web server",

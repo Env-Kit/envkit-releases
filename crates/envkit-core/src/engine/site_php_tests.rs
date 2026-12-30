@@ -67,7 +67,7 @@ async fn the_sites_of_a_php_pool() {
 }
 
 /// The installed PHP version a text (a path, a PATH) names first.
-fn version_in(text: &str) -> String {
+pub(super) fn version_in(text: &str) -> String {
     ["8.3.12", "8.3.20", "8.5.1"].into_iter().filter_map(|v| text.find(v).map(|at| (at, v))).min().map(|(_, v)| v.to_string()).unwrap_or_else(|| "none".into())
 }
 
@@ -205,7 +205,7 @@ async fn the_php_launcher_follows_the_site_and_says_when_it_cannot() {
         e.refresh_php_shims();
         let bin = e.data.root().join("bin");
         let inside = shop(&e).root.join("public");
-        for (launcher, run) in launchers(&bin) {
+        for (launcher, run) in launchers(&bin, "php") {
             let out = run(&inside, false);
             let (printed, err) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
             if ran(&out) != on || printed.trim().lines().count() != 1 {
@@ -246,37 +246,37 @@ async fn an_uninstalled_version_names_the_sites_set_to_it() {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-type Run = Box<dyn Fn(&Path, bool) -> std::process::Output>;
+pub(super) type Run = Box<dyn Fn(&Path, bool) -> std::process::Output>;
 
 /// cmd.exe in PHP's place: `/c set PHPRC` prints the version's php.ini.
 #[cfg(windows)]
-fn stand_in_for_php(exe: &Path) {
+pub(super) fn stand_in_for_php(exe: &Path) {
     std::fs::copy(std::env::var_os("ComSpec").unwrap(), exe).unwrap();
 }
 
 #[cfg(windows)]
-fn launchers(bin: &Path) -> Vec<(&'static str, Run)> {
+pub(super) fn launchers(bin: &Path, name: &'static str) -> Vec<(&'static str, Run)> {
     let asked = |fails: bool| if fails { ["exit", "3"] } else { ["set", "PHPRC"] };
-    let bat = bin.join("php.bat");
-    let mut out: Vec<(&'static str, Run)> = vec![("php.bat", Box::new(move |cwd, fails| crate::base::process::std_command(&bat).arg("/c").args(asked(fails)).current_dir(cwd).output().unwrap()))];
+    let bat = bin.join(format!("{name}.bat"));
+    let mut out: Vec<(&'static str, Run)> = vec![("cmd", Box::new(move |cwd, fails| crate::base::process::std_command(&bat).arg("/c").args(asked(fails)).current_dir(cwd).output().unwrap()))];
     let bash = PathBuf::from(r"C:\Program Files\Git\bin\bash.exe");
     if bash.is_file() {
         // `//c`: Git Bash makes a path of a `/c`.
-        let sh = bin.join("php");
-        out.push(("php (sh)", Box::new(move |cwd, fails| crate::base::process::std_command(&bash).arg(&sh).arg("//c").args(asked(fails)).current_dir(cwd).output().unwrap())));
+        let sh = bin.join(name);
+        out.push(("Git Bash", Box::new(move |cwd, fails| crate::base::process::std_command(&bash).arg(&sh).arg("//c").args(asked(fails)).current_dir(cwd).output().unwrap())));
     }
     out
 }
 
 #[cfg(target_os = "macos")]
-fn stand_in_for_php(exe: &Path) {
+pub(super) fn stand_in_for_php(exe: &Path) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(exe, "#!/bin/sh\n[ -z \"$1\" ] || exit 3\necho \"$0\"\n").unwrap();
     std::fs::set_permissions(exe, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[cfg(target_os = "macos")]
-fn launchers(bin: &Path) -> Vec<(&'static str, Run)> {
-    let sh = bin.join("php");
-    vec![("php", Box::new(move |cwd, fails| crate::base::process::std_command(&sh).args(fails.then_some("x")).current_dir(cwd).env("PWD", cwd).output().unwrap()))]
+pub(super) fn launchers(bin: &Path, name: &'static str) -> Vec<(&'static str, Run)> {
+    let sh = bin.join(name);
+    vec![("sh", Box::new(move |cwd, fails| crate::base::process::std_command(&sh).args(fails.then_some("x")).current_dir(cwd).env("PWD", cwd).output().unwrap()))]
 }

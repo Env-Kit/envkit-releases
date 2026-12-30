@@ -12,6 +12,8 @@ pub mod kill_competing;
 pub mod php_patch;
 pub mod php_runs;
 pub mod php_source;
+pub mod php_version_file;
+pub mod php_commands;
 pub mod php_shims;
 pub mod status_warnings;
 pub mod python;

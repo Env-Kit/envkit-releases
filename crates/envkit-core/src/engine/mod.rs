@@ -7101,6 +7101,7 @@ impl Engine {
             self.sync_workers(name).await;
             Box::pin(self.hyde_follow_php(name)).await;
         }
+        self.move_php_commands(from, to)?;
         Ok(json!({ "sitesMoved": pinned.len() }))
     }
 
@@ -13867,7 +13868,7 @@ impl Engine {
         if !root.is_absolute() {
             return Err(format!("{} is not an absolute path", root.display()));
         }
-        self.add_site_record(Site { name: name.to_string(), root: root.to_path_buf(), doc_root: doc_root.to_string(), ..Default::default() }).await
+        self.add_site_with_its_php(Site { name: name.to_string(), root: root.to_path_buf(), doc_root: doc_root.to_string(), ..Default::default() }).await
     }
 
     /// registerSiteIdempotent: a project creation's link, tolerating a registration of the SAME
@@ -14809,8 +14810,9 @@ impl Engine {
         }
         let framework = crate::sites::framework::detect(&target);
         let mut notes: Vec<Value> = vec![];
-        // A Laravel app runs on the PHP its composer.json asks for (before composer install).
-        if framework == "laravel" {
+        // A Laravel app runs on the PHP its composer.json asks for (before composer install),
+        // unless its .php-version already said which.
+        if framework == "laravel" && !self.site_follows_php_file(&site_name) {
             self.laravel_pick_site_php(&site_name).await;
         }
         let php = self.config.get().sites.iter().find(|s| s.name == site_name).and_then(|s| s.php.clone());
@@ -20502,6 +20504,9 @@ mod tests {
     }
 }
 
+mod php_names;
+#[cfg(test)]
+mod php_names_tests;
 #[cfg(test)]
 mod dev_port_tests;
 #[cfg(test)]

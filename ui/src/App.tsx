@@ -1384,7 +1384,9 @@ function FirstRunOnboarding() {
     // The project's own PHP, when the default one doesn't fit it.
     if (project?.needs.some((n) => n.id === 'php' && n.version)) {
       const version = pickedVersion.php || project.needs.find((n) => n.id === 'php')?.version;
-      if (version) await envkit.sitesActions.setPhpVersion(name, version);
+      // Its .php-version already decided, unless the user picked one here.
+      const decided = !pickedVersion.php && (await envkit.sitesActions.phpFile(name).catch(() => null))?.same;
+      if (version && !decided) await envkit.sitesActions.setPhpVersion(name, version);
     }
     if (project?.framework === 'hyde' && project.composerInstall) {
       await envkit.sitesActions.prepareHyde?.(name);

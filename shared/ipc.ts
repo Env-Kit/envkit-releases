@@ -1238,6 +1238,24 @@ export interface FtpAPI {
   removeUser: (name: string) => Promise<FtpUser[]>;
 }
 
+export interface PhpCommands {
+  /** False with the Linux distribution's PHP, which brings its own commands. */
+  supported: boolean;
+  /** Whether the folder with the commands is ticked for the PATH. */
+  onPath: boolean;
+  /** `foreign`: a file that is not EnvKit's and has the command's name, so it runs instead. */
+  commands: { name: string; version: string; installed: boolean; foreign: string | null }[];
+}
+
+/** A site's `.php-version` (`asks`) next to what the site runs. */
+export interface SitePhpFile {
+  asks: string;
+  /** The installed PHP the file means; null when there is none. */
+  version: string | null;
+  runs: string | null;
+  same: boolean;
+}
+
 export interface EnvKitAPI {
   /** Host platform, exposed synchronously so the UI can branch (e.g. hide Windows-only steps). */
   platform: 'win32' | 'darwin' | 'linux' | string;
@@ -1333,6 +1351,11 @@ export interface EnvKitAPI {
     /** New app only: true when the default PHP cannot be changed (Linux distribution PHP). */
     defaultFixed?: () => Promise<boolean>;
     setDefault: (version: string) => Promise<unknown>;
+    /** The user's own commands (`php-legacy`), each running one installed version. */
+    commands: () => Promise<PhpCommands>;
+    addCommand: (name: string, version: string) => Promise<PhpCommands>;
+    setCommand: (name: string, version: string) => Promise<PhpCommands>;
+    removeCommand: (name: string) => Promise<PhpCommands>;
     getSettings: (version?: string) => Promise<unknown>;
     saveSettings: (patch: Record<string, string>, version?: string) => Promise<unknown>;
     openIni: (version?: string) => Promise<void>;
@@ -2077,6 +2100,8 @@ export interface EnvKitAPI {
      */
     reprovision: (name: string) => Promise<{ sites: unknown; status: unknown }>;
     remove: (name: string) => Promise<unknown>;
+    /** What the project's `.php-version` asks for; null without one that names a version. */
+    phpFile: (name: string) => Promise<SitePhpFile | null>;
     /** What "delete completely" would remove (folder + databases named by its config), #116. */
     deletePlan: (name: string) => Promise<import('./site-delete').SiteDeletePlan>;
     /** Remove the site and, on request, its folder and detected database(s). */

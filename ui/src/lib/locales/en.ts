@@ -4174,6 +4174,12 @@ export default {
       phpReminderDefaultNoReq: "This site uses the default PHP {{version}} (not pinned). If this project needs a different PHP version, pin one above.",
       phpDefault: 'Default (global PHP)',
       phpMissing: 'PHP {{version}} is not installed, so this site runs on the default, PHP {{fallback}}. Choose another version, or install it again in Services → PHP.',
+      phpFile: {
+        asks: 'The project’s .php-version file asks for PHP {{asks}}, but this site runs on PHP {{runs}}.',
+        use: 'Use PHP {{version}}',
+        asksMissing: 'The project’s .php-version file asks for PHP {{asks}}, which is not installed. This site runs on PHP {{runs}}.',
+        used: '{{site}} runs on PHP {{version}}, as its .php-version file asks.',
+      },
       nodeVersionLabel: 'Node version',
       nodeVersionAria: 'Site Node version',
       nodeDefault: 'Default',
@@ -4376,6 +4382,20 @@ export default {
       phpNoDefault: 'No default PHP: none of the installed versions could start on this PC the last time EnvKit checked, so no PHP runs. Pick one with Make default (EnvKit checks that it starts first).',
       phpVersionsHint:
         'Each non-default version runs its own FastCGI process on its own port. Versions used by enabled sites start automatically; a manual start or stop here lasts until PHP or EnvKit restarts. Stopping the default version stops all PHP.',
+      phpCommands: {
+        title: 'Your own PHP commands',
+        hint: 'A name such as php-legacy that always runs one version, in every folder. EnvKit already makes php84, php85, … for the installed versions.',
+        name: 'Command name',
+        version: 'PHP version',
+        versionOf: 'PHP version of {{name}}',
+        add: 'Add',
+        added: '{{name}} now runs PHP {{version}}. Open a new terminal if it is not found.',
+        remove: 'Remove {{name}}',
+        removed: '{{name}} was removed.',
+        missing: 'PHP {{version}} is not installed, so {{name}} stops with an error. Choose another version, or install it again.',
+        foreign: '{{path}} is not EnvKit’s and runs instead of this command. Move or rename that file, or remove the command.',
+        notOnPath: 'Terminals find these commands once PHP is ticked in Settings → Environment Path.',
+      },
       mysqlVersionsTitle: 'MySQL / MariaDB versions',
       mysqlVersionActive: 'Active',
       mysqlVersionsHint:

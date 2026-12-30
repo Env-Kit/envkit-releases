@@ -567,7 +567,7 @@ impl Engine {
         };
         let root = crate::settings::project_roots::absolute(folder);
         self.note_folder_to_park(&name, &root);
-        match self.add_site_record(parked_site(name.clone(), root.clone())).await {
+        match self.add_site_with_its_php(parked_site(name.clone(), root.clone())).await {
             Ok(_) => {
                 tracing::info!("auto-parked {name} ({})", root.display());
                 self.note_site_folders(Look::New).await;
