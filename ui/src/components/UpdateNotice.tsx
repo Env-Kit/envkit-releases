@@ -10,7 +10,17 @@ import { parseReleaseNotes, splitCode } from '@/lib/release-notes';
 import { updateErrorText } from '@/lib/update-error';
 import { setUpdateEngaged, useUpdateStatus } from '@/lib/use-update-status';
 import { cn } from '@/lib/utils';
-import { requiredCountdownRuns, updateNoticeHidden } from '../lib/update-notice-visibility';
+import { useStore } from '@/lib/store';
+import { useDocumentHidden } from '@/lib/use-document-hidden';
+import {
+  readUpdateDownloadAsked,
+  readUpdateNoticeLastShown,
+  requiredCountdownRuns,
+  storeUpdateDownloadAsked,
+  storeUpdateNoticeLastShown,
+  updateNoticeChoice,
+  updateNoticeHidden,
+} from '../lib/update-notice-visibility';
 
 /**
  * Reopen the update dialog from anywhere (the titlebar chip). Same pattern as
@@ -140,7 +150,8 @@ function ReleaseNotes({ notes }: { notes: string }) {
  * downloading / ready / installing (and a failed opted-in download) with honest
  * progress; the release notes fold open under "What's new". Put off per version
  * within a session (Later or ×); a fresh launch re-checks; the titlebar chip
- * reopens it.
+ * reopens it. How often it comes by itself is the user's choice
+ * (general.update_notices, lib/update-notice-visibility.ts).
  */
 export function UpdateNotice() {
   const { t } = useTranslation();
@@ -148,6 +159,14 @@ export function UpdateNotice() {
   // flags below stay LOCAL — that separation is what makes the chip sticky.
   const { current, status, engaged } = useUpdateStatus();
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const { config } = useStore();
+  const choice = config ? updateNoticeChoice(config.general?.update_notices) : null;
+  const [lastShown, setLastShown] = useState(readUpdateNoticeLastShown);
+  // The user asked for this update (the chip, a download they started), until Later.
+  const [byHand, setByHand] = useState(false);
+  const [downloadAsked, setDownloadAsked] = useState(readUpdateDownloadAsked);
+  const [onScreen, setOnScreen] = useState(false);
+  const windowHidden = useDocumentHidden();
   // Local busy flags so the buttons react INSTANTLY — quitAndInstall takes a beat
   // to tear down windows, and download has a moment before the first progress
   // event, during which the buttons would otherwise look frozen.
@@ -190,6 +209,7 @@ export function UpdateNotice() {
     const onOpen = () => {
       setDismissed(null);
       setBackgrounded(false);
+      setByHand(true);
     };
     window.addEventListener(OPEN_UPDATE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_UPDATE_EVENT, onOpen);
@@ -221,7 +241,52 @@ export function UpdateNotice() {
   useEffect(() => {
     if (version) setOffered(version);
   }, [version]);
-  const hidden = updateNoticeHidden({ required, state, version, dismissed });
+  const hidden = updateNoticeHidden({
+    required,
+    state,
+    version,
+    dismissed,
+    choice,
+    byHand: byHand || (state === 'downloaded' && downloadAsked),
+    onScreen,
+    lastShown,
+    now: Date.now(),
+  });
+  const recordShown = () => {
+    const at = Date.now();
+    setLastShown(at);
+    storeUpdateNoticeLastShown(at);
+  };
+  const recordAsked = (asked: boolean) => {
+    setDownloadAsked(asked);
+    storeUpdateDownloadAsked(asked);
+  };
+  // Only a required update downloads by itself, so any other download was asked for
+  // (here, or in Settings) and its "ready to install" is the answer.
+  useEffect(() => {
+    if (state === 'downloading' && !required) {
+      setByHand(true);
+      recordAsked(true);
+    } else if (state === 'available' || state === 'not-available') {
+      recordAsked(false); // that download is gone
+    }
+    // The offer is gone too: the next release is a new notice.
+    if (state === 'not-available') {
+      setByHand(false);
+      setOnScreen(false);
+    }
+  }, [state, required]);
+  // "Once a week" counts from what the user could see: not from a card that came up
+  // while the window was in the tray. The version is gone during each hourly check, so
+  // a card that stays up is recorded again after it.
+  useEffect(() => {
+    if (!version || required) return;
+    if (hidden) setOnScreen(false);
+    else if (!windowHidden) {
+      setOnScreen(true);
+      recordShown();
+    }
+  }, [version, required, hidden, windowHidden]);
   // An install that failed ends the installing state, so the dialog shows the error
   // and its Retry instead of spinning on "Installing update" forever. The failure
   // arrives as an `error` status (or the install call rejects, below).
@@ -270,6 +335,10 @@ export function UpdateNotice() {
   const later = () => {
     if (required) return; // a required update has no Later
     if (version) setDismissed(version);
+    setByHand(false);
+    recordAsked(false);
+    setOnScreen(false);
+    recordShown();
     setUpdateEngaged(false);
   };
   // Send the update to the background: start the download if it hasn't begun, then

@@ -2693,7 +2693,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} hat kein Xdebug. Installieren Sie das Xdebug-Paket Ihrer Distribution für dieses PHP (zum Beispiel php-xdebug) und kommen Sie dann zurück.",
       },
       updates: {
-        hint: "EnvKit sucht auf GitHub nach neuen Releases. Updates sind optional — die App funktioniert vollständig offline und aktualisiert nie ohne Ihre Zustimmung.",
+        hint: "EnvKit sucht auf GitHub nach neuen Releases. Die App funktioniert vollständig offline, und nur ein erforderliches Update wird ohne Ihre Zustimmung installiert.",
         currentVersion: "Aktuelle Version",
         copyVersion: 'Version kopieren',
         versionCopied: 'Kopiert: {{text}}',
@@ -2711,6 +2711,13 @@ export default {
         switchBackConfirm: "EnvKit stoppt seine Dienste, lädt das neueste klassische EnvKit herunter und installiert es über diese Version. Deine Daten bleiben erhalten.",
         switchBackWorking: "Klassisches EnvKit wird heruntergeladen…",
         switchedNotice: "Du nutzt jetzt das neue EnvKit. Unter Einstellungen → Updates kannst du jederzeit zurückwechseln.",
+        notices: {
+          label: 'Hinweisen auf',
+          all: 'Jedes Update',
+          weekly: 'Höchstens ein Update pro Woche',
+          required: 'Nur erforderliche Updates',
+          hint: 'Das betrifft nur den Hinweis, der von selbst erscheint. Die Version oben zeigt immer, wenn es ein Update gibt. Erforderliche Updates erscheinen immer sofort und werden automatisch heruntergeladen und installiert.',
+        },
       },
       sharing: {
         hint: 'Beim Teilen wird eine lokale Website \u00f6ffentlich unter einer <name>.{{domain}}-Adresse bereitgestellt \u2014 \u00fcber einen Cloudflare-Tunnel, den EnvKit f\u00fcr dich einrichtet, ohne Konto oder Konfiguration. Die Subdomain ist dieser Installation vorbehalten, der Link bleibt also derselbe. Starte es \u00fcber den Teilen-Button einer Website.',

@@ -2633,7 +2633,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} tidak punya Xdebug. Instal paket Xdebug dari distribusi Anda untuk PHP ini (misalnya php-xdebug), lalu kembali ke sini.",
       },
       updates: {
-        hint: 'EnvKit memeriksa rilis baru di GitHub. Pembaruan bersifat opsional — aplikasi tetap berfungsi penuh secara offline dan tidak pernah memperbarui diri tanpa persetujuan Anda.',
+        hint: 'EnvKit memeriksa rilis baru di GitHub. Aplikasi tetap berfungsi penuh secara offline, dan hanya pembaruan wajib yang diinstal tanpa persetujuan Anda.',
         currentVersion: 'Versi saat ini',
         copyVersion: 'Salin versi',
         versionCopied: 'Disalin: {{text}}',
@@ -2651,6 +2651,13 @@ export default {
         switchBackConfirm: 'EnvKit menghentikan layanannya, mengunduh EnvKit klasik terbaru, lalu memasangnya di atas versi ini. Data Anda tetap di tempatnya.',
         switchBackWorking: 'Mengunduh EnvKit klasik…',
         switchedNotice: 'Anda sekarang memakai EnvKit baru. Anda bisa kembali kapan saja di Pengaturan → Pembaruan.',
+        notices: {
+          label: 'Beri tahu saya tentang',
+          all: 'Setiap pembaruan',
+          weekly: 'Paling banyak satu pembaruan seminggu',
+          required: 'Hanya pembaruan wajib',
+          hint: 'Ini hanya mengatur pemberitahuan yang muncul sendiri. Versi di bagian atas selalu menunjukkan jika ada pembaruan. Pembaruan wajib selalu langsung ditampilkan, lalu diunduh dan diinstal otomatis.',
+        },
       },
       sharing: {
         hint: 'Berbagi menyajikan situs lokal secara publik di alamat <name>.{{domain}} melalui tunnel Cloudflare yang disiapkan EnvKit untuk Anda — tanpa akun atau konfigurasi. Subdomain dicadangkan untuk instalasi ini, jadi tautannya selalu sama. Mulai dari tombol Bagikan pada situs.',

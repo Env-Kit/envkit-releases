@@ -2710,7 +2710,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} no tiene Xdebug. Instala el paquete Xdebug de tu distribución para este PHP (por ejemplo php-xdebug) y vuelve aquí.",
       },
       updates: {
-        hint: 'EnvKit busca nuevas versiones en GitHub. Las actualizaciones son opcionales — la app funciona por completo sin conexión y nunca se actualiza sin tu aprobación.',
+        hint: 'EnvKit busca nuevas versiones en GitHub. La app funciona por completo sin conexión, y solo una actualización obligatoria se instala sin tu aprobación.',
         currentVersion: 'Versión actual',
         copyVersion: 'Copiar versión',
         versionCopied: 'Copiado: {{text}}',
@@ -2728,6 +2728,13 @@ export default {
         switchBackConfirm: 'EnvKit detiene sus servicios, descarga el EnvKit clásico más reciente y lo instala sobre este. Tus datos se quedan en su sitio.',
         switchBackWorking: 'Descargando el EnvKit clásico…',
         switchedNotice: 'Ya estás en el nuevo EnvKit. Puedes volver cuando quieras en Ajustes → Actualizaciones.',
+        notices: {
+          label: 'Avisarme de',
+          all: 'Todas las actualizaciones',
+          weekly: 'Como máximo una actualización por semana',
+          required: 'Solo las actualizaciones obligatorias',
+          hint: 'Esto solo afecta al aviso que se abre solo. La versión de arriba siempre indica si hay una actualización. Las actualizaciones obligatorias siempre se muestran al momento, y se descargan e instalan solas.',
+        },
       },
       sharing: {
         hint: 'Compartir publica un sitio local en una direcci\u00f3n <nombre>.{{domain}} a trav\u00e9s de un t\u00fanel de Cloudflare que EnvKit configura por ti, sin cuenta ni configuraci\u00f3n. El subdominio queda reservado a esta instalaci\u00f3n, as\u00ed que el enlace es siempre el mismo. In\u00edcialo desde el bot\u00f3n Compartir de un sitio.',
