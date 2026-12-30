@@ -394,7 +394,7 @@ root
                     return;
                 }
                 let _ = h.extended_data(channel, 1, b"find: '/locked': Permission denied\n".to_vec()).await;
-                let _ = h.data(channel, find_output(&dir)).await;
+                let _ = h.data(channel, tokio::task::spawn_blocking(move || find_output(&dir)).await.unwrap()).await;
                 let _ = h.exit_status_request(channel, 1).await;
                 let _ = h.eof(channel).await;
                 let _ = h.close(channel).await;

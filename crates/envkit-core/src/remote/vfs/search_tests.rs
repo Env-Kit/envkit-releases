@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::remote::vfs::local::LocalVfs;
-use crate::remote::vfs::{Caps, Entry, Reader, RemoveOpts, WriteMode, Writer};
+use crate::remote::vfs::{Caps, Children, Entry, Reader, RemoveOpts, WriteMode, Writer};
 
 type ListFn = dyn Fn(&str) -> Result<Vec<Child>, VfsError> + Send + Sync;
 
@@ -17,12 +17,13 @@ struct Fake {
     delay: Duration,
     below: Mutex<Option<mpsc::Receiver<Below>>>,
     calls: AtomicUsize,
+    done: AtomicUsize,
     now: AtomicUsize,
     most: AtomicUsize,
 }
 
 fn fake(list: impl Fn(&str) -> Result<Vec<Child>, VfsError> + Send + Sync + 'static) -> Fake {
-    Fake { list: Box::new(list), dir_links: Vec::new(), delay: Duration::ZERO, below: Mutex::default(), calls: AtomicUsize::new(0), now: AtomicUsize::new(0), most: AtomicUsize::new(0) }
+    Fake { list: Box::new(list), dir_links: Vec::new(), delay: Duration::ZERO, below: Mutex::default(), calls: AtomicUsize::new(0), done: AtomicUsize::new(0), now: AtomicUsize::new(0), most: AtomicUsize::new(0) }
 }
 
 fn child(name: &str, kind: Kind) -> Child {
@@ -41,12 +42,14 @@ impl Vfs for Fake {
     async fn list(&self, _: &str) -> Result<Vec<Entry>, VfsError> {
         Err(VfsError::unsupported())
     }
-    async fn children(&self, path: &str) -> Result<Vec<Child>, VfsError> {
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.most.fetch_max(self.now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
         tokio::time::sleep(self.delay).await;
         self.now.fetch_sub(1, Ordering::SeqCst);
-        (self.list)(path)
+        self.done.fetch_add(1, Ordering::SeqCst);
+        let names = (self.list)(path)?;
+        Ok(Children { names, unknown: usize::from(path == "/odd"), cut: path == "/huge" })
     }
     async fn below(&self, _: &str) -> Option<mpsc::Receiver<Below>> {
         self.below.guard().take()
@@ -265,6 +268,8 @@ async fn a_fast_way_is_used_after_the_first_folder() {
     // Cut off before its end: never "complete".
     assert_eq!(search(below(vec![names()]), "x", "/s", "erp", LIMITS).await.1["end"], "failed");
     assert_eq!(search(below(vec![names(), Below::End]), "x", "/s", "erp", Limits { folders: 3, ..LIMITS }).await.1["end"], "folders");
+    let (hits, end) = search(below(vec![names(), Below::End]), "x", "/s", "erp", Limits { depth: 1, ..LIMITS }).await;
+    assert_eq!((rels(&hits), end["end"].as_str()), (vec!["erp".to_string(), "www/erp-link".into()], Some("folders")));
 }
 
 #[tokio::test]
@@ -276,4 +281,26 @@ async fn results_come_in_pages() {
     assert_eq!((first["hits"].as_array().unwrap().len(), first["end"].is_null()), (200, true), "not over before the last page");
     let (hits, _) = all(&s, &id).await;
     assert_eq!(hits.len(), 450);
+}
+
+#[tokio::test]
+async fn names_a_folder_kept_back_are_not_complete() {
+    let v = || Arc::new(fake(|p| if p == "/" { dirs(&["huge", "odd"]) } else { Ok(vec![]) }));
+    for start in ["/", "/huge"] {
+        assert_eq!(search(v(), "x", start, "erp", LIMITS).await.1["end"], "folders", "{start}");
+    }
+    assert_eq!(search(v(), "x", "/", "erp", LIMITS).await.1["unreadable"], 1);
+    assert_eq!(search(v(), "x", "/odd", "erp", LIMITS).await.1["unreadable"], 1);
+}
+
+#[tokio::test]
+async fn a_canceled_first_listing_is_read_to_its_end() {
+    let mut v = fake(|_| dirs(&["a"]));
+    v.delay = Duration::from_millis(100);
+    let (s, v) = (Searches::default(), Arc::new(v));
+    let id = s.start("x", v.clone(), "/", "none").unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    s.cancel(&id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!((v.calls.load(Ordering::SeqCst), v.done.load(Ordering::SeqCst)), (1, 1));
 }

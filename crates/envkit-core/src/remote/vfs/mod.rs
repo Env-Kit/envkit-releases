@@ -185,6 +185,22 @@ pub struct Child {
     pub id: Option<String>,
 }
 
+/// What `Vfs::children` answers.
+#[derive(Debug, Default)]
+pub struct Children {
+    pub names: Vec<Child>,
+    /// Entries that could not be looked at: they may be folders.
+    pub unknown: usize,
+    /// The folder has more names than the backend lists.
+    pub cut: bool,
+}
+
+impl From<Vec<Child>> for Children {
+    fn from(names: Vec<Child>) -> Self {
+        Self { names, ..Self::default() }
+    }
+}
+
 /// What `Vfs::below` sends.
 #[derive(Debug)]
 pub enum Below {
@@ -235,8 +251,8 @@ pub trait Vfs: Send + Sync {
     async fn list(&self, path: &str) -> Result<Vec<Entry>, VfsError>;
 
     /// The names in a folder, for a search: `list` without what only a list shows.
-    async fn children(&self, path: &str) -> Result<Vec<Child>, VfsError> {
-        Ok(self.list(path).await?.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect())
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
+        Ok(self.list(path).await?.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect::<Vec<_>>().into())
     }
 
     /// Every name two or more levels below `path` in one stream, where the backend has a fast way

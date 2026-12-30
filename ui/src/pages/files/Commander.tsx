@@ -407,7 +407,8 @@ export function Commander(p: CommanderProps) {
       requestAnimationFrame(() => {
         const el = document.querySelector<HTMLElement>(`#${uid}-list-${side}${row}`);
         el?.focus({ preventScroll: true });
-        if (row) el?.scrollIntoView({ block: 'nearest' });
+        if (row && !el) toast.info(t('files.search.notListed', { name: h.name }));
+        else if (row) el?.scrollIntoView({ block: 'nearest' });
       }),
     );
   };

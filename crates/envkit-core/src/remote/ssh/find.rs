@@ -102,7 +102,15 @@ pub async fn below(handle: Arc<Handle<Client>>, path: &str) -> Option<mpsc::Rece
     let (tx, rx) = mpsc::channel(16);
     let (ready_tx, ready) = oneshot::channel();
     tokio::spawn(async move {
-        let Ok(mut ch) = handle.channel_open_session().await else { return };
+        // A server that never answers this must not keep the task.
+        let open = tokio::time::timeout(START_LIMIT, handle.channel_open_session());
+        let mut ch = tokio::select! {
+            () = tx.closed() => return,
+            r = open => match r {
+                Ok(Ok(ch)) => ch,
+                _ => return,
+            },
+        };
         tokio::select! {
             // Nobody listens any more. Closing the channel ends find at its next write.
             () = tx.closed() => {}

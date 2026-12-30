@@ -14,6 +14,7 @@ import { AppContextMenu } from '@/components/ui/ContextMenu';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { installGlobalErrorReporting } from '@/lib/error-reporting';
 import { applyLanguageAttrs, getInitialLanguage, loadWindowLanguage } from '@/lib/i18n';
+import { useDocumentHiddenClass } from '@/lib/motion';
 import { loadSupporter } from '@/lib/supporter';
 import { applyThemeClass, getInitialTheme, subscribeResolvedTheme, type Theme } from '@/lib/theme';
 import { ToastProvider } from '@/lib/toast';
@@ -45,6 +46,8 @@ if (first) receiveTab(first, true);
 envkit.files?.window?.onTabArrived((tab) => receiveTab(tab));
 
 function FilesWindow() {
+  // Animations pause while this window is hidden.
+  useDocumentHiddenClass();
   // Theme changes made in another window, and the supporter theme, as the Servers window does.
   useEffect(() => subscribeResolvedTheme(applyThemeClass), []);
   useEffect(() => {

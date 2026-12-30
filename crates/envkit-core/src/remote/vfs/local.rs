@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use tokio::io::AsyncSeekExt;
 
-use super::{Caps, Child, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LocalVfs;
@@ -134,23 +134,26 @@ impl Vfs for LocalVfs {
         Ok(out)
     }
 
-    async fn children(&self, path: &str) -> Result<Vec<Child>, VfsError> {
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
         let path = PathBuf::from(path);
         blocking(move || {
-            let mut out = Vec::new();
+            let mut out = Children::default();
             for e in std::fs::read_dir(&path).map_err(|e| VfsError::io(&e, &name_of(&path)))? {
                 let e = e.map_err(|e| VfsError::io(&e, &name_of(&path)))?;
-                let Ok(t) = e.file_type() else { continue };
-                let kind = if t.is_symlink() {
-                    Kind::Link
-                } else if t.is_dir() {
-                    Kind::Dir
-                } else {
-                    Kind::File
+                let kind = match e.file_type() {
+                    Ok(t) if t.is_symlink() => Kind::Link,
+                    Ok(t) if t.is_dir() => Kind::Dir,
+                    Ok(_) => Kind::File,
+                    // Deleted meanwhile.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(_) => {
+                        out.unknown += 1;
+                        Kind::File
+                    }
                 };
-                out.push(Child { name: e.file_name().to_string_lossy().to_string(), kind, id: None });
+                out.names.push(Child { name: e.file_name().to_string_lossy().to_string(), kind, id: None });
             }
-            out.sort_by(|a, b| a.name.cmp(&b.name));
+            out.names.sort_by(|a, b| a.name.cmp(&b.name));
             Ok(out)
         })
         .await

@@ -87,7 +87,7 @@ pub enum End {
     /// Everything was looked at (but for the folders counted as unreadable).
     Complete,
     Results,
-    /// Too many folders, or too deep.
+    /// Too much to look through: folders, levels, or names in one folder.
     Folders,
     Time,
     Canceled,
@@ -224,9 +224,12 @@ struct Folder {
     depth: usize,
 }
 
+#[derive(Default)]
 struct Listed {
     hits: Vec<Hit>,
     folders: Vec<Child>,
+    unknown: usize,
+    cut: bool,
 }
 
 /// A name that stays inside its folder: a server may answer anything.
@@ -253,11 +256,13 @@ impl Walk {
     /// One folder: its matches and the folders in it.
     async fn list(&self, folder: &str) -> Result<Listed, VfsError> {
         let _one = self.gate.acquire().await;
-        let mut out = Listed { hits: Vec::new(), folders: Vec::new() };
+        let mut out = Listed::default();
         if self.search.over() {
             return Ok(out);
         }
-        for c in self.vfs.children(folder).await? {
+        let all = self.vfs.children(folder).await?;
+        (out.unknown, out.cut) = (all.unknown, all.cut);
+        for c in all.names {
             if !plain(&c.name) {
                 continue;
             }
@@ -278,26 +283,45 @@ impl Walk {
         Ok(out)
     }
 
+    fn spawn(self: &Arc<Self>, listings: &mut Listings, f: Folder) {
+        let me = self.clone();
+        listings.0.spawn(async move {
+            let r = me.list(&f.path).await;
+            (f, r)
+        });
+    }
+
     async fn run(self: Arc<Self>) -> End {
         let s = &self.search;
         s.enter();
-        let first = match self.list(&self.start).await {
-            Ok(l) => l,
-            Err(e) => return End::Failed(e.message().to_string()),
+        let mut listings = Listings(JoinSet::new());
+        self.spawn(&mut listings, Folder { path: self.start.clone(), depth: 0 });
+        let first = match listings.0.join_next().await {
+            Some(Ok((_, Ok(l)))) => l,
+            Some(Ok((_, Err(e)))) => return End::Failed(e.message().to_string()),
+            _ => return End::Failed("The folder could not be read.".into()),
         };
+        s.unreadable(first.unknown);
         if !s.add(first.hits) {
             return End::Results;
         }
+        let end = |cut: bool| if cut { End::Folders } else { End::Complete };
         if first.folders.is_empty() {
-            return End::Complete;
+            return end(first.cut);
         }
         {
             let _one = self.gate.acquire().await;
             if let Some(below) = self.vfs.below(&self.start).await {
-                return self.read(below, first.folders.len()).await;
+                return match self.read(below, first.folders.len()).await {
+                    End::Complete => end(first.cut),
+                    other => other,
+                };
             }
         }
-        self.walk(first.folders).await
+        match self.walk(first.folders).await {
+            End::Complete => end(first.cut),
+            other => other,
+        }
     }
 
     /// The names a backend's `below` sends (it starts two levels down: the first is listed).
@@ -308,12 +332,17 @@ impl Walk {
                 return End::Folders;
             }
         }
+        let mut deep = false;
         while let Some(b) = below.recv().await {
             match b {
                 Below::Names(names) => {
                     let mut hits = Vec::new();
                     let mut full = false;
                     for (rel, kind, dir) in names {
+                        if rel.matches('/').count() > s.limits.depth {
+                            deep = true;
+                            continue;
+                        }
                         let name = rel.rsplit('/').next().unwrap_or_default();
                         if self.query.matches(name) {
                             hits.push(self.hit(name.to_string(), self.vfs.join(&self.start, &rel), kind, dir));
@@ -331,7 +360,7 @@ impl Walk {
                     }
                 }
                 Below::Unreadable(n) => s.unreadable(n),
-                Below::End => return End::Complete,
+                Below::End => return if deep { End::Folders } else { End::Complete },
             }
         }
         End::Failed("The server stopped the search before it was done.".into())
@@ -341,6 +370,7 @@ impl Walk {
         let s = &self.search;
         let mut entered = HashSet::new();
         let mut queue = VecDeque::new();
+        let mut deep = false;
         let mut cut = false;
         let mut lost = 0;
         let mut push = |queue: &mut VecDeque<Folder>, parent: &str, depth: usize, folders: Vec<Child>| {
@@ -349,7 +379,7 @@ impl Walk {
                     continue;
                 }
                 if depth > s.limits.depth || queue.len() >= s.limits.folders {
-                    cut = true;
+                    deep = true;
                     continue;
                 }
                 queue.push_back(Folder { path: self.vfs.join(parent, &c.name), depth });
@@ -363,16 +393,14 @@ impl Walk {
                 if !s.enter() {
                     return End::Folders;
                 }
-                let me = self.clone();
-                listings.0.spawn(async move {
-                    let r = me.list(&f.path).await;
-                    (f, r)
-                });
+                self.spawn(&mut listings, f);
             }
             let Some(done) = listings.0.join_next().await else { break };
             match done {
                 Ok((f, Ok(l))) => {
                     lost = 0;
+                    cut |= l.cut;
+                    s.unreadable(l.unknown);
                     if !s.add(l.hits) {
                         return End::Results;
                     }
@@ -388,7 +416,7 @@ impl Walk {
                 Err(_) => s.unreadable(1),
             }
         }
-        if cut {
+        if cut || deep {
             End::Folders
         } else {
             End::Complete

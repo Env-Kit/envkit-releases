@@ -12,7 +12,7 @@ use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use serde_json::Value;
 use tokio::io::AsyncSeekExt;
 
-use super::{Below, Caps, Child, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Below, Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 use crate::remote::ssh::{files, find, rpath, transport};
 
 pub struct SftpVfs {
@@ -153,9 +153,9 @@ impl Vfs for SftpVfs {
         Ok(v.get("entries").and_then(Value::as_array).map(|a| a.iter().filter_map(|e| entry_from_json(&dir, e)).collect()).unwrap_or_default())
     }
 
-    async fn children(&self, path: &str) -> Result<Vec<Child>, VfsError> {
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
         let rd = self.sftp.read_dir(path).await.map_err(|e| map_err(&e))?;
-        Ok(rd.map(|e| Child { name: e.file_name().to_string(), kind: kind_of(&e.metadata()), id: None }).collect())
+        Ok(rd.map(|e| Child { name: e.file_name().to_string(), kind: kind_of(&e.metadata()), id: None }).collect::<Vec<_>>().into())
     }
 
     async fn below(&self, path: &str) -> Option<tokio::sync::mpsc::Receiver<Below>> {

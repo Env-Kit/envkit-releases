@@ -63,7 +63,10 @@ export function startSearch(api: SearchApi, where: FilesSearchWhere, root: strin
     } catch (e) {
       // Not there any more: it ended while the window was hidden.
       if (id && errOf(e, 'code') === 'NOT_FOUND') tell({ end: 'canceled' });
-      else tell({ end: 'failed', error: errOf(e, 'message') || String(e) });
+      else {
+        if (id) cancel(id);
+        tell({ end: 'failed', error: errOf(e, 'message') || String(e) });
+      }
     }
     id = null;
   })();

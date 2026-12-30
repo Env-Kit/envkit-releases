@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::{Caps, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 use crate::remote::ssh::rpath;
 
 /// A multipart upload's part size (S3's minimum is 5 MiB; 10,000 parts make 80 GiB per file).
@@ -598,17 +598,13 @@ impl S3Vfs {
     }
 }
 
-#[async_trait]
-impl Vfs for S3Vfs {
-    fn caps(&self) -> Caps {
-        Caps { resume_up: true, resume_down: true, server_copy: true, atomic_put: true, ..Caps::default() }
-    }
-
-    async fn list(&self, path: &str) -> Result<Vec<Entry>, VfsError> {
+impl S3Vfs {
+    /// A folder's entries, and whether there are more than `LIST_CAP`.
+    async fn entries(&self, path: &str) -> Result<(Vec<Entry>, bool), VfsError> {
         let (bucket, key) = split(path);
         let Some(bucket) = bucket else {
             let b = self.c.run(|i| i.list_buckets()).await?;
-            return Ok(b.into_iter().map(|(n, t)| dir_entry(format!("/{n}"), n, t)).collect());
+            return Ok((b.into_iter().map(|(n, t)| dir_entry(format!("/{n}"), n, t)).collect(), false));
         };
         let base = path.trim_end_matches('/').to_string();
         let base = if base.is_empty() { "/".to_string() } else { base };
@@ -644,7 +640,23 @@ impl Vfs for S3Vfs {
                 return Err(VfsError::NotFound(format!("{}: no such file or folder.", rpath::base_name(path))));
             }
         }
-        Ok(out)
+        Ok((out, l.truncated))
+    }
+}
+
+#[async_trait]
+impl Vfs for S3Vfs {
+    fn caps(&self) -> Caps {
+        Caps { resume_up: true, resume_down: true, server_copy: true, atomic_put: true, ..Caps::default() }
+    }
+
+    async fn list(&self, path: &str) -> Result<Vec<Entry>, VfsError> {
+        Ok(self.entries(path).await?.0)
+    }
+
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
+        let (entries, cut) = self.entries(path).await?;
+        Ok(Children { names: entries.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect(), unknown: 0, cut })
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, VfsError> {

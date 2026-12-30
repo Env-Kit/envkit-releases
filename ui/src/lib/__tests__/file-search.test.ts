@@ -62,6 +62,15 @@ describe('startSearch', () => {
     show();
     await settle();
     expect(last(f.seen).end).toBe('canceled');
+    expect(f.api.searchCancel).not.toHaveBeenCalled();
+  });
+
+  it('ends the search in envkitd when its results can not be read', async () => {
+    const f = fake([new Error('The connection to envkitd was lost.')]);
+    startSearch(f.api, { conn: 'local' }, '/', 'x', f.on);
+    await settle();
+    expect(last(f.seen).end).toBe('failed');
+    expect(f.api.searchCancel.mock.calls).toEqual([['s1']]);
   });
 
   it('reports a search that could not start', async () => {

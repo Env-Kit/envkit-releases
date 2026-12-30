@@ -28,7 +28,7 @@ use suppaftp::{FtpError, Mode, Status};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::store::FtpTls;
-use super::{Caps, Child, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
+use super::{Caps, Child, Children, Entry, Kind, Reader, RemoveOpts, Vfs, VfsError, WriteMode, Writer};
 use crate::remote::ssh::rpath;
 use crate::base::sync::Lock;
 
@@ -559,15 +559,15 @@ impl Vfs for FtpVfs {
         .await
     }
 
-    async fn children(&self, path: &str) -> Result<Vec<Child>, VfsError> {
+    async fn children(&self, path: &str) -> Result<Children, VfsError> {
         let p = rpath::normalize(path);
         self.with(&p.clone(), |me, s| {
             Box::pin(async move {
                 if !me.mlsd {
-                    return Ok(me.list_with(s, &p).await?.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect());
+                    return Ok(me.list_with(s, &p).await?.into_iter().map(|e| Child { name: e.name, kind: e.kind, id: None }).collect::<Vec<_>>().into());
                 }
                 let lines = s.mlsd(Some(&p)).await.map_err(|e| map_err(e, &p))?;
-                Ok(lines.iter().filter_map(|l| parse_mlsx(l, &p, false).map(|e| Child { name: e.name, kind: e.kind, id: unique_of(l) })).collect())
+                Ok(lines.iter().filter_map(|l| parse_mlsx(l, &p, false).map(|e| Child { name: e.name, kind: e.kind, id: unique_of(l) })).collect::<Vec<_>>().into())
             })
         })
         .await

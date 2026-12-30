@@ -368,19 +368,27 @@ export function SftpPanel({
   const filterRef = useRef<HTMLInputElement>(null);
   const typed = useRef({ text: '', at: 0 });
   const dragged = useRef(false);
+  /** A search result to select once its folder is listed (`dir` as asked for: the listing may call it by another path). */
+  const goingTo = useRef<{ dir: string; name: string; listed: boolean } | null>(null);
 
   const load = useCallback(
     async (path?: string | null) => {
       if (!api || !connected) return;
       const mine = ++seq.current;
+      // On the way to a search result: any other folder gives it up.
+      if (goingTo.current && goingTo.current.dir !== path) goingTo.current = null;
       setLoading(true);
       try {
         const l = await api.sftp.list(tab, path ?? undefined);
         if (mine !== seq.current) return;
+        if (goingTo.current) goingTo.current.listed = true;
         setListing(l);
         setError(null);
       } catch (e) {
-        if (mine === seq.current) setError(errText(e));
+        if (mine === seq.current) {
+          goingTo.current = null;
+          setError(errText(e));
+        }
       } finally {
         if (mine === seq.current) setLoading(false);
       }
@@ -661,13 +669,11 @@ export function SftpPanel({
     setSearching(false);
     requestAnimationFrame(() => listRef.current?.focus());
   };
-  /** A file to select once its folder is listed. */
-  const goingTo = useRef<{ dir: string; name: string } | null>(null);
   const goTo = (h: FilesSearchHit) => {
     setSearching(false);
     const dir = h.targetDir ? h.path : parentPath(h.path);
     if (!dir) return;
-    goingTo.current = h.targetDir ? null : { dir, name: h.name };
+    goingTo.current = h.targetDir ? null : { dir, name: h.name, listed: false };
     if (!h.targetDir) {
       // Nothing may hide the row it goes to.
       setFilter(null);
@@ -678,9 +684,12 @@ export function SftpPanel({
   };
   useEffect(() => {
     const to = goingTo.current;
-    if (!to || listing?.path !== to.dir) return;
+    if (!to?.listed || !listing) return;
     goingTo.current = null;
-    if (!listing.entries.some((e) => e.name === to.name)) return;
+    if (!listing.entries.some((e) => e.name === to.name)) {
+      toast.info(t('files.search.notListed', { name: to.name }));
+      return;
+    }
     setSel(selectOnly(to.name));
     requestAnimationFrame(() => focusRow(to.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a listing arrives
