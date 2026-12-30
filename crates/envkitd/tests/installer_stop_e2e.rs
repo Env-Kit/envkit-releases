@@ -67,6 +67,27 @@ fn ends(data: &Path) -> (usize, usize) {
     (log.matches("Shutdown completed;").count(), log.matches("Starting crash recovery").count())
 }
 
+/// The program that plays the window, ended with the test when the installer did not end it.
+struct Window(std::process::Child);
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The exit of an engine that was asked to stop. The installer waited for it already.
+async fn ended_by_itself(daemon: &mut common::Daemon) {
+    for _ in 0..100 {
+        if let Some(status) = daemon.child.try_wait().unwrap() {
+            return assert!(status.success(), "the engine ended by itself: {status}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the engine still runs");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_running_engine_is_asked_and_its_database_is_never_ended_by_force() {
     let Some(makensis) = makensis() else { return common::skip("no makensis: run `node packaging/build.mjs` once, or set ENVKIT_MAKENSIS") };
@@ -87,8 +108,15 @@ async fn a_running_engine_is_asked_and_its_database_is_never_ended_by_force() {
     std::fs::create_dir_all(&other_data).unwrap();
     let (mut other, _other_client) = common::spawn(&other_data, &other_home).await;
     let (cannot_ask, can_ask) = (tmp.path().join("cannot-ask.exe"), tmp.path().join("can-ask.exe"));
-    build(&makensis, &cannot_ask, &other_data, 6);
-    build(&makensis, &can_ask, &data, 180);
+    {
+        let (cannot_ask, can_ask, other_data, data) = (cannot_ask.clone(), can_ask.clone(), other_data.clone(), data.clone());
+        tokio::task::spawn_blocking(move || {
+            build(&makensis, &cannot_ask, &other_data, 6);
+            build(&makensis, &can_ask, &data, 180);
+        })
+        .await
+        .unwrap();
+    }
 
     let (mut daemon, c) = common::spawn_from(&engine, &data, &home).await;
     c.call("services.install", json!({ "id": "mariadb" })).await.unwrap_or_else(|e| panic!("install: {e}"));
@@ -103,11 +131,11 @@ async fn a_running_engine_is_asked_and_its_database_is_never_ended_by_force() {
     assert_eq!(ends(&data), before);
 
     // With a window: ended first, or it would start a new engine.
-    let mut window = Command::new(common::groupc_fake(&app, "EnvKit")).arg(common::free_port().to_string()).spawn().unwrap();
+    let mut window = Window(Command::new(common::groupc_fake(&app, "EnvKit")).arg(common::free_port().to_string()).spawn().unwrap());
     assert_eq!(run(&can_ask, "/D=", &app).await, 0);
     assert!(app.join("installed").exists());
-    assert!(window.try_wait().unwrap().is_some(), "the window ended");
-    assert!(daemon.child.wait().unwrap().success(), "the engine ended by itself");
+    assert!(window.0.try_wait().unwrap().is_some(), "the window ended");
+    ended_by_itself(&mut daemon).await;
     assert!(!listening());
     assert_eq!(ends(&data), (before.0 + 1, before.1), "one more clean shutdown: {}", mariadb_log(&data));
     drop(c);
@@ -118,7 +146,7 @@ async fn a_running_engine_is_asked_and_its_database_is_never_ended_by_force() {
     let before = ends(&data);
     assert_eq!(before.1, 0, "no crash recovery after the installer: {}", mariadb_log(&data));
     assert_eq!(run(&app.join("uninstall.exe"), "_?=", &app).await, 0);
-    assert!(daemon.child.wait().unwrap().success(), "the engine ended by itself");
+    ended_by_itself(&mut daemon).await;
     assert!(!app.join("installed").exists() && !listening());
     assert_eq!(ends(&data), (before.0 + 1, 0), "one more clean shutdown: {}", mariadb_log(&data));
     assert!(other.child.try_wait().unwrap().is_none(), "the other engine was left alone");
