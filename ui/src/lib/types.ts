@@ -287,9 +287,11 @@ export interface SiteDetail extends Site {
   /** True for reverse-proxy sites (hostname → 127.0.0.1:proxyPort, nothing on disk). */
   isProxy?: boolean;
   proxyPort?: number | null;
-  /** LAN port (#190): plain HTTP on every IPv4 interface; null when off. */
-  lanPort?: number | null;
-  /** `http://<LAN IPv4>:<lanPort>` per LAN address, private ranges first. */
+  /** LAN ports (#190): plain HTTP on every IPv4 interface; empty when off. */
+  lanPorts?: number[];
+  /** The one site `http://<LAN IPv4>` itself opens. */
+  lanIp?: boolean;
+  /** What is served now: `http://<LAN IPv4>` when `lanIp`, then `:<port>` for each port; per LAN address, private ranges first. */
   lanPortUrls?: string[];
   /** #234: the same site through each web server that also runs on its own ports. */
   extraUrls?: ExtraSiteUrl[];

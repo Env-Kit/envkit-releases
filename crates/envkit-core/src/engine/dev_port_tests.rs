@@ -11,8 +11,8 @@ async fn a_dev_server_takes_any_port_nothing_of_envkits_has() {
     e.config
         .update(|c| {
             let site = |name: &str| Site { name: name.into(), root: tmp.path().join(name), ..Default::default() };
-            c.sites.push(Site { lan_port: Some(18001), prod_port: Some(18002), proxy_port: Some(18007), command: Some("node a.js".into()), ..site("app") });
-            c.sites.push(Site { proxy_port: Some(18003), command: Some("node b.js".into()), prod_port: Some(18004), lan_port: Some(18005), octane: Some(json!({ "enabled": true, "port": 8001 })), ..site("other") });
+            c.sites.push(Site { lan_ports: vec![18001], prod_port: Some(18002), proxy_port: Some(18007), command: Some("node a.js".into()), ..site("app") });
+            c.sites.push(Site { proxy_port: Some(18003), command: Some("node b.js".into()), prod_port: Some(18004), lan_ports: vec![18005], octane: Some(json!({ "enabled": true, "port": 8001 })), ..site("other") });
             c.mysql_instances.insert("8.4.0".into(), crate::databases::mysql_instances::Instance { port: 18006, autostart: false });
             Ok(())
         })

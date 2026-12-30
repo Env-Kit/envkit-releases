@@ -838,10 +838,14 @@ export interface Site {
   /** Local port a `proxy` site forwards to (127.0.0.1:<port>). */
   proxy_port?: number;
   /**
-   * LAN port (#190): nginx/Apache also serve the site over plain HTTP on this port,
-   * bound to every IPv4 interface and answering any Host (engine/lan-port.ts).
+   * LAN ports (#190): nginx/Apache also serve the site over plain HTTP on this port,
+   * bound to every IPv4 interface and answering any Host (settings/lan.rs). `lan_port` is the
+   * first one, `lan_ports` the whole list when there are several.
    */
   lan_port?: number;
+  lan_ports?: number[];
+  /** The one site that this computer's IP address opens, on the web server's own HTTP port. */
+  lan_ip?: boolean;
   /** URL-rewrite template for the nginx `location /` block (default derived from framework). */
   rewrite?: 'laravel' | 'wordpress' | 'static' | 'spa' | 'thinkphp';
   /** Raw extra nginx directives injected into the server block (advanced). */

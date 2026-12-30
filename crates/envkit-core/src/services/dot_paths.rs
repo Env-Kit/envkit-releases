@@ -123,7 +123,7 @@ mod tests {
     fn nginx_refuses_dot_files_on_every_site_served_from_disk() {
         let t = tempfile::tempdir().unwrap();
         let (mut cfg, data, from_disk) = config(t.path());
-        cfg.sites[0].lan_port = Some(8099);
+        cfg.sites[0].lan_ports = vec![8099];
         cfg.sites[0].share_subdomain = Some("demo".into());
         cfg.general.insert("default_site".into(), "php".into());
         let conf = crate::services::render::nginx_main(&cfg, &data).unwrap();

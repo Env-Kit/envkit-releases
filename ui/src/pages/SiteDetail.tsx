@@ -301,8 +301,8 @@ function SiteDetailPage({ name }: { name: string }) {
   // Change project folder on the Configuration tab (#170, new after 0.33.0-beta.59).
   const projectFolderSeen = useSeenFeature('feat-site-project-folder');
   const { markSeen: markProjectFolder } = projectFolderSeen;
-  // LAN port (#190): the tab dot clears on open, the card's own dot on use.
-  const lanPortSeen = useSeenFeature('feat-site-lan-port');
+  // LAN ports (#190, #276): the tab dot clears on open, the card's own dot on use.
+  const lanPortSeen = useSeenFeature('feat-site-lan-ports');
   const { markSeen: markLanPort } = lanPortSeen;
   // Live reload without the WordPress dashboard.
   const liveReloadAdminSeen = useSeenFeature(LIVE_RELOAD_ADMIN_FEATURE_ID);

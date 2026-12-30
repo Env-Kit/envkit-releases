@@ -213,7 +213,7 @@ mod tests {
         for site in [
             Site { root: certs.clone(), ..Default::default() },
             Site { root: certs.clone(), custom_config: true, asleep: true, ..Default::default() },
-            Site { root: certs.clone(), proxy_port: Some(5173), lan_port: Some(8085), ..Default::default() },
+            Site { root: certs.clone(), proxy_port: Some(5173), lan_ports: vec![8085], ..Default::default() },
             Site { root: t.path().join("shop"), doc_root: certs.to_string_lossy().into_owned(), ..Default::default() },
         ] {
             let site = Site { name: "app".into(), share_subdomain: Some("app-demo".into()), ..site };
