@@ -4268,7 +4268,7 @@ export default {
       tplThinkphp: "ThinkPHP (маршрутизация index.php?s=)",
       tplPhpbb: "phpBB (маршруты app.php, закрытые папки)",
       rewriteTitle: "Переписывание URL (nginx)",
-      rewriteApacheNote: 'Apache учитывает шаблон переписывания (Laravel, WordPress, static, SPA, ThinkPHP, phpBB). Поле дополнительных директив — только для nginx; для Apache включите Свой конфиг и редактируйте сгенерированный файл конфигурации.',
+      rewriteApacheNote: 'Apache учитывает шаблон переписывания (Laravel, WordPress, static, SPA, ThinkPHP, phpBB). Правила переписывания в .htaccess проекта имеют приоритет. Поле дополнительных директив — только для nginx; для Apache включите Свой конфиг и редактируйте сгенерированный файл конфигурации.',
       rewriteCaddyNote: "Caddy учитывает шаблон переписывания (Laravel, WordPress, static, SPA, ThinkPHP). Поле дополнительных директив — только для nginx; для Caddy включите Свой конфиг и редактируйте сгенерированный блок .caddy.",
       rewriteFrankenphpNote: "FrankenPHP учитывает шаблон переписывания (Laravel, WordPress, static, SPA, ThinkPHP) и обслуживает PHP своим встроенным рантаймом — версия PHP сайта не используется. Поле дополнительных директив — только для nginx; для FrankenPHP включите Свой конфиг и редактируйте сгенерированный блок .caddy.",
       rewriteIntro: "Выберите, как URL сопоставляются с файлами этого сайта, или добавьте собственные директивы nginx.",

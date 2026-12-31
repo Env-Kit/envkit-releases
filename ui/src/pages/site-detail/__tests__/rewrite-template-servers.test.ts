@@ -71,14 +71,22 @@ beforeEach(() => {
 });
 afterEach(() => act(async () => root.unmount()));
 
-it.each(['nginx', 'apache', 'caddy', 'frankenphp'])('saves the ThinkPHP template on %s', async (server) => {
-  await open(server);
+// The directives box is off outside nginx. The engine checks what it is sent, so a stored line it
+// refuses would keep the template from being saved, with no way to edit that line there.
+const EXTRA = 'location = /x { return 200; }';
+it.each([
+  ['nginx', { rewrite: 'thinkphp', nginx_extra: EXTRA }],
+  ['apache', { rewrite: 'thinkphp' }],
+  ['caddy', { rewrite: 'thinkphp' }],
+  ['frankenphp', { rewrite: 'thinkphp' }],
+])('saves the ThinkPHP template on %s', async (server, patch) => {
+  await open(server, { nginx_extra: EXTRA });
   expect(templates().disabled).toBe(false);
   expect(templates().options.map((o) => o.value)).toContain('thinkphp');
   await act(async () => templates().onChange('thinkphp'));
   expect(propsOf(button('siteDetail.saveAndApply')).disabled).toBeFalsy();
   await click('siteDetail.saveAndApply');
-  expect(h.saved).toEqual([['shop', { rewrite: 'thinkphp', nginx_extra: '' }]]);
+  expect(h.saved).toEqual([['shop', patch]]);
 });
 
 it('keeps the template off on Apache while the site has its own config file', async () => {

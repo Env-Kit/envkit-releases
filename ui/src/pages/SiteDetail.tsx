@@ -2588,7 +2588,8 @@ function NginxRewriteSection({
                 successMessage: t('siteDetail.rewriteApplied'),
                 global: true,
                 run: async () => {
-                  await envkit.sitesActions.setRewrite(name, { rewrite: tpl, nginx_extra: extra });
+                  // The box is off on the other servers: a stored directive the lint refuses must not block the template.
+                  await envkit.sitesActions.setRewrite(name, isApache || isCaddy ? { rewrite: tpl } : { rewrite: tpl, nginx_extra: extra });
                   stored();
                   tplStored();
                   extraStored();
