@@ -256,6 +256,18 @@ struct StopGate {
     closed: AtomicBool,
 }
 
+/// The file a unit's output goes to, as its last start opened it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OpenedLog {
+    pub file: std::path::PathBuf,
+    pub append: bool,
+    /// Its length at that start: what follows is this run's. 0 once it was emptied
+    /// ([`Supervisor::log_emptied`]).
+    pub from: u64,
+    /// It was emptied since: a part of this run's text is gone.
+    pub emptied: bool,
+}
+
 struct Unit {
     tx: mpsc::Sender<Cmd>,
     status: Arc<Mutex<ServiceStatus>>,
@@ -270,7 +282,7 @@ struct Unit {
     /// It is being removed: a start asked for now would run a program nothing can stop any more.
     removed: AtomicBool,
     /// The log of the unit's last start and whether it was opened for append ([`open_log`]).
-    log: Arc<Mutex<Option<(std::path::PathBuf, bool)>>>,
+    log: Arc<Mutex<Option<OpenedLog>>>,
 }
 
 /// A start its unit has in its queue ([`Supervisor::queue_start`]).
@@ -429,7 +441,22 @@ impl Supervisor {
 
     /// The logs of the units started since the daemon came up: (id, file, opened for append).
     pub fn logs(&self) -> Vec<(String, std::path::PathBuf, bool)> {
-        self.units.read_guard().iter().filter_map(|(id, u)| u.log.guard().clone().map(|(file, append)| (id.clone(), file, append))).collect()
+        self.units.read_guard().iter().filter_map(|(id, u)| u.log.guard().clone().map(|l| (id.clone(), l.file, l.append))).collect()
+    }
+
+    /// The log of a unit's last start.
+    pub(crate) fn run_log(&self, id: &str) -> Option<OpenedLog> {
+        self.units.read_guard().get(id).and_then(|u| u.log.guard().clone())
+    }
+
+    /// The log `file` was emptied while its unit runs: all it holds from now on is this run's.
+    pub(crate) fn log_emptied(&self, file: &std::path::Path) {
+        for u in self.units.read_guard().values() {
+            if let Some(l) = u.log.guard().as_mut().filter(|l| l.file == file) {
+                l.from = 0;
+                l.emptied = true;
+            }
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -696,7 +723,7 @@ struct Worker {
     /// See [`Unit::stop_ms`].
     stop_ms: Arc<AtomicU64>,
     /// See [`Unit::log`].
-    log: Arc<Mutex<Option<(std::path::PathBuf, bool)>>>,
+    log: Arc<Mutex<Option<OpenedLog>>>,
     /// Start requests that came in while a start was already waiting for the service: answered
     /// with the status that start ends in.
     waiting: Vec<oneshot::Sender<ServiceStatus>>,
@@ -857,7 +884,7 @@ impl Worker {
 
     /// What the last start wrote into its log.
     fn start_log(&self) -> String {
-        let file = self.log.guard().as_ref().map(|(f, _)| f.clone());
+        let file = self.log.guard().as_ref().map(|l| l.file.clone());
         file.map(|f| log_since(&f, self.log_from)).unwrap_or_default()
     }
 
@@ -1057,8 +1084,8 @@ impl Worker {
             preflight_admin_port(self.platform.as_ref(), crate::services::web_server::label(&spec.id), engine.admin_port(), &spec.program).await?;
         }
         let (log, append) = open_log(&spec).map_err(|e| format!("open log {}: {e}", spec.log_file.display()))?;
-        *self.log.guard() = Some((spec.log_file.clone(), append));
         let log_start = log.metadata().map(|m| m.len()).unwrap_or(0);
+        *self.log.guard() = Some(OpenedLog { file: spec.log_file.clone(), append, from: log_start, emptied: false });
         self.log_from = log_start;
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = match restricted_launcher(&spec) {
@@ -1690,23 +1717,39 @@ const NO_LOG: u64 = u64::MAX;
 /// The text a log got since byte `from` (all of it when the log was emptied meanwhile). Of a long
 /// one the first and the last 128 KB: what went wrong first, and how it ended.
 pub(crate) fn log_since(path: &std::path::Path, from: u64) -> String {
+    read_since(path, from).map(|(text, _)| text).unwrap_or_default()
+}
+
+/// [`log_since`], and whether that is all of it (false: the middle of a long one was left out).
+fn read_since(path: &std::path::Path, from: u64) -> std::io::Result<(String, bool)> {
     use std::io::{Read, Seek, SeekFrom};
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut f = std::fs::File::open(path)?;
-        const PART: u64 = 128 * 1024;
-        let len = f.metadata()?.len();
-        let from = if len < from { 0 } else { from };
-        f.seek(SeekFrom::Start(from))?;
-        let mut out = vec![];
-        (&mut f).take(PART).read_to_end(&mut out)?;
-        let rest = from + out.len() as u64;
-        if len > rest {
-            f.seek(SeekFrom::Start(rest.max(len.saturating_sub(PART))))?;
-            f.read_to_end(&mut out)?;
+    const PART: u64 = 128 * 1024;
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let from = if len < from { 0 } else { from };
+    f.seek(SeekFrom::Start(from))?;
+    let mut out = vec![];
+    (&mut f).take(PART).read_to_end(&mut out)?;
+    let rest = from + out.len() as u64;
+    let end = rest.max(len.saturating_sub(PART));
+    let whole = end == rest;
+    let mut tail = vec![];
+    if len > rest {
+        f.seek(SeekFrom::Start(end))?;
+        f.read_to_end(&mut tail)?;
+    }
+    if !whole {
+        // Whole lines only on both sides of the gap: two halves would read as one line.
+        if let Some(i) = out.iter().rposition(|b| *b == b'\n') {
+            out.truncate(i);
         }
-        Ok(out)
-    };
-    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+        if let Some(i) = tail.iter().position(|b| *b == b'\n') {
+            tail.drain(..=i);
+        }
+        out.push(b'\n');
+    }
+    out.extend(tail);
+    Ok((String::from_utf8_lossy(&out).into_owned(), whole))
 }
 
 /// The port a dev server says it serves on, when it isn't the one it was given: the last
@@ -1768,6 +1811,24 @@ pub(crate) fn mysql_errors_since(path: &std::path::Path, from: u64, lines: usize
     let text = log_since(path, from);
     let newest: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).collect();
     mysql_log_errors(&newest, lines)
+}
+
+/// What a MySQL or MariaDB server that runs but drops its connections logged since its start: its
+/// errors, and why it gave up on the newest connection ("Aborted connection 12 to db: … (Got an
+/// error reading communication packets)": only the reason, the rest names the user's database and
+/// account). A quiet log is said too: then something else ended the connection. One that can't be
+/// read, was read only in part or was emptied meanwhile is never just called quiet.
+pub(crate) fn mysql_drop_diag(log: &OpenedLog) -> String {
+    let (text, whole) = match read_since(&log.file, log.from) {
+        Ok(read) => read,
+        Err(e) => return format!("its log could not be read ({})", e.kind()),
+    };
+    let newest: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).collect();
+    let errors = mysql_log_errors(&newest, 4).unwrap_or_else(|| "no errors".to_string());
+    let part = if whole { "" } else { " (only its first and last 128 KB)" };
+    let aborted = newest.iter().filter(|l| l.contains("Aborted connection ")).find_map(|l| l.trim_end().strip_suffix(')')?.rsplit_once('(').map(|(_, why)| why));
+    let since = if log.emptied { "it was emptied" } else { "its start" };
+    format!("log since {since}{part}: {errors}{}", aborted.map(|why| format!("; last aborted connection: {why}")).unwrap_or_default())
 }
 
 /// What a MySQL or MariaDB log says went wrong: its `[ERROR]` lines without the time and the
@@ -2082,6 +2143,40 @@ mod log_tail_tests {
 
     /// MariaDB 11.8.10 with an option it doesn't know in my.ini. The
     /// start was "Failed" with four notes and the cause after them, past where the window cuts.
+    #[test]
+    fn a_server_that_drops_connections_is_quoted_without_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("mysql-error.log");
+        std::fs::write(&log, "2026-12-30  9:00:00 0 [ERROR] InnoDB: an older run\n").unwrap();
+        let mut opened = super::OpenedLog { file: log.clone(), append: true, from: std::fs::metadata(&log).unwrap().len(), emptied: false };
+        assert_eq!(super::mysql_drop_diag(&opened), "log since its start: no errors");
+        let more = "2026-12-31  9:00:00 0 [Note] ready for connections.\n\
+            2026-12-31  9:00:01 0 [ERROR] InnoDB: The table is full\n\
+            2026-12-31  9:00:02 7 [Warning] Aborted connection 7 to db: 'shop' user: 'me' host: 'localhost' (Got an error reading communication packets)\n";
+        let mut all = std::fs::read_to_string(&log).unwrap();
+        all.push_str(more);
+        std::fs::write(&log, all).unwrap();
+        let said = super::mysql_drop_diag(&opened);
+        assert_eq!(said, "log since its start: [ERROR] InnoDB: The table is full; last aborted connection: Got an error reading communication packets");
+
+        // Too long to read whole: "no errors" is only said of the parts that were read.
+        std::fs::write(&log, "2026-12-31  9:00:00 0 [Note] a note\n".repeat(10_000)).unwrap();
+        opened.from = 0;
+        assert_eq!(super::mysql_drop_diag(&opened), "log since its start (only its first and last 128 KB): no errors");
+        // An error cut by the end of the first part is not joined to a line of the last one.
+        let start = "x".repeat(128 * 1024 - 20) + "\n";
+        std::fs::write(&log, format!("{start}0 [ERROR] InnoDB: original cause\n{}", "0 [Note] tail message\n".repeat(20_000))).unwrap();
+        let (text, whole) = super::read_since(&log, 0).unwrap();
+        assert!(!whole && text.lines().skip(1).all(|l| l == "0 [Note] tail message"), "whole lines only");
+        // Emptied meanwhile: what was there before is not vouched for.
+        std::fs::write(&log, "").unwrap();
+        opened.emptied = true;
+        assert_eq!(super::mysql_drop_diag(&opened), "log since it was emptied: no errors");
+        // Not read at all: unknown, not quiet.
+        let gone = super::mysql_drop_diag(&super::OpenedLog { file: tmp.path().join("gone.log"), ..opened });
+        assert!(gone.starts_with("its log could not be read (") && !gone.contains("no errors"), "{gone}");
+    }
+
     #[test]
     fn a_mysql_log_is_quoted_by_its_errors() {
         let d = tempfile::tempdir().unwrap();
@@ -2600,6 +2695,16 @@ mod ready_tests {
         assert_eq!(f.sup.logs(), vec![], "never started: nobody writes to it");
         f.sup.start("svc").await.unwrap();
         assert_eq!(f.sup.logs(), vec![("svc".to_string(), f._dir.path().join("svc.log"), true)]);
+        let at = |from, emptied| Some(OpenedLog { file: f._dir.path().join("svc.log"), append: true, from, emptied });
+        assert_eq!(f.sup.run_log("svc"), at(0, false), "its first start began an empty log");
+        // Emptied while it runs: the old start's place says nothing about the new text.
+        let file = f._dir.path().join("svc.log");
+        let set = |from| f.sup.unit("svc").unwrap().log.guard().as_mut().unwrap().from = from;
+        set(40);
+        f.sup.log_emptied(&f._dir.path().join("other.log"));
+        assert_eq!(f.sup.run_log("svc"), at(40, false));
+        f.sup.log_emptied(&file);
+        assert_eq!(f.sup.run_log("svc"), at(0, true));
     }
 
     /// Redis for Windows is an msys2 program: its runtime took an append-only log handle for one it

@@ -229,13 +229,23 @@ fn not_created_yet(dir: &Path, extra: &[Extra], name: &str) -> bool {
     matches!(std::fs::symlink_metadata(&p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// Clear every listed log; one a running service locks is skipped, not fatal.
-pub fn clear_all(dir: &Path, extra: &[Extra]) -> Result<Value, String> {
+/// Clear every listed log; one a running service locks is skipped, not fatal. `emptied` is told
+/// the file of each one that was cleared.
+pub fn clear_all(dir: &Path, extra: &[Extra], emptied: &dyn Fn(&Path)) -> Result<Value, String> {
     let (mut cleared, mut skipped) = (0, 0);
     for l in list(dir, extra)?.as_array().into_iter().flatten() {
-        match l["name"].as_str().map(|n| clear(dir, extra, n)) {
-            Some(Ok(_)) => cleared += 1,
-            _ => skipped += 1,
+        let Some(name) = l["name"].as_str() else {
+            skipped += 1;
+            continue;
+        };
+        match clear(dir, extra, name) {
+            Ok(_) => {
+                cleared += 1;
+                if let Ok(p) = resolve(dir, extra, name) {
+                    emptied(&p);
+                }
+            }
+            Err(_) => skipped += 1,
         }
     }
     Ok(json!({ "cleared": cleared, "skipped": skipped }))
@@ -947,7 +957,13 @@ mod tests {
         for n in ["a.log", "b.log"] {
             std::fs::write(d.path().join(n), "x\n").unwrap();
         }
-        assert_eq!(clear_all(d.path(), &[]).unwrap(), json!({ "cleared": 2, "skipped": 0 }));
+        let told = std::cell::Cell::new(0);
+        let emptied = |p: &Path| {
+            assert_eq!(std::fs::metadata(p).unwrap().len(), 0);
+            told.set(told.get() + 1);
+        };
+        assert_eq!(clear_all(d.path(), &[], &emptied).unwrap(), json!({ "cleared": 2, "skipped": 0 }));
+        assert_eq!(told.get(), 2, "each emptied file is told");
         assert_eq!(std::fs::metadata(d.path().join("b.log")).unwrap().len(), 0);
         delete(d.path(), &[], "a.log").unwrap();
         assert!(!d.path().join("a.log").exists());
