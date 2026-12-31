@@ -2602,8 +2602,10 @@ fn lost_server(err: &str) -> bool {
 /// What a [`lost_server`] error becomes: `running` is asked again over `wait`, and a server that
 /// no longer counts as running gets the answer of one that wasn't running at all (the page asked
 /// while it was being stopped or restarted). One that still counts as running keeps the client's
-/// error, with whether its port answers: that is a real fault and stays reported.
-pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running: impl Fn() -> bool, wait: std::time::Duration) -> String {
+/// error, with whether its port answers: that is a real fault and stays reported. `log`: a MySQL
+/// or MariaDB server's, from its last start; what it says goes along, for the client only knows
+/// that the connection ended.
+pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running: impl Fn() -> bool, wait: std::time::Duration, log: Option<(PathBuf, u64)>) -> String {
     let until = std::time::Instant::now() + wait;
     loop {
         if !running() {
@@ -2619,8 +2621,13 @@ pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running
     if err.contains("\n[diag] socketFile=") {
         return err;
     }
-    let answers = tokio::task::spawn_blocking(move || crate::base::loopback::connect((std::net::Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(500)).is_ok()).await.unwrap_or(false);
-    format!("{err}\n[diag] {id} still counts as running; 127.0.0.1:{port} {}", if answers { "answers" } else { "refuses connections" })
+    // (The log first: the probe is a connection the server gives up on too.)
+    let look = move || {
+        let said = log.map(|(path, from)| format!("; {}", crate::services::supervisor::mysql_drop_diag(&path, from))).unwrap_or_default();
+        (crate::base::loopback::connect((std::net::Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(500)).is_ok(), said)
+    };
+    let (answers, said) = tokio::task::spawn_blocking(look).await.unwrap_or_default();
+    format!("{err}\n[diag] {id} still counts as running; 127.0.0.1:{port} {}{said}", if answers { "answers" } else { "refuses connections" })
 }
 
 /// What [`Engine::restart_if_running`]'s restart means for the change that asked for it: one
@@ -17351,7 +17358,8 @@ Last check: {why}"));
         match r {
             Err(e) if lost_server(&e) => {
                 let running = || self.supervisor.status(id).map(|s| s.state) == Some(State::Running);
-                Err(server_gone_answer(id, port, e, running, std::time::Duration::from_secs(2)).await)
+                let log = (id == "mariadb" || id.starts_with("mysql-")).then(|| self.supervisor.run_log(id)).flatten();
+                Err(server_gone_answer(id, port, e, running, std::time::Duration::from_secs(2), log).await)
             }
             r => r,
         }
@@ -19499,25 +19507,32 @@ mod tests {
         // Stopped a moment after the failure: the plain answer, which is not reported.
         let calls = std::sync::atomic::AtomicU32::new(0);
         let stopping = || calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 1;
-        let m = super::server_gone_answer("postgres", 1, lost[0].to_string(), stopping, wait).await;
+        let m = super::server_gone_answer("postgres", 1, lost[0].to_string(), stopping, wait, None).await;
         assert_eq!(m, "postgres is not running; start it first");
         assert!(crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:listUsers': Error: {m}")));
         // Still counted as running: the client's error stays, with what the port did.
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let m = super::server_gone_answer("mariadb", port, lost[2].to_string(), || true, wait).await;
+        let m = super::server_gone_answer("mariadb", port, lost[2].to_string(), || true, wait, None).await;
         assert!(m.starts_with(lost[2]) && m.ends_with(&format!("[diag] mariadb still counts as running; 127.0.0.1:{port} refuses connections")), "{m}");
         assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:listUsers': Error: {m}")));
         // Reset during the TLS handshake: the same two answers.
-        assert_eq!(super::server_gone_answer("mariadb", port, lost[4].to_string(), || false, wait).await, "mariadb is not running; start it first");
-        let m = super::server_gone_answer("mariadb", port, lost[4].to_string(), || true, wait).await;
+        assert_eq!(super::server_gone_answer("mariadb", port, lost[4].to_string(), || false, wait, None).await, "mariadb is not running; start it first");
+        let m = super::server_gone_answer("mariadb", port, lost[4].to_string(), || true, wait, None).await;
         assert!(m.starts_with(lost[4]) && m.contains("[diag] mariadb still counts as running"), "{m}");
         assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:list': Error: {m}")));
+        // With the server's log: what it wrote goes along, on the same [diag] line.
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("mysql-error.log");
+        std::fs::write(&log, "2026-12-31  9:00:01 0 [ERROR] InnoDB: The table is full\n").unwrap();
+        let m = super::server_gone_answer("mariadb", port, lost[5].to_string(), || true, wait, Some((log, 0))).await;
+        assert_eq!(m, format!("{}\n[diag] mariadb still counts as running; 127.0.0.1:{port} refuses connections; log since its start: [ERROR] InnoDB: The table is full", lost[5]));
+        assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:listUsers': Error: {m}")));
         // The macOS socket case already carries db::client_error's note and [diag]: kept as is,
         // no second [diag] line.
         let sock = "ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/x/run/mysqld.sock' (61)\n\nMySQL counts as running, but its socket doesn't answer. Restart it (Services → MySQL); if that doesn't help, its error log is on the Logs page.\n[diag] socketFile=exists; tcp3306=refused";
         assert!(super::lost_server(sock));
-        assert_eq!(super::server_gone_answer("mariadb", port, sock.to_string(), || true, wait).await, sock);
-        assert_eq!(super::server_gone_answer("mariadb", port, sock.to_string(), || false, wait).await, "mariadb is not running; start it first");
+        assert_eq!(super::server_gone_answer("mariadb", port, sock.to_string(), || true, wait, None).await, sock);
+        assert_eq!(super::server_gone_answer("mariadb", port, sock.to_string(), || false, wait, None).await, "mariadb is not running; start it first");
     }
 
     #[test]

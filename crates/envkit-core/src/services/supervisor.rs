@@ -256,6 +256,15 @@ struct StopGate {
     closed: AtomicBool,
 }
 
+/// The file a unit's output goes to, as its last start opened it.
+#[derive(Clone)]
+struct OpenedLog {
+    file: std::path::PathBuf,
+    append: bool,
+    /// Its length at that start: what follows is this run's.
+    from: u64,
+}
+
 struct Unit {
     tx: mpsc::Sender<Cmd>,
     status: Arc<Mutex<ServiceStatus>>,
@@ -270,7 +279,7 @@ struct Unit {
     /// It is being removed: a start asked for now would run a program nothing can stop any more.
     removed: AtomicBool,
     /// The log of the unit's last start and whether it was opened for append ([`open_log`]).
-    log: Arc<Mutex<Option<(std::path::PathBuf, bool)>>>,
+    log: Arc<Mutex<Option<OpenedLog>>>,
 }
 
 /// A start its unit has in its queue ([`Supervisor::queue_start`]).
@@ -429,7 +438,12 @@ impl Supervisor {
 
     /// The logs of the units started since the daemon came up: (id, file, opened for append).
     pub fn logs(&self) -> Vec<(String, std::path::PathBuf, bool)> {
-        self.units.read_guard().iter().filter_map(|(id, u)| u.log.guard().clone().map(|(file, append)| (id.clone(), file, append))).collect()
+        self.units.read_guard().iter().filter_map(|(id, u)| u.log.guard().clone().map(|l| (id.clone(), l.file, l.append))).collect()
+    }
+
+    /// The log of a unit's last start, and the byte that start began at.
+    pub(crate) fn run_log(&self, id: &str) -> Option<(std::path::PathBuf, u64)> {
+        self.units.read_guard().get(id).and_then(|u| u.log.guard().clone()).map(|l| (l.file, l.from))
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -696,7 +710,7 @@ struct Worker {
     /// See [`Unit::stop_ms`].
     stop_ms: Arc<AtomicU64>,
     /// See [`Unit::log`].
-    log: Arc<Mutex<Option<(std::path::PathBuf, bool)>>>,
+    log: Arc<Mutex<Option<OpenedLog>>>,
     /// Start requests that came in while a start was already waiting for the service: answered
     /// with the status that start ends in.
     waiting: Vec<oneshot::Sender<ServiceStatus>>,
@@ -857,7 +871,7 @@ impl Worker {
 
     /// What the last start wrote into its log.
     fn start_log(&self) -> String {
-        let file = self.log.guard().as_ref().map(|(f, _)| f.clone());
+        let file = self.log.guard().as_ref().map(|l| l.file.clone());
         file.map(|f| log_since(&f, self.log_from)).unwrap_or_default()
     }
 
@@ -1057,8 +1071,8 @@ impl Worker {
             preflight_admin_port(self.platform.as_ref(), crate::services::web_server::label(&spec.id), engine.admin_port(), &spec.program).await?;
         }
         let (log, append) = open_log(&spec).map_err(|e| format!("open log {}: {e}", spec.log_file.display()))?;
-        *self.log.guard() = Some((spec.log_file.clone(), append));
         let log_start = log.metadata().map(|m| m.len()).unwrap_or(0);
+        *self.log.guard() = Some(OpenedLog { file: spec.log_file.clone(), append, from: log_start });
         self.log_from = log_start;
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = match restricted_launcher(&spec) {
@@ -1770,6 +1784,18 @@ pub(crate) fn mysql_errors_since(path: &std::path::Path, from: u64, lines: usize
     mysql_log_errors(&newest, lines)
 }
 
+/// What a MySQL or MariaDB server that runs but drops its connections logged since byte `from`: its
+/// errors, and why it gave up on the newest connection ("Aborted connection 12 to db: … (Got an
+/// error reading communication packets)": only the reason, the rest names the user's database and
+/// account). A quiet log is said too: then something else ended the connection.
+pub(crate) fn mysql_drop_diag(path: &std::path::Path, from: u64) -> String {
+    let text = log_since(path, from);
+    let newest: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).collect();
+    let errors = mysql_log_errors(&newest, 4).unwrap_or_else(|| "no errors".to_string());
+    let aborted = newest.iter().filter(|l| l.contains("Aborted connection ")).find_map(|l| l.trim_end().strip_suffix(')')?.rsplit_once('(').map(|(_, why)| why));
+    format!("log since its start: {errors}{}", aborted.map(|why| format!("; last aborted connection: {why}")).unwrap_or_default())
+}
+
 /// What a MySQL or MariaDB log says went wrong: its `[ERROR]` lines without the time and the
 /// program's folder, at most `lines` (the first ones, where the cause is, and the last two). The
 /// notes around them pushed the cause out of what the window shows. `newest` is newest first. None
@@ -2082,6 +2108,23 @@ mod log_tail_tests {
 
     /// MariaDB 11.8.10 with an option it doesn't know in my.ini. The
     /// start was "Failed" with four notes and the cause after them, past where the window cuts.
+    #[test]
+    fn a_server_that_drops_connections_is_quoted_without_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("mysql-error.log");
+        std::fs::write(&log, "2026-12-30  9:00:00 0 [ERROR] InnoDB: an older run\n").unwrap();
+        let from = std::fs::metadata(&log).unwrap().len();
+        assert_eq!(super::mysql_drop_diag(&log, from), "log since its start: no errors");
+        let more = "2026-12-31  9:00:00 0 [Note] ready for connections.\n\
+            2026-12-31  9:00:01 0 [ERROR] InnoDB: The table is full\n\
+            2026-12-31  9:00:02 7 [Warning] Aborted connection 7 to db: 'shop' user: 'me' host: 'localhost' (Got an error reading communication packets)\n";
+        let mut all = std::fs::read_to_string(&log).unwrap();
+        all.push_str(more);
+        std::fs::write(&log, all).unwrap();
+        let said = super::mysql_drop_diag(&log, from);
+        assert_eq!(said, "log since its start: [ERROR] InnoDB: The table is full; last aborted connection: Got an error reading communication packets");
+    }
+
     #[test]
     fn a_mysql_log_is_quoted_by_its_errors() {
         let d = tempfile::tempdir().unwrap();
@@ -2600,6 +2643,7 @@ mod ready_tests {
         assert_eq!(f.sup.logs(), vec![], "never started: nobody writes to it");
         f.sup.start("svc").await.unwrap();
         assert_eq!(f.sup.logs(), vec![("svc".to_string(), f._dir.path().join("svc.log"), true)]);
+        assert_eq!(f.sup.run_log("svc"), Some((f._dir.path().join("svc.log"), 0)), "its first start began an empty log");
     }
 
     /// Redis for Windows is an msys2 program: its runtime took an append-only log handle for one it
