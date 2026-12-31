@@ -47,19 +47,23 @@ vi.mock('@/lib/store', async (original) => ({
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter, Route, Routes } = await import('react-router-dom');
 const { SiteDetail } = await import('@/pages/SiteDetail');
+const { hasUnsavedEdits } = await import('@/lib/dirty-guard');
 
 let page: MiniElement;
 let root: ReturnType<typeof createRoot>;
 const button = (label: string) => elementsIn(page).find((e) => e.tagName === 'BUTTON' && e.textContent.includes(label))!;
 const click = (label: string) => act(async () => void (propsOf(button(label)).onClick as () => void)());
 const templates = () => h.lists.get('siteDetail.rewriteTemplateAria') as List;
-const open = async (server: string, site: object = {}) => {
+const draw = async (server: string, site: object = {}) => {
   Object.assign(h, { server, site: { name: 'shop', hostname: 'shop.test', aliases: [], url: 'https://shop.test', root: 'C:/p/shop', framework: 'generic', enabled: true, ...site } });
   await act(async () =>
     root.render(
       createElement(MemoryRouter, { initialEntries: ['/sites/shop'] }, createElement(Routes, null, createElement(Route, { path: '/sites/:name', element: createElement(SiteDetail) }))),
     ),
   );
+};
+const open = async (server: string, site: object = {}) => {
+  await draw(server, site);
   await click('siteDetail.tabRewrites');
 };
 
@@ -93,4 +97,17 @@ it('keeps the template off on Apache while the site has its own config file', as
   await open('apache', { custom_config: true });
   expect(templates().disabled).toBe(true);
   expect(propsOf(button('siteDetail.saveAndApply')).disabled).toBe(true);
+});
+
+it('still counts directives as unsaved when the server changed before the save', async () => {
+  await open('nginx');
+  const box = elementsIn(page).find((e) => e.tagName === 'TEXTAREA')!;
+  await act(async () => void (propsOf(box).onChange as (e: unknown) => void)({ target: { value: 'add_header X-Test 1;' } }));
+  await draw('caddy');
+  await click('siteDetail.saveAndApply');
+  expect(h.saved).toEqual([['shop', { rewrite: 'laravel' }]]);
+  expect(hasUnsavedEdits()).toBe(true);
+  await draw('nginx');
+  await click('siteDetail.saveAndApply');
+  expect(hasUnsavedEdits()).toBe(false);
 });
