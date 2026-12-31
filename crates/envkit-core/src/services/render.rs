@@ -527,12 +527,21 @@ pub fn rewrite_try_files(site: &Site) -> &'static str {
     }
 }
 
+/// `autoindex on` anywhere in the directives, comments left out.
+fn turns_on_autoindex(directives: &str) -> bool {
+    let words: Vec<&str> = directives
+        .lines()
+        .flat_map(|l| l.split(|c: char| c.is_whitespace() || ";{}".contains(c)).filter(|w| !w.is_empty()).take_while(|w| !w.starts_with('#')))
+        .collect();
+    words.windows(2).any(|w| w[0] == "autoindex" && w[1].eq_ignore_ascii_case("on"))
+}
+
 /// An address of the app that is also a folder on the disk (a route `/web` next to
 /// `public/web/assets`): `$uri/` finds the folder, and without an index file in it nginx answers
 /// 403. The front controller comes last in the index list, as Caddy does it. Not when the site's
 /// own nginx directives list folders: an index that is always there would replace the listing.
 fn front_controller_index(site: &Site, block: &str) -> String {
-    let lists_folders = site.nginx_extra.as_deref().is_some_and(|e| e.contains("autoindex"));
+    let lists_folders = site.nginx_extra.as_deref().is_some_and(turns_on_autoindex);
     if lists_folders || !rewrite_try_files(site).ends_with(" /index.php?$query_string;") {
         return block.to_string();
     }
@@ -1095,7 +1104,13 @@ mod tests {
             nginx_main(&cfg, &data).unwrap()
         };
         let both = "        index index.php index.html index.htm;\n        index /index.php;\n";
-        for (rewrite, extra) in [(None, None), (Some("laravel"), None), (None, Some("index home.php;"))] {
+        for (rewrite, extra) in [
+            (None, None),
+            (Some("laravel"), None),
+            (None, Some("index home.php;")),
+            (None, Some("autoindex off;")),
+            (None, Some("# autoindex on;\nindex home.php; # autoindex on;")),
+        ] {
             let s = out(rewrite, extra);
             assert!(s.contains(both), "{rewrite:?} {extra:?}: {s}");
         }
@@ -1106,6 +1121,7 @@ mod tests {
             (Some("thinkphp"), None),
             (Some("phpbb"), None),
             (None, Some("location /files/ { autoindex on; }")),
+            (None, Some("# the lists\nautoindex\n  on; # for all")),
         ] {
             let s = out(rewrite, extra);
             assert!(!s.contains("index /index.php;"), "{rewrite:?} {extra:?}: {s}");
