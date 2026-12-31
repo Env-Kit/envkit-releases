@@ -762,7 +762,9 @@ function SshSectionBody({ mode }: { mode: 'main' | 'window' }) {
 
   // The front tab's highlight glides between tabs; a tab opened while the page shows grows in.
   const stripRef = useRef<HTMLDivElement>(null);
-  const glide = useSlidingIndicator(stripRef, '[aria-selected="true"]', [frontGroup?.id, shown.length]);
+  // Measured again when anything moves a tab: the order (envkitd's list can differ from ours), a name, a pane count.
+  const stripKey = JSON.stringify(shown.map((g) => [g.id, views[g.focus] && tabTitle(snap, views[g.focus]), panes(g.tree).length]));
+  const glide = useSlidingIndicator(stripRef, '[aria-selected="true"]', [frontGroup?.id, stripKey]);
   // tab -> when this view first saw it (0: already there on mount, never animated).
   const seen = useRef<Map<string, number> | null>(null);
   if (seen.current === null) seen.current = new Map(tabs.map((x) => [x.tab, 0]));
