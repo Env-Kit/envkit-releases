@@ -18,6 +18,7 @@ import { FrameworkLogo } from '@/components/FrameworkLogo';
 import { NewProjectPicker, type NewProjectChoice } from '@/components/NewProjectPicker';
 import { SiteIcon } from '@/components/SiteIcon';
 import { SiteAsleepControls, SiteAwakeUntil, SiteUsagePill } from '@/components/SiteUsagePill';
+import { SLEEP_MENU_FEATURE_ID, useSleepMenuItems } from '@/components/site-sleep-menu';
 import { SiteDevControl, useShowDevOutput } from '@/components/SiteDevControl';
 import { SiteRefusedControls } from '@/components/SiteRefused';
 import { PARKED_START_FEATURE, SiteNotStartedControls } from '@/components/SiteStart';
@@ -126,6 +127,8 @@ const SiteCard = memo(function SiteCard({
   onRemove,
   onDuplicate,
   duplicateNew = false,
+  sleepNew = false,
+  onSleepUsed,
   usage,
   onUsageChanged,
   dev,
@@ -153,6 +156,9 @@ const SiteCard = memo(function SiteCard({
   onDuplicate?: (site: Site) => void;
   /** The menu item carries the "new" dot (feat-site-clone, not seen yet). */
   duplicateNew?: boolean;
+  /** "Put to sleep" in the menu carries the "new" dot. */
+  sleepNew?: boolean;
+  onSleepUsed: () => void;
   /** Live background-process usage (Site Sleep); a stable object per unchanged reading. */
   usage?: SiteUsageReport;
   /** Re-read usage right away (after sleep/wake). */
@@ -190,6 +196,7 @@ const SiteCard = memo(function SiteCard({
   const { refresh } = useStore();
   const navigate = useNavigate();
   const showDevOutput = useShowDevOutput();
+  const sleepMenuItems = useSleepMenuItems();
   const url = siteUrl(site);
   // #154: the first line of the site's notes, at a glance (full text on hover).
   const notesPreview = siteNotesPreview(site.notes);
@@ -538,6 +545,8 @@ const SiteCard = memo(function SiteCard({
                       }),
                   },
                 ]),
+            // The usage pill has it too, but only while something runs in the background.
+            ...sleepMenuItems(site, { isNew: sleepNew, onUsed: onSleepUsed, onChanged: onUsageChanged }),
             // Enable/disable lived only in Site → Configuration, so users read it
             // as missing for linked sites; every registered site supports it.
             {
@@ -1159,6 +1168,7 @@ export function Sites() {
   // Sites → ⋯ → Duplicate… (new app only); the dot goes once the dialog has been opened.
   const [cloneTarget, setCloneTarget] = useState<Site | null>(null);
   const cloneFeature = useSeenFeature('feat-site-clone');
+  const sleepFeature = useSeenFeature(SLEEP_MENU_FEATURE_ID);
   const markCloneSeen = cloneFeature.markSeen;
   const onDuplicate = useCallback(
     (site: Site) => {
@@ -2223,7 +2233,7 @@ export function Sites() {
         <SortableGrid className={SITE_GRID} names={grouped.ungrouped.map((x) => x.name)} enabled={canDrag} onMove={moveIn(grouped.ungrouped)}>
           {grouped.ungrouped.map((site) => (
             <Fragment key={site.name}>
-              <SiteCard site={site} defaultPhp={defaultPhp} onCopied={setCopied} onMove={onMove} onRemove={onRemove} onDuplicate={canDuplicate ? onDuplicate : undefined} duplicateNew={!cloneFeature.seen} usage={usage?.[site.name]} onUsageChanged={onUsageChanged} dev={devStatus?.[site.name]} onDevChanged={onDevChanged} devNew={site.name === devNewSite} onDevUsed={devMarker.markSeen} parkedNew={site.name === parkedNewSite} onParkedUsed={parkedMarker.markSeen} terminalNew={site.name === termNewSite} onTerminalUsed={termMarker.markSeen} now={clockFor(site)} share={shares.get(site.name)} hidden={hiddenItems.sites.has(site.name)} onHide={onHide} drag={dragProp} menuExtras={menuExtras} />
+              <SiteCard site={site} defaultPhp={defaultPhp} onCopied={setCopied} onMove={onMove} onRemove={onRemove} onDuplicate={canDuplicate ? onDuplicate : undefined} duplicateNew={!cloneFeature.seen} sleepNew={!sleepFeature.seen} onSleepUsed={sleepFeature.markSeen} usage={usage?.[site.name]} onUsageChanged={onUsageChanged} dev={devStatus?.[site.name]} onDevChanged={onDevChanged} devNew={site.name === devNewSite} onDevUsed={devMarker.markSeen} parkedNew={site.name === parkedNewSite} onParkedUsed={parkedMarker.markSeen} terminalNew={site.name === termNewSite} onTerminalUsed={termMarker.markSeen} now={clockFor(site)} share={shares.get(site.name)} hidden={hiddenItems.sites.has(site.name)} onHide={onHide} drag={dragProp} menuExtras={menuExtras} />
             </Fragment>
           ))}
         </SortableGrid>
@@ -2241,7 +2251,7 @@ export function Sites() {
               <SortableGrid className={SITE_GRID} names={g.sites.map((x) => x.name)} enabled={canDrag} onMove={moveIn(g.sites)}>
                 {g.sites.map((site) => (
                   <Fragment key={site.name}>
-                    <SiteCard site={site} defaultPhp={defaultPhp} onCopied={setCopied} onMove={onMove} onRemove={onRemove} onDuplicate={canDuplicate ? onDuplicate : undefined} duplicateNew={!cloneFeature.seen} usage={usage?.[site.name]} onUsageChanged={onUsageChanged} dev={devStatus?.[site.name]} onDevChanged={onDevChanged} devNew={site.name === devNewSite} onDevUsed={devMarker.markSeen} parkedNew={site.name === parkedNewSite} onParkedUsed={parkedMarker.markSeen} terminalNew={site.name === termNewSite} onTerminalUsed={termMarker.markSeen} now={clockFor(site)} share={shares.get(site.name)} hidden={hiddenItems.sites.has(site.name)} onHide={onHide} drag={dragProp} menuExtras={menuExtras} />
+                    <SiteCard site={site} defaultPhp={defaultPhp} onCopied={setCopied} onMove={onMove} onRemove={onRemove} onDuplicate={canDuplicate ? onDuplicate : undefined} duplicateNew={!cloneFeature.seen} sleepNew={!sleepFeature.seen} onSleepUsed={sleepFeature.markSeen} usage={usage?.[site.name]} onUsageChanged={onUsageChanged} dev={devStatus?.[site.name]} onDevChanged={onDevChanged} devNew={site.name === devNewSite} onDevUsed={devMarker.markSeen} parkedNew={site.name === parkedNewSite} onParkedUsed={parkedMarker.markSeen} terminalNew={site.name === termNewSite} onTerminalUsed={termMarker.markSeen} now={clockFor(site)} share={shares.get(site.name)} hidden={hiddenItems.sites.has(site.name)} onHide={onHide} drag={dragProp} menuExtras={menuExtras} />
                   </Fragment>
                 ))}
               </SortableGrid>
@@ -2257,7 +2267,7 @@ export function Sites() {
               <SortableGrid className={SITE_GRID} names={grouped.ungrouped.map((x) => x.name)} enabled={canDrag} onMove={moveIn(grouped.ungrouped)}>
                 {grouped.ungrouped.map((site) => (
                   <Fragment key={site.name}>
-                    <SiteCard site={site} defaultPhp={defaultPhp} onCopied={setCopied} onMove={onMove} onRemove={onRemove} onDuplicate={canDuplicate ? onDuplicate : undefined} duplicateNew={!cloneFeature.seen} usage={usage?.[site.name]} onUsageChanged={onUsageChanged} dev={devStatus?.[site.name]} onDevChanged={onDevChanged} devNew={site.name === devNewSite} onDevUsed={devMarker.markSeen} parkedNew={site.name === parkedNewSite} onParkedUsed={parkedMarker.markSeen} terminalNew={site.name === termNewSite} onTerminalUsed={termMarker.markSeen} now={clockFor(site)} share={shares.get(site.name)} hidden={hiddenItems.sites.has(site.name)} onHide={onHide} drag={dragProp} menuExtras={menuExtras} />
+                    <SiteCard site={site} defaultPhp={defaultPhp} onCopied={setCopied} onMove={onMove} onRemove={onRemove} onDuplicate={canDuplicate ? onDuplicate : undefined} duplicateNew={!cloneFeature.seen} sleepNew={!sleepFeature.seen} onSleepUsed={sleepFeature.markSeen} usage={usage?.[site.name]} onUsageChanged={onUsageChanged} dev={devStatus?.[site.name]} onDevChanged={onDevChanged} devNew={site.name === devNewSite} onDevUsed={devMarker.markSeen} parkedNew={site.name === parkedNewSite} onParkedUsed={parkedMarker.markSeen} terminalNew={site.name === termNewSite} onTerminalUsed={termMarker.markSeen} now={clockFor(site)} share={shares.get(site.name)} hidden={hiddenItems.sites.has(site.name)} onHide={onHide} drag={dragProp} menuExtras={menuExtras} />
                   </Fragment>
                 ))}
               </SortableGrid>

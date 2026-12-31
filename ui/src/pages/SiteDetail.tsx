@@ -37,6 +37,7 @@ import { SiteGroupModal } from '@/components/SiteGroupModal';
 import { RemoveSiteModal } from '@/components/RemoveSiteModal';
 import { CloneSiteModal } from '@/components/CloneSiteModal';
 import { SiteAsleepControls, SiteAwakeUntil, siteWakeKey } from '@/components/SiteUsagePill';
+import { SLEEP_MENU_FEATURE_ID, useSleepMenuItems } from '@/components/site-sleep-menu';
 import { useMinuteNow } from '@/lib/site-usage';
 import { sleepFocus } from '@/lib/sleep-focus';
 import { coerceWebServer, isCaddyFamily, webServerLabel } from '../../../shared/web-server';
@@ -237,6 +238,8 @@ function SiteDetailPage({ name }: { name: string }) {
   // ⋯ → Duplicate… (new app only); the dot goes once the dialog has been opened.
   const [cloneOpen, setCloneOpen] = useState(false);
   const cloneSeen = useSeenFeature('feat-site-clone');
+  const sleepSeen = useSeenFeature(SLEEP_MENU_FEATURE_ID);
+  const sleepMenuItems = useSleepMenuItems();
   /** Bumped after Prepare CodeIgniter so the .env editor re-reads a just-created file. */
   const [envReload, setEnvReload] = useState(0);
 
@@ -372,6 +375,8 @@ function SiteDetailPage({ name }: { name: string }) {
         },
         {
           detail: (d) => {
+            // Wake mounts with this: a slow read must not have cost it the focus it was promised.
+            if (d.asleep) sleepFocus.touch(name, 'wake');
             setDetail(d);
             setNotFound(false);
             setLoadError(null);
@@ -1030,6 +1035,7 @@ function SiteDetailPage({ name }: { name: string }) {
                   items={[
                     { id: 'copy-url', label: t('sites.copyUrl'), icon: 'copy', onSelect: () => void copyUrl() },
                     ...(refused ? [] : [{ id: 'lan', label: t('siteDetail.hero.lan'), icon: 'language' as const, onSelect: () => setLanOpen(true) }]),
+                    ...sleepMenuItems(detail, { isNew: !sleepSeen.seen, onUsed: sleepSeen.markSeen, onSlept: () => void load() }),
                     ...(envkit.siteClone && !isProxy && !refused
                       ? [
                           {
