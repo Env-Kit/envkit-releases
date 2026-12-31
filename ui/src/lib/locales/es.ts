@@ -4199,6 +4199,14 @@ export default {
       phpReminderDefaultNoReq: "Este sitio usa el PHP predeterminado {{version}} (sin fijar). Si este proyecto necesita otra versión de PHP, fija una arriba.",
       phpDefault: 'Predeterminada (PHP global)',
       phpMissing: 'PHP {{version}} no está instalado, así que este sitio usa el predeterminado, PHP {{fallback}}. Elige otra versión o vuelve a instalarla en Servicios → PHP.',
+      phpFile: {
+        asks: 'El archivo .php-version del proyecto pide PHP {{asks}}, pero este sitio está configurado con PHP {{runs}}.',
+        use: 'Usar PHP {{version}}',
+        asksMissing: 'El archivo .php-version del proyecto pide PHP {{asks}}, que no está instalado. Este sitio está configurado con PHP {{runs}}.',
+        used: '{{site}} está configurado con PHP {{version}}, como pide su archivo .php-version.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} debería usar PHP {{version}}, como pide su archivo .php-version, pero ha fallado. Revisa PHP {{version}} en Servicios → PHP. El motivo: {{error}}',
+      },
       nodeVersionLabel: 'Versión de Node',
       nodeVersionAria: 'Versión de Node del sitio',
       nodeDefault: 'Predeterminada',
@@ -4402,6 +4410,20 @@ export default {
       phpNoDefault: 'Sin PHP predeterminado: ninguna de las versiones instaladas pudo arrancar en este equipo la última vez que EnvKit lo comprobó, así que no se ejecuta ningún PHP. Elige una con Hacer predeterminada (EnvKit comprueba primero que arranca).',
       phpVersionsHint:
         'Cada versión no predeterminada corre su propio proceso FastCGI en su propio puerto. Las versiones que usan los sitios habilitados arrancan automáticamente; un inicio o parada manual aquí dura hasta reiniciar PHP o EnvKit. Detener la versión predeterminada detiene todo PHP.',
+      phpCommands: {
+        title: 'Tus propios comandos de PHP',
+        hint: 'Un nombre como php-legacy que siempre ejecuta una misma versión, en cualquier carpeta. EnvKit ya crea php84, php85… para las versiones instaladas.',
+        name: 'Nombre del comando',
+        version: 'Versión de PHP',
+        versionOf: 'Versión de PHP de {{name}}',
+        add: 'Añadir',
+        added: '{{name}} ahora ejecuta PHP {{version}}. Abre una terminal nueva si no lo encuentra.',
+        remove: 'Quitar {{name}}',
+        removed: 'Se quitó {{name}}.',
+        missing: 'PHP {{version}} no está instalado, así que {{name}} se detiene con un error. Elige otra versión o vuelve a instalarla.',
+        foreign: '{{path}} no es de EnvKit y se ejecuta en lugar de este comando. Mueve o renombra ese archivo, o quita el comando.',
+        notOnPath: 'Las terminales encuentran estos comandos cuando PHP está marcado en Ajustes → Ruta del entorno.',
+      },
       mysqlVersionsTitle: 'Versiones de MySQL / MariaDB',
       mysqlVersionActive: 'Activa',
       mysqlVersionsHint:

@@ -7052,6 +7052,12 @@ impl Engine {
 
     /// Sets a site's PHP version (None = the default) and starts that version's pool.
     pub async fn set_site_php(&self, name: &str, version: Option<&str>) -> Result<Value, String> {
+        self.set_site_php_if(name, version, |_| true).await
+    }
+
+    /// [`Self::set_site_php`] for a site that still is as `still` wants it, asked once no other
+    /// change can come between. Else nothing changes, and the answer is null.
+    pub(crate) async fn set_site_php_if(&self, name: &str, version: Option<&str>, still: fn(&Site) -> bool) -> Result<Value, String> {
         let _g = self.apply_lock.lock().await;
         self.ensure_php_units()?;
         let all = self.php_versions_all();
@@ -7065,6 +7071,9 @@ impl Engine {
             }
         }
         let before = self.config.get().sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("no site named {name:?}"))?;
+        if !still(&before) {
+            return Ok(Value::Null);
+        }
         self.config.update_site(name, |s| {
             s.php = version.map(str::to_string);
             Ok(())
@@ -7101,6 +7110,7 @@ impl Engine {
             self.sync_workers(name).await;
             Box::pin(self.hyde_follow_php(name)).await;
         }
+        self.move_php_commands(from, to)?;
         Ok(json!({ "sitesMoved": pinned.len() }))
     }
 
@@ -13867,7 +13877,7 @@ impl Engine {
         if !root.is_absolute() {
             return Err(format!("{} is not an absolute path", root.display()));
         }
-        self.add_site_record(Site { name: name.to_string(), root: root.to_path_buf(), doc_root: doc_root.to_string(), ..Default::default() }).await
+        Box::pin(self.add_site_with_its_php(Site { name: name.to_string(), root: root.to_path_buf(), doc_root: doc_root.to_string(), ..Default::default() })).await
     }
 
     /// registerSiteIdempotent: a project creation's link, tolerating a registration of the SAME
@@ -14809,8 +14819,9 @@ impl Engine {
         }
         let framework = crate::sites::framework::detect(&target);
         let mut notes: Vec<Value> = vec![];
-        // A Laravel app runs on the PHP its composer.json asks for (before composer install).
-        if framework == "laravel" {
+        // A Laravel app runs on the PHP its composer.json asks for (before composer install),
+        // unless its .php-version already said which.
+        if framework == "laravel" && !Box::pin(self.site_follows_php_file(&site_name)).await {
             self.laravel_pick_site_php(&site_name).await;
         }
         let php = self.config.get().sites.iter().find(|s| s.name == site_name).and_then(|s| s.php.clone());
@@ -20502,6 +20513,9 @@ mod tests {
     }
 }
 
+mod php_names;
+#[cfg(test)]
+mod php_names_tests;
 #[cfg(test)]
 mod dev_port_tests;
 #[cfg(test)]

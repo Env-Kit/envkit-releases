@@ -4276,6 +4276,14 @@ export default {
       phpReminderDefaultNoReq: "يستخدم هذا الموقع PHP الافتراضي {{version}} (لم يُحدَّد لهذا الموقع). إذا احتاج هذا المشروع إلى إصدار PHP آخر، فاختر إصدارًا أعلاه.",
       phpDefault: 'الافتراضي (PHP العام)',
       phpMissing: 'PHP {{version}} غير مثبّت، لذلك يعمل هذا الموقع على الإصدار الافتراضي PHP {{fallback}}. اختر إصدارًا آخر، أو ثبّته من جديد من الخدمات ← PHP.',
+      phpFile: {
+        asks: 'ملف .php-version في المشروع يطلب PHP {{asks}}، لكن هذا الموقع مضبوط على PHP {{runs}}.',
+        use: 'استخدام PHP {{version}}',
+        asksMissing: 'ملف .php-version في المشروع يطلب PHP {{asks}}، وهو غير مثبّت. هذا الموقع مضبوط على PHP {{runs}}.',
+        used: 'تم ضبط {{site}} على PHP {{version}} كما يطلب ملف .php-version فيه.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: 'يجب أن يعمل {{site}} على PHP {{version}} كما يطلب ملف .php-version فيه، لكن ذلك لم ينجح. راجع PHP {{version}} في الخدمات ← PHP. السبب: {{error}}',
+      },
       nodeVersionLabel: 'إصدار Node',
       nodeVersionAria: 'إصدار Node للموقع',
       nodeDefault: 'الافتراضي',
@@ -4481,6 +4489,20 @@ export default {
       phpNoDefault: 'لا يوجد PHP افتراضي: لم يستطع أي إصدار مثبت العمل على هذا الجهاز في آخر فحص أجراه EnvKit، لذلك لا يعمل أي PHP. اختر إصدارًا عبر «اجعله الافتراضي» (يتحقق EnvKit أولًا من أنه يعمل).',
       phpVersionsHint:
         'كل إصدار غير افتراضي يعمل بعملية FastCGI خاصة به على منفذه الخاص. الإصدارات التي تستخدمها المواقع المفعّلة تبدأ تلقائيًا؛ التشغيل أو الإيقاف اليدوي هنا يبقى حتى إعادة تشغيل PHP أو EnvKit. إيقاف الإصدار الافتراضي يوقف كل PHP.',
+      phpCommands: {
+        title: 'أوامر PHP الخاصة بك',
+        hint: 'اسم مثل php-legacy يشغّل دائمًا إصدارًا واحدًا، في كل المجلدات. ينشئ EnvKit بالفعل php84 وphp85 وما يشبههما للإصدارات المثبّتة.',
+        name: 'اسم الأمر',
+        version: 'إصدار PHP',
+        versionOf: 'إصدار PHP للأمر {{name}}',
+        add: 'إضافة',
+        added: 'الأمر {{name}} يشغّل الآن PHP {{version}}. افتح نافذة طرفية جديدة إن لم يُعثر عليه.',
+        remove: 'إزالة {{name}}',
+        removed: 'تمت إزالة {{name}}.',
+        missing: 'PHP {{version}} غير مثبّت، لذلك يتوقف {{name}} بخطأ. اختر إصدارًا آخر، أو ثبّته من جديد.',
+        foreign: 'الملف {{path}} ليس من EnvKit ويعمل بدلًا من هذا الأمر. انقل ذلك الملف أو غيّر اسمه، أو أزِل الأمر.',
+        notOnPath: 'تجد الطرفيات هذه الأوامر بعد تحديد PHP في الإعدادات ← مسار البيئة.',
+      },
       mysqlVersionsTitle: 'إصدارات MySQL / MariaDB',
       mysqlVersionActive: 'النشط',
       mysqlVersionsHint:

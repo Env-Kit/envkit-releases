@@ -336,6 +336,10 @@ pub const OPS: &[OpDef] = &[
     OpDef { name: "sites.migrateXampp", summary: "Import an XAMPP install: htdocs projects and vhosts (hostnames, aliases) become sites, missing runtimes installed, PHP extensions enabled, databases read-only dumped and imported unless importDatabases is false; returns {added, skipped, phpExtensions, databases, installedVersions, dbNote?, sites, progress}", mutates: true, entitlement: Entitlement::Free, params: &["root?", "importDatabases:boolean?", "opId?"] },
     OpDef { name: "sites.migrateWamp", summary: "Import a WampServer install: vhosts and www projects become sites (FCGI PHP pinned when installed), missing runtimes installed, PHP extensions enabled, every engine's databases imported unless importDatabases is false; returns {added, skipped, phpExtensions, databases, installedVersions, dbNote?, note?, sites, progress}", mutates: true, entitlement: Entitlement::Free, params: &["root?", "importDatabases:boolean?", "opId?"] },
     OpDef { name: "cli.phpEnv", summary: "The PHP CLI, its php.ini and Composer for the site that holds a folder (else the default PHP): what the envkit php / composer / artisan commands run", mutates: false, entitlement: Entitlement::Free, params: &["path"] },
+    OpDef { name: "php.commands", summary: "The user's own PHP commands (php-legacy): {supported, onPath, commands:[{name, version, installed, foreign}]}", mutates: false, entitlement: Entitlement::Free, params: &[] },
+    OpDef { name: "php.addCommand", summary: "Add a command that always runs one installed PHP version, next to php84, php85, …", mutates: true, entitlement: Entitlement::Free, params: &["name", "version"] },
+    OpDef { name: "php.setCommand", summary: "Give one of the user's PHP commands another installed version", mutates: true, entitlement: Entitlement::Free, params: &["name", "version"] },
+    OpDef { name: "php.removeCommand", summary: "Remove one of the user's PHP commands and its launcher", mutates: true, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "php.versions", summary: "Installed PHP versions, the default and their ports", mutates: false, entitlement: Entitlement::Free, params: &[] },
     OpDef { name: "sites.envList", summary: "A site's env files (.env, .env.example, .env.<name>)", mutates: false, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "sites.envRead", summary: "Read one of a site's env files (empty when missing)", mutates: false, entitlement: Entitlement::Free, params: &["name", "file"] },
@@ -350,6 +354,7 @@ pub const OPS: &[OpDef] = &[
     OpDef { name: "sites.setEnabled", summary: "Enable or disable a site (a disabled site has no vhost and no dev server)", mutates: true, entitlement: Entitlement::Free, params: &["name", "enabled:boolean"] },
     OpDef { name: "sites.sleep", summary: "Put a site to sleep: its background processes stop and its URL shows the sleep page (503)", mutates: true, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "sites.wake", summary: "Wake an asleep site (minutes: only 60, back to sleep after an hour)", mutates: true, entitlement: Entitlement::Free, params: &["name", "minutes:integer|null?"] },
+    OpDef { name: "sites.phpFile", summary: "The PHP version a site's .php-version asks for next to what the site runs: {asks, version (the installed one it means, or null), runs, same}; null without such a file", mutates: false, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "sites.setPhp", summary: "Use another PHP version for a site (null = default)", mutates: true, entitlement: Entitlement::Free, params: &["name", "version:string|null?"] },
     OpDef { name: "logs.reveal", summary: "Show a log file selected in the OS file manager (its folder on Linux); nothing for an unknown name", mutates: true, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "settings.openPath", summary: "Open a folder in the file manager or a file in the editor; only inside the data dir, the projects folders or the hosts file (a missing EnvKit folder is created)", mutates: true, entitlement: Entitlement::Free, params: &["path"] },
@@ -806,9 +811,13 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
             let root = str_param(&params, "root")?;
             let doc_root = params.get("docRoot").and_then(Value::as_str).unwrap_or("");
             let mut site = engine.add_site(name, root, doc_root).await.map_err(failed)?;
-            // An existing Laravel app runs on the PHP its composer.json asks for.
-            if let Some(v) = engine.laravel_pick_site_php(name).await {
-                site["php"] = json!(v);
+            // An existing Laravel app runs on the PHP its composer.json asks for, unless its
+            // .php-version already said which.
+            let added = site["name"].as_str().unwrap_or(name).to_string();
+            if !Box::pin(engine.site_follows_php_file(&added)).await {
+                if let Some(v) = engine.laravel_pick_site_php(name).await {
+                    site["php"] = json!(v);
+                }
             }
             Ok(site)
         }
@@ -1341,6 +1350,14 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
         }
         "cli.phpEnv" => engine.cli_php_env(str_param(&params, "path")?).map_err(failed),
         "php.versions" => Ok(engine.php_versions()),
+        "php.commands" => {
+            let e = engine.clone();
+            tokio::task::spawn_blocking(move || e.php_commands()).await.map_err(|e| failed(e.to_string()))
+        }
+        "php.addCommand" => engine.add_php_command(str_param(&params, "name")?, str_param(&params, "version")?).await.map_err(failed),
+        "php.setCommand" => engine.set_php_command(str_param(&params, "name")?, str_param(&params, "version")?).await.map_err(failed),
+        "php.removeCommand" => engine.remove_php_command(str_param(&params, "name")?).await.map_err(failed),
+        "sites.phpFile" => Box::pin(engine.site_php_file(str_param(&params, "name")?)).await.map_err(failed),
         "php.extensions" => engine.php_extensions(params.get("version").and_then(Value::as_str)).map_err(failed),
         "php.setExtension" => {
             let on = params.get("enabled").and_then(Value::as_bool).ok_or_else(|| OpError::new("BAD_PARAMS", "missing boolean parameter \"enabled\""))?;

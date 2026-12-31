@@ -368,7 +368,7 @@ pub fn php_first(dirs: &[PathBuf], php: &crate::services::php_shims::Target, fol
         }
         out.push(d.clone());
     }
-    let script = if distro { format!("#!/bin/sh\nexec {} \"$@\"\n", crate::os::terminal::sh_quote(&php.exe.to_string_lossy())) } else { crate::services::php_shims::render_unix(php, &[]) };
+    let script = if distro { format!("#!/bin/sh\nexec {} \"$@\"\n", crate::os::terminal::sh_quote(&php.exe.to_string_lossy())) } else { crate::services::php_shims::render_unix(php, &[], None) };
     (out, script)
 }
 

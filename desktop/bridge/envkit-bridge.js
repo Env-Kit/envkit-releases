@@ -1434,9 +1434,9 @@
         return () => migrateListeners.delete(cb);
       },
       linkExisting: async (folder, name) => {
-        await mutate('sites.add', { name: name || siteName(folder), root: folder });
+        const added = (await mutate('sites.add', { name: name || siteName(folder), root: folder })).name;
         const st = await engineStatus();
-        return { sites: st.sites.map(uiSite), status: uiStatus(st, true) };
+        return { sites: st.sites.map(uiSite), status: uiStatus(st, true), added };
       },
       remove: async (name) => {
         await mutate('sites.remove', { name });
@@ -1515,8 +1515,8 @@
         return { site: r.site, hostname: r.hostname, ...(r.ownDatabase ? { ownDatabase: r.ownDatabase } : {}), ...(r.replacedSnapshot ? { replacedSnapshot: r.replacedSnapshot } : {}), ...(r.warnings ? { warnings: r.warnings } : {}) };
       },
       cloneGit: async (url, name, targetDir) => {
-        await mutate('sites.cloneGit', { url, name: name || null, targetDir: targetDir || null });
-        return sitesResult();
+        const added = (await mutate('sites.cloneGit', { url, name: name || null, targetDir: targetDir || null })).site;
+        return { ...(await sitesResult()), added };
       },
       setReverb: async (name, patch) => {
         await mutate('sites.setReverb', { name, patch: patch || {} });
@@ -1599,6 +1599,7 @@
         await mutate('sites.wake', { name, minutes: minutes === undefined || minutes === null ? null : minutes });
         return sitesResult();
       },
+      phpFile: (name) => op('sites.phpFile', { name }),
       setPhpVersion: async (name, version) => {
         await mutate('sites.setPhp', { name, version: version || null });
         return sitesResult();
@@ -3383,6 +3384,10 @@
         await mutate('php.setDefault', { version });
         return api.status();
       },
+      commands: () => op('php.commands'),
+      addCommand: (name, version) => mutate('php.addCommand', { name, version }),
+      setCommand: (name, version) => mutate('php.setCommand', { name, version }),
+      removeCommand: (name) => mutate('php.removeCommand', { name }),
       getSettings: (version) => op('php.settings', { version: version || null }),
       cgiWorkers: (version) => op('php.cgiWorkers', { version: version || null }),
       setCgiWorkers: (version, workers) => mutate('php.setCgiWorkers', { version: version || '', workers: workers == null ? null : workers }),

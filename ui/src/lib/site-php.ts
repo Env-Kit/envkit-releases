@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { NODE_FRAMEWORKS } from '@/lib/framework';
 import type { Site } from '@/lib/types';
+import type { SitePhpFile } from '@shared/ipc';
 
 interface SitePhp {
   php_version?: string;
@@ -25,6 +26,26 @@ export function sitePhpOptions(site: SitePhp, installed: string[], t: TFunction)
     ...(missing ? [{ value: site.php_version!, label: sitePhpLabel(site, t) }] : []),
     ...installed.map((v) => ({ value: v, label: `PHP ${v}` })),
   ];
+}
+
+/** What a site's `.php-version` asks for, where the site runs another PHP. Null: nothing to say. */
+export function phpFileDiffers(file: SitePhpFile | null | undefined, t: TFunction): string | null {
+  if (!file || file.same || !file.runs) return null;
+  return t(file.version ? 'siteDetail.phpFile.asks' : 'siteDetail.phpFile.asksMissing', { asks: file.asks, runs: file.runs });
+}
+
+/** What is said about a site that was just added from a folder with a `.php-version`. */
+export function phpFileNotice(file: SitePhpFile | null | undefined, site: string, t: TFunction): string | null {
+  if (file?.same) return t('siteDetail.phpFile.used', { site, version: file.version });
+  return phpFileDiffers(file, t);
+}
+
+/**
+ * The PHP the first-run wizard sets for a linked project, null to leave it: the user's own choice
+ * always, `wanted` from the project's needs only where its .php-version didn't decide.
+ */
+export function wizardPhp(wanted: string | null | undefined, chosen: boolean, file: SitePhpFile | null): string | null {
+  return wanted && (chosen || !file?.same) ? wanted : null;
 }
 
 type PoolSite = SitePhp & Pick<Site, 'framework' | 'enabled' | 'proxy_port' | 'dev_server'>;

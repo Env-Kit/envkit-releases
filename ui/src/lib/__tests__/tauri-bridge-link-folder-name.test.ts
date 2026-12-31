@@ -10,7 +10,8 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
-type Api = { sitesActions: { linkExisting: (folder: string, name?: string) => Promise<unknown> } };
+type Added = Promise<{ added?: string }>;
+type Api = { sitesActions: { linkExisting: (folder: string, name?: string) => Added; cloneGit: (url: string) => Added } };
 
 function loadBridge() {
   const added: Array<{ name: string; root: string }> = [];
@@ -23,7 +24,11 @@ function loadBridge() {
           invoke: async (cmd: string, args: { name: string; params?: { name: string; root: string } }) => {
             if (cmd !== 'envkit_op') return null;
             if (args.name === 'status') return status;
-            if (args.name === 'sites.add' && args.params) added.push(args.params);
+            if (args.name === 'sites.add' && args.params) {
+              added.push(args.params);
+              return { name: args.params.name };
+            }
+            if (args.name === 'sites.cloneGit') return { site: 'cloned' };
             return {};
           },
         },
@@ -70,5 +75,14 @@ describe('Link a folder: default site name', () => {
 
   it('uses the name the user typed', async () => {
     expect(await linkedName('C:\\projects\\apps.shop20.webadmin', 'webadmin')).toBe('webadmin');
+  });
+});
+
+// Auto-park can add another site meanwhile, so the new one is not simply an unknown name in the list.
+describe('Link and Clone say which site they added', () => {
+  it('gives its name', async () => {
+    const { api } = loadBridge();
+    expect((await api.sitesActions.linkExisting('C:\\projects\\shop')).added).toBe('shop');
+    expect((await api.sitesActions.cloneGit('https://example.com/a.git')).added).toBe('cloned');
   });
 });

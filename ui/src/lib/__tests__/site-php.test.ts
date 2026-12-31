@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { runningPhp, sitePhpLabel, sitePhpOptions, sitesOnPhp } from '../site-php';
+import { phpFileDiffers, phpFileNotice, runningPhp, sitePhpLabel, sitePhpOptions, sitesOnPhp, wizardPhp } from '../site-php';
 
 const t = ((key: string, o?: { version?: string }) => (o?.version ? `${key} ${o.version}` : key)) as unknown as TFunction;
 
@@ -35,4 +35,31 @@ it('counts the sites a PHP version serves, not the Node ones', () => {
   ];
   expect(sitesOnPhp(sites, '8.5.1', true).map((s) => s.name)).toEqual(['lara', 'plain', 'gone']);
   expect(sitesOnPhp(sites, '8.3.20', false).map((s) => s.name)).toEqual(['old']);
+});
+
+describe("a site's .php-version", () => {
+  const said = ((key: string, o?: object) => `${key} ${JSON.stringify(o)}`) as unknown as TFunction;
+  const other = { asks: '8.4', version: '8.4.28', runs: '8.5.13', same: false };
+
+  it('is mentioned only where the site runs something else', () => {
+    expect(phpFileDiffers(null, said)).toBeNull();
+    expect(phpFileDiffers({ ...other, runs: '8.4.28', same: true }, said)).toBeNull();
+    expect(phpFileDiffers(other, said)).toBe('siteDetail.phpFile.asks {"asks":"8.4","runs":"8.5.13"}');
+    expect(phpFileDiffers({ ...other, version: null }, said)).toBe('siteDetail.phpFile.asksMissing {"asks":"8.4","runs":"8.5.13"}');
+  });
+
+  it('wins over the version the wizard filled in, not over the one the user chose', () => {
+    const followed = { ...other, runs: '8.4.28', same: true };
+    expect(wizardPhp('8.4.30', false, followed)).toBeNull();
+    expect(wizardPhp('8.4.30', true, followed)).toBe('8.4.30');
+    expect(wizardPhp('8.4.30', false, other)).toBe('8.4.30');
+    expect(wizardPhp('8.4.30', false, null)).toBe('8.4.30');
+    expect(wizardPhp(undefined, true, null)).toBeNull();
+  });
+
+  it('is named when a site was added with it', () => {
+    expect(phpFileNotice({ ...other, runs: '8.4.28', same: true }, 'shop', said)).toBe('siteDetail.phpFile.used {"site":"shop","version":"8.4.28"}');
+    expect(phpFileNotice(other, 'shop', said)).toBe(phpFileDiffers(other, said));
+    expect(phpFileNotice(null, 'shop', said)).toBeNull();
+  });
 });

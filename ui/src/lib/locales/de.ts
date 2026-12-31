@@ -4173,6 +4173,14 @@ export default {
       phpReminderDefaultNoReq: "Diese Site nutzt das Standard-PHP {{version}} (nicht festgelegt). Braucht dieses Projekt eine andere PHP-Version, oben eine festlegen.",
       phpDefault: "Standard (globales PHP)",
       phpMissing: 'PHP {{version}} ist nicht installiert, daher läuft diese Website mit dem Standard, PHP {{fallback}}. Wählen Sie eine andere Version oder installieren Sie sie unter Services → PHP erneut.',
+      phpFile: {
+        asks: 'Die Datei .php-version des Projekts verlangt PHP {{asks}}, diese Website ist aber auf PHP {{runs}} eingestellt.',
+        use: 'PHP {{version}} verwenden',
+        asksMissing: 'Die Datei .php-version des Projekts verlangt PHP {{asks}}, das nicht installiert ist. Diese Website ist auf PHP {{runs}} eingestellt.',
+        used: '{{site}} ist auf PHP {{version}} eingestellt, wie es die Datei .php-version verlangt.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} soll mit PHP {{version}} laufen, wie es die Datei .php-version verlangt, aber das ist fehlgeschlagen. Sieh dir PHP {{version}} unter Services → PHP an. Der Grund: {{error}}',
+      },
       nodeVersionLabel: 'Node-Version',
       nodeVersionAria: 'Node-Version der Site',
       nodeDefault: 'Standard',
@@ -4375,6 +4383,20 @@ export default {
       phpNoDefault: 'Kein Standard-PHP: Keine der installierten Versionen konnte bei der letzten Prüfung durch EnvKit auf diesem PC starten, daher läuft kein PHP. Wähle eine mit „Als Standard festlegen“ (EnvKit prüft zuerst, dass sie startet).',
       phpVersionsHint:
         "Jede Nicht-Standard-Version läuft als eigener FastCGI-Prozess auf einem eigenen Port. Versionen, die aktive Sites verwenden, starten automatisch; manuelles Starten/Stoppen hier gilt bis zum Neustart von PHP oder EnvKit. Das Stoppen der Standard-Version stoppt ganz PHP.",
+      phpCommands: {
+        title: 'Eigene PHP-Befehle',
+        hint: 'Ein Name wie php-legacy, der in jedem Ordner immer dieselbe Version startet. Für die installierten Versionen legt EnvKit php84, php85, … bereits selbst an.',
+        name: 'Name des Befehls',
+        version: 'PHP-Version',
+        versionOf: 'PHP-Version von {{name}}',
+        add: 'Hinzufügen',
+        added: '{{name}} startet jetzt PHP {{version}}. Öffnen Sie ein neues Terminal, falls der Befehl nicht gefunden wird.',
+        remove: '{{name}} entfernen',
+        removed: '{{name}} wurde entfernt.',
+        missing: 'PHP {{version}} ist nicht installiert, daher bricht {{name}} mit einem Fehler ab. Wählen Sie eine andere Version oder installieren Sie sie erneut.',
+        foreign: '{{path}} stammt nicht von EnvKit und läuft anstelle dieses Befehls. Verschieben Sie die Datei, benennen Sie sie um oder entfernen Sie den Befehl.',
+        notOnPath: 'Terminals finden diese Befehle, sobald PHP unter Einstellungen → Umgebungspfad angehakt ist.',
+      },
       mysqlVersionsTitle: "MySQL-/MariaDB-Versionen",
       mysqlVersionActive: "Aktiv",
       mysqlVersionsHint:

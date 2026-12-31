@@ -33,6 +33,7 @@ import { SiteIcon } from '@/components/SiteIcon';
 import { openDevServerLog, openLogById, openOctaneLog, openSiteLog } from '@/lib/logs-helpers';
 import { groupTitles } from '@/lib/site-groups';
 import { runningPhp, sitePhpLabel, sitePhpOptions } from '@/lib/site-php';
+import { PhpFileHint } from '@/pages/site-detail/PhpFileHint';
 import { SiteGroupModal } from '@/components/SiteGroupModal';
 import { RemoveSiteModal } from '@/components/RemoveSiteModal';
 import { CloneSiteModal } from '@/components/CloneSiteModal';
@@ -505,6 +506,17 @@ function SiteDetailPage({ name }: { name: string }) {
   // Set to a version that was uninstalled: a line says what the site runs on instead.
   const phpMissing = detail.php_missing ? detail.php_version : undefined;
   const phpMissingHint = phpMissing && defaultPhp && <Hint className="text-warning">{t('siteDetail.phpMissing', { version: phpMissing, fallback: defaultPhp })}</Hint>;
+  const phpFileHint = (
+    <PhpFileHint
+      name={name}
+      root={detail.root}
+      runs={effectivePhp}
+      onUsed={async () => {
+        await refresh();
+        await load();
+      }}
+    />
+  );
   const phpReminder = (() => {
     const stack = detail.stack;
     if (isLaravelRust || !stack || stack.id === 'static' || !effectivePhp) return null;
@@ -1272,6 +1284,7 @@ function SiteDetailPage({ name }: { name: string }) {
                     }
                   />
                   {phpMissingHint}
+                  {phpFileHint}
                   {phpReminder && !phpMissing && (
                     <Hint className={phpReminder.unmet ? 'text-warning' : undefined}>{phpReminder.text}</Hint>
                   )}
@@ -1692,6 +1705,7 @@ function SiteDetailPage({ name }: { name: string }) {
                     />
                   </Field>
                   {phpMissingHint}
+                  {phpFileHint}
                   <p className="text-xs text-text-muted">
                     {t('siteDetail.phpIsolateHint')}
                   </p>
