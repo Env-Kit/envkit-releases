@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "envkit-core"
-version = "1.0.17"
+version = "1.0.18"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1739,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "envkit-helper"
-version = "1.0.17"
+version = "1.0.18"
 dependencies = [
  "envkit-platform",
  "nix 0.32.0",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "envkit-platform"
-version = "1.0.17"
+version = "1.0.18"
 dependencies = [
  "libc",
  "nix 0.32.0",
@@ -1760,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "envkit-shell"
-version = "1.0.17"
+version = "1.0.18"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "envkitd"
-version = "1.0.17"
+version = "1.0.18"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
