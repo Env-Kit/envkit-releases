@@ -110,6 +110,10 @@ fn user_input_benign(text: &str) -> bool {
             // site_backup::restore.
             format!(r"{p}The backup file [^\n]+ is damaged or incomplete, so it can't be restored\. "),
             format!(r"{p}Couldn't unpack [^\n]+ from the backup \([^\n]*Invalid checksum\)\. Nothing was changed\."),
+            // Site → Backups: one at a time, and the folder picked for the automatic one.
+            format!(r"{p}A backup or restore of [^\n]+ is running\. Try again when it is done\."),
+            format!(r"{p}The backup folder [^\n]+ (?:isn't there|doesn't answer)\. "),
+            format!(r"{p}[^\n]+ is (?:inside a site's folder \([^\n]+\)|a site's folder)\. Choose a folder outside of your sites\."),
             // share_vite::Refused, and share_local's site_refusal (a drive that is gone, a held file).
             format!(r"{p}(?:The share was stopped\. )?Vite is running, but its files are not public\. "),
             format!(r"{p}EnvKit couldn't change [^\n]+ Check that no other program holds the file, then share again\."),
@@ -1208,6 +1212,20 @@ exit status 1";
         assert!(!is_benign("shop's database is on port 5433, which is not a MongoDB server EnvKit runs — back it up with that server's own tools."));
         assert!(!is_benign("shop's database is on port 5433, which is not a PostgreSQL server EnvKit runs — back it up with that server's own tools.\nthen something broke"));
         assert!(!is_benign("Failed to dump database \"shop\": ERROR 2003 (HY000): Can't connect to MySQL server on '127.0.0.1'"));
+    }
+
+    #[test]
+    fn an_automatic_backups_refusals_are_benign() {
+        // engine/backup_schedule.rs and sites/backup_schedule.rs, verbatim.
+        for text in [
+            "A backup or restore of shop is running. Try again when it is done.",
+            "Error occurred in handler for 'envkit:backup:setSchedule': Error: The backup folder /mnt/nas/shop isn't there. Connect the drive or choose another folder.",
+            r"The backup folder \\nas\backups doesn't answer. Check that the drive or network storage is on, or choose another folder.",
+            r"C:\www\shop\backups is inside a site's folder (C:\www\shop). Choose a folder outside of your sites.",
+        ] {
+            assert!(is_benign(text), "{text}");
+        }
+        assert!(!is_benign("Error occurred in handler for 'envkit:backup:setSchedule': Error: backup-schedules.json: expected value at line 1 column 1"));
     }
 
     #[test]

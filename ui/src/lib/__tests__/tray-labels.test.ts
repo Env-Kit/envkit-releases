@@ -32,6 +32,8 @@ describe('tray labels', () => {
       noTray: expect.stringMatching(/^This desktop has no tray/),
       noWindow: expect.stringMatching(/WebView2 didn't start/),
       cancel: 'Cancel',
+      backupTitle: 'Automatic backup problem',
+      backupBody: expect.stringContaining('{{site}}'),
     });
   });
 

@@ -17,7 +17,7 @@ function clock(h: number, m: number, lang: string): string {
   return new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }).format(d);
 }
 
-function weekday(dow: number, lang: string): string {
+export function weekday(dow: number, lang: string): string {
   // 2026-01-04 is a Sunday; cron weekday 0 (and 7) = Sunday.
   return new Intl.DateTimeFormat(lang, { weekday: 'long' }).format(new Date(2026, 0, 4 + (dow % 7)));
 }

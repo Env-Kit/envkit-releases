@@ -6,7 +6,7 @@ import { Trans, useTranslation } from 'react-i18next';
 // CodeMirror is ~800 KB — keep it out of the SiteDetail route chunk so opening
 // a site's Overview tab doesn't parse an editor it never shows.
 const TinkerEditor = lazy(() => import('@/components/editors/TinkerEditor'));
-import { Badge, Button, Callout, Empty, Field, Hint, IconButton, Input, NewDot, Panel, Section, SegmentedControl, StatusPill, FieldError, Textarea, Toggle } from '@/components/ui/primitives';
+import { Badge, Button, Callout, Empty, Field, Hint, IconButton, Input, NewDot, Panel, Section, SegmentedControl, StatusDot, StatusPill, FieldError, Textarea, Toggle } from '@/components/ui/primitives';
 import { Dropdown, type DropdownOption } from '@/components/ui/Dropdown';
 import { ActionBar } from '@/components/ui/ActionBar';
 import { OverflowMenu } from '@/components/ui/OverflowMenu';
@@ -74,6 +74,7 @@ import { ServingSection } from './site-detail/ServingSection';
 import { DevServerFailure, devRestartKey, devSaveKey, devServerStarting, freeDevSaveKey, devServerState, devServerTone } from './site-detail/DevServerStatus';
 import { SslSection } from './site-detail/SslSection';
 import { BackupsSection } from './site-detail/BackupsSection';
+import { backupTrouble, useBackupSchedule } from '@/lib/backup-schedule';
 import { ProjectConfigSection } from './site-detail/ProjectConfigSection';
 import { CommandEnvSection } from './site-detail/CommandEnvSection';
 import { ProcessesSection } from './site-detail/ProcessesSection';
@@ -274,7 +275,7 @@ function SiteDetailPage({ name }: { name: string }) {
   const [searchParams] = useSearchParams();
   const linkTab = searchParams.get('tab');
   const linkOutput = searchParams.get('output') ?? undefined;
-  useEffect(() => setTab(linkTab === 'scripts' || linkTab === 'logs' ? linkTab : linkTab && extensions.siteSections.some((s) => s.id === linkTab && s.available()) ? linkTab : 'overview'), [name, linkTab, linkOutput]);
+  useEffect(() => setTab(linkTab === 'scripts' || linkTab === 'logs' || linkTab === 'backups' ? linkTab : linkTab && extensions.siteSections.some((s) => s.id === linkTab && s.available()) ? linkTab : 'overview'), [name, linkTab, linkOutput]);
   // "New feature" dots on the Debug + Tinker tabs and the Open-in-editor action;
   // each clears once the user opens it.
   const debugSeen = useSeenFeature('feat-tab-debug');
@@ -283,6 +284,17 @@ function SiteDetailPage({ name }: { name: string }) {
   const sectionsSeen = useSeenFeatures(SECTION_NEW_IDS);
   // Site → Secrets (the vault filtered to this site), new in 1.0.12.
   const secretsSeen = useSeenFeature('feat-site-secrets');
+  // Site → Backups: the automatic backup, new in 1.0.18.
+  const autoBackupSeen = useSeenFeature('feat-site-auto-backup-tab');
+  const { schedule: autoBackup } = useBackupSchedule(name, { skip: !detail || Boolean(detail.isProxy) });
+  const backupsTrailing = backupTrouble(autoBackup) ? (
+    <span className="flex" title={t('siteDetail.backups.auto.trouble')}>
+      <StatusDot state="error" />
+      <span className="sr-only">{t('siteDetail.backups.auto.trouble')}</span>
+    </span>
+  ) : !autoBackupSeen.seen ? (
+    <NewDot title={t('nav.newFeature')} />
+  ) : undefined;
   const editorSeen = useSeenFeature('feat-open-in-editor');
   const enableHeaderSeen = useSeenFeature('feat-site-enable-header');
   // New in 0.33.0-beta.50 — remove after beta.52. One dot per tab that holds
@@ -702,7 +714,7 @@ function SiteDetailPage({ name }: { name: string }) {
         ...(envkit.secrets
           ? [{ id: 'secrets' as TabId, label: t('secrets.siteTab'), icon: 'lock' as const, trailing: !secretsSeen.seen ? <NewDot title={t('nav.newFeature')} /> : undefined }]
           : []),
-        ...(!isProxy ? [{ id: 'backups' as TabId, label: t('siteDetail.nav.backups'), icon: 'download' as const }] : []),
+        ...(!isProxy ? [{ id: 'backups' as TabId, label: t('siteDetail.nav.backups'), icon: 'download' as const, trailing: backupsTrailing }] : []),
       ],
     },
   ];
@@ -713,6 +725,7 @@ function SiteDetailPage({ name }: { name: string }) {
     if (id === 'tinker') tinkerSeen.markSeen();
     if (id === 'ai') aiTabSeen.markSeen();
     if (id === 'secrets') secretsSeen.markSeen();
+    if (id === 'backups') autoBackupSeen.markSeen();
     const extra = extensions.siteSections.find((s) => s.id === id);
     if (extra?.newId) sectionsSeen.markSeen(extra.newId);
     setTab(id);

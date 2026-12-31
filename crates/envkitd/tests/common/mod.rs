@@ -5429,6 +5429,24 @@ pub async fn backup_round() {
     assert_eq!(c.call("backup.setDatabase", json!({ "name": "nope" })).await.unwrap_err().message, "Site not found: nope");
     call("backup.setDatabase", json!({ "name": "shop", "engine": "postgres", "database": "crm" })).await;
     assert_eq!(call("backup.setDatabase", json!({ "name": "shop", "engine": null, "database": null })).await, none);
+
+    // The automatic backup: off by default, stored with the site, told to every window.
+    let off = call("backup.schedule", json!({ "name": "shop" })).await;
+    assert_eq!((off["enabled"].clone(), off["next"].clone(), off["last"].clone()), (json!(false), Value::Null, Value::Null), "{off}");
+    let drive = home.join("drive");
+    std::fs::create_dir_all(&drive).unwrap();
+    let on = call("backup.setSchedule", json!({ "name": "shop", "enabled": true, "every": "weekly", "weekday": 5, "time": "18:30", "keep": 3, "folder": drive })).await;
+    assert_eq!((on["every"].clone(), on["weekday"].clone(), on["time"].clone(), on["keep"].clone(), on["folderOk"].clone()), (json!("weekly"), json!(5), json!("18:30"), json!(3), json!(true)), "{on}");
+    assert_eq!(on["folder"].as_str().map(PathBuf::from), Some(drive.join("shop")), "{on}");
+    assert!(on["next"].is_string() && drive.join("shop").is_dir(), "{on}");
+    let stored = || {
+        let sites: Value = serde_json::from_str(&std::fs::read_to_string(data.join("sites.json")).unwrap()).unwrap();
+        sites.as_array().unwrap().iter().find(|s| s["name"] == "shop").and_then(|s| s.get("backup_schedule").cloned())
+    };
+    assert_eq!(stored().map(|s| s["time"].clone()), Some(json!("18:30")));
+    assert!(c.call("backup.setSchedule", json!({ "name": "shop", "folder": shop })).await.unwrap_err().message.contains("outside of your sites"));
+    assert_eq!(c.call("backup.setSchedule", json!({ "name": "nope", "enabled": true })).await.unwrap_err().message, "Site not found: nope");
+    next_event(&mut rx, "backup.changed", 10, |d| d["site"] == "shop").await;
     assert_eq!(saved(&data), Value::Null);
 }
 

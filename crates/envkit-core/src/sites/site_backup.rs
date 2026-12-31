@@ -10,6 +10,9 @@
 //! (`files` = how many site files went in; Electron's and older backups don't have it.)
 //! The zip is written as `<name>.zip.partial` and renamed once complete, so the list never
 //! shows a half-written one; partials older than ten minutes (a killed backup) are removed.
+//!
+//! A backup a schedule made (`backup_schedule`) is the same archive: its name ends in `-auto` and its
+//! manifest has `automatic: { schedule, incomplete? }` as well.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,6 +24,9 @@ use serde_json::{json, Value};
 pub const IGNORES: &[&str] = &["node_modules", "vendor", ".git", "storage/logs", ".envkit-backup", ".worktrees"];
 
 const PARTIAL_STALE_SECS: u64 = 10 * 60;
+/// The same in a folder the user chose: another computer may be writing there, and its long dump
+/// adds nothing to the archive meanwhile.
+const SHARED_PARTIAL_STALE_SECS: u64 = 24 * 60 * 60;
 
 /// `<data>/backups/<site>` (getBackupsDir).
 pub fn dir(data_root: &Path, site: &str) -> PathBuf {
@@ -55,9 +61,15 @@ fn skipped_top_level(root: &Path) -> Vec<String> {
 /// Those are reported (the result's `leftOut`, and the manifest's `skipped`) instead of being
 /// dropped without a word, so a backup never looks more complete than it is.
 fn walk(root: &Path) -> (Vec<String>, Vec<String>) {
+    walk_until(root, None)
+}
+
+/// [`walk`], which stops with what it has at `end`.
+fn walk_until(root: &Path, end: Option<std::time::Instant>) -> (Vec<String>, Vec<String>) {
     let (mut out, mut left_out) = (vec![], vec![]);
     let mut stack = vec![(root.to_path_buf(), String::new())];
-    while let Some((abs, rel)) = stack.pop() {
+    let late = || end.is_some_and(|end| std::time::Instant::now() >= end);
+    while let Some((abs, rel)) = stack.pop().filter(|_| !late()) {
         let Ok(entries) = std::fs::read_dir(&abs) else {
             left_out.push(if rel.is_empty() { ".".to_string() } else { rel });
             continue;
@@ -96,13 +108,30 @@ pub fn safe_db_file_name(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') { c } else { '_' }).collect()
 }
 
-fn remove_stale_partials(folder: &Path) {
+/// `<site>-<YYYYMMDD-HHMMSS>.zip`, or `…-auto.zip`: the end of the name this file gives an archive.
+fn stamp_end(name: &str, site: &str, end: &str) -> bool {
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    name.strip_prefix(site)
+        .and_then(|n| n.strip_prefix('-'))
+        .and_then(|n| n.strip_suffix(end))
+        .and_then(|n| n.split_once('-'))
+        .is_some_and(|(day, time)| digits(day, 8) && digits(time, 6))
+}
+
+/// Removes what a killed backup of `site` left in `folder`: only files with the name a backup of it
+/// gets, no other program's `.zip.partial`. Not while a backup of the site is being made.
+pub fn remove_stale_partials(folder: &Path, site: &str) {
+    remove_partials_older(folder, site, PARTIAL_STALE_SECS);
+}
+
+fn remove_partials_older(folder: &Path, site: &str, secs: u64) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for e in entries.flatten() {
-        if !e.file_name().to_string_lossy().to_lowercase().ends_with(".zip.partial") {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !stamp_end(&name, site, ".zip.partial") && !stamp_end(&name, site, "-auto.zip.partial") {
             continue;
         }
-        let old = e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() >= PARTIAL_STALE_SECS);
+        let old = e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() >= secs);
         if old {
             let _ = std::fs::remove_file(e.path());
         }
@@ -134,6 +163,18 @@ pub struct SiteInfo<'a> {
 /// One database to dump: (engine `mysql` | `postgres`, name).
 pub type Db = (String, String);
 
+/// A backup made by a schedule, not by hand.
+pub struct Automatic<'a> {
+    /// The schedule's id: only backups with it are ever deleted by that schedule.
+    pub schedule: &'a str,
+    /// The time (unix seconds) in its name and manifest.
+    pub at: i64,
+    /// Asked between files and before the archive gets its name: true ends the backup.
+    pub stop: &'a dyn Fn() -> bool,
+}
+
+const STOPPED: &str = "The backup was stopped.";
+
 /// createSiteBackup. `dump(db, out_file)` writes one database's dump; a failure aborts the
 /// backup (nothing is left behind). `dbs_left_out`: databases the caller left out, with the
 /// reason (listed in `leftOut` and the manifest's `skipped`). Returns `{ path, manifest,
@@ -143,15 +184,25 @@ pub type Db = (String, String);
 pub type Progress<'a> = &'a mut dyn FnMut(&str, f64);
 
 pub fn create(site: &SiteInfo, dest: &Path, databases: &[Db], dbs_left_out: &[String], dump: &mut dyn FnMut(&Db, &Path) -> Result<(), String>, progress: Progress) -> Result<Value, String> {
+    create_as(site, dest, databases, dbs_left_out, None, dump, progress)
+}
+
+/// [`create`], for a schedule when `automatic`. Then the folder has to be there already (a folder
+/// made in place of an unplugged drive would fill the wrong disk), and the archive is read back in
+/// full before it gets its name.
+pub fn create_as(site: &SiteInfo, dest: &Path, databases: &[Db], dbs_left_out: &[String], automatic: Option<&Automatic>, dump: &mut dyn FnMut(&Db, &Path) -> Result<(), String>, progress: Progress) -> Result<Value, String> {
     let root = site.root;
     if root.as_os_str().is_empty() || !root.exists() {
         return Err(format!("Site root not found: {}", if root.as_os_str().is_empty() { "(empty)".into() } else { root.display().to_string() }));
     }
-    std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    remove_stale_partials(dest);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let stamp = crate::sites::cron::local_stamp(now);
-    let zip_path = dest.join(format!("{}-{stamp}.zip", site.name));
+    if automatic.is_some() {
+        remove_partials_older(dest, site.name, SHARED_PARTIAL_STALE_SECS);
+    } else {
+        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        remove_stale_partials(dest, site.name);
+    }
+    let stamp = automatic.map_or_else(stamp_now, |a| crate::sites::cron::local_stamp(a.at));
+    let zip_path = dest.join(format!("{}-{stamp}{}.zip", site.name, if automatic.is_some() { "-auto" } else { "" }));
     let partial = PathBuf::from(format!("{}.partial", zip_path.display()));
     let mut skipped = skipped_top_level(root);
     let (files, mut left_out) = walk(root);
@@ -164,7 +215,20 @@ pub fn create(site: &SiteInfo, dest: &Path, databases: &[Db], dbs_left_out: &[St
     // Left out because they could not be read or are links to folders: listed with the
     // by-design ones in the manifest, and on their own for the window's warning.
     skipped.extend(left_out.iter().filter(|p| !skipped.contains(p)).cloned().collect::<Vec<_>>());
-    let r = write_zip(site, &partial, &files, &skipped, dest, &stamp, databases, dump, progress);
+    let mark = automatic.map(|a| {
+        let mark = if dbs_left_out.is_empty() { json!({ "schedule": a.schedule }) } else { json!({ "schedule": a.schedule, "incomplete": true }) };
+        (crate::services::installer::iso_ms(a.at.max(0) as u64 * 1000), mark)
+    });
+    let stop = || automatic.is_some_and(|a| (a.stop)());
+    let r = write_zip(site, &partial, &files, &skipped, dest, &stamp, databases, mark, &stop, dump, progress).and_then(|manifest| {
+        if automatic.is_some() {
+            check(&partial, &manifest, &stop)?;
+            if zip_path.symlink_metadata().is_ok() {
+                return Err(format!("{} is already there.", zip_path.display()));
+            }
+        }
+        Ok(manifest)
+    });
     match r {
         Ok(manifest) => {
             std::fs::rename(&partial, &zip_path).map_err(|e| format!("{}: {e}", zip_path.display()))?;
@@ -179,7 +243,7 @@ pub fn create(site: &SiteInfo, dest: &Path, databases: &[Db], dbs_left_out: &[St
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_zip(site: &SiteInfo, partial: &Path, files: &[String], skipped: &[String], dest: &Path, stamp: &str, databases: &[Db], dump: &mut dyn FnMut(&Db, &Path) -> Result<(), String>, progress: Progress) -> Result<Value, String> {
+fn write_zip(site: &SiteInfo, partial: &Path, files: &[String], skipped: &[String], dest: &Path, stamp: &str, databases: &[Db], automatic: Option<(String, Value)>, stop: &dyn Fn() -> bool, dump: &mut dyn FnMut(&Db, &Path) -> Result<(), String>, progress: Progress) -> Result<Value, String> {
     let out = std::fs::File::create(partial).map_err(|e| format!("{}: {e}", partial.display()))?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(out));
     let add = |zip: &mut zip::ZipWriter<std::io::BufWriter<std::fs::File>>, abs: &Path, name: &str| -> Result<(), String> {
@@ -193,6 +257,9 @@ fn write_zip(site: &SiteInfo, partial: &Path, files: &[String], skipped: &[Strin
     progress("Archiving files…", 0.0);
     let total = files.len().max(1) as f64;
     for (i, rel) in files.iter().enumerate() {
+        if stop() {
+            return Err(STOPPED.into());
+        }
         add(&mut zip, &site.root.join(rel), &format!("files/{rel}")).map_err(|e| format!("Failed to archive {rel}: {e}"))?;
         if i % 25 == 0 || i + 1 == files.len() {
             progress(&format!("Archiving files ({}/{})…", i + 1, files.len()), (((i + 1) as f64 / total) * 60.0).round());
@@ -223,13 +290,80 @@ fn write_zip(site: &SiteInfo, partial: &Path, files: &[String], skipped: &[Strin
     if let Some(p) = &site.php_version {
         info["php_version"] = json!(p);
     }
-    let manifest = json!({ "version": 1, "site": info, "createdAt": crate::services::installer::iso_now(), "databases": dumped, "skipped": skipped, "files": files.len() });
+    let mut manifest = json!({ "version": 1, "site": info, "createdAt": crate::services::installer::iso_now(), "databases": dumped, "skipped": skipped, "files": files.len() });
+    if let Some((created, mark)) = automatic {
+        manifest["createdAt"] = json!(created);
+        manifest["automatic"] = mark;
+    }
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
     zip.start_file("manifest.json", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).map_err(|e| e.to_string())?;
     zip.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
     let mut w = zip.finish().map_err(|e| e.to_string())?;
     w.flush().map_err(|e| e.to_string())?;
     Ok(manifest)
+}
+
+/// Reads the finished archive back: every entry with its checksum, and all of them there.
+fn check(zip_path: &Path, manifest: &Value, stop: &dyn Fn() -> bool) -> Result<(), String> {
+    let bad = |e: &dyn std::fmt::Display| format!("The new backup could not be read back, so it was not kept: {e}");
+    // Out of the system's cache first: a drive that is full or gone says so here.
+    std::fs::OpenOptions::new().write(true).open(zip_path).and_then(|f| f.sync_all()).map_err(|e| bad(&e))?;
+    let f = std::fs::File::open(zip_path).map_err(|e| bad(&e))?;
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| bad(&e))?;
+    let (mut files, mut dumps) = (0, 0);
+    for i in 0..zip.len() {
+        if stop() {
+            return Err(STOPPED.into());
+        }
+        let mut entry = zip.by_index(i).map_err(|e| bad(&e))?;
+        files += u64::from(entry.name().starts_with("files/"));
+        dumps += usize::from(entry.name().starts_with("db/"));
+        std::io::copy(&mut entry, &mut std::io::sink()).map_err(|e| bad(&e))?;
+    }
+    drop(zip);
+    if manifest["files"].as_u64() != Some(files) || manifest["databases"].as_array().map(Vec::len) != Some(dumps) || read_manifest(zip_path).as_ref() != Some(manifest) {
+        return Err(bad(&"files are missing from it"));
+    }
+    if stop() {
+        return Err(STOPPED.into());
+    }
+    Ok(())
+}
+
+/// The bytes of the files a backup of `root` would hold.
+pub fn content_size(root: &Path, end: std::time::Instant) -> u64 {
+    walk_until(root, Some(end)).0.iter().take_while(|_| std::time::Instant::now() < end).filter_map(|rel| root.join(rel).metadata().ok()).map(|m| m.len()).sum()
+}
+
+/// The backups of `site` in a folder that the schedule `schedule` made: the name and the manifest
+/// both say so. Anything else (made by hand, renamed by the user, unreadable, another schedule's)
+/// is not listed.
+pub fn made_by(folder: &Path, site: &str, schedule: &str) -> Result<Vec<Made>, String> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))? {
+        let e = e.map_err(|e| format!("{}: {e}", folder.display()))?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !stamp_end(&name, site, "-auto.zip") || !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let Some(m) = read_manifest(&e.path()) else { continue };
+        if m["automatic"]["schedule"].as_str() != Some(schedule) {
+            continue;
+        }
+        let Some(created) = m["createdAt"].as_str().map(str::to_string) else { continue };
+        out.push(Made { path: e.path(), created, incomplete: m["automatic"]["incomplete"] == true });
+    }
+    Ok(out)
+}
+
+/// See [`made_by`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Made {
+    pub path: PathBuf,
+    /// The manifest's `createdAt` (ISO, UTC: sorts by time).
+    pub created: String,
+    /// Without the database the site's config names.
+    pub incomplete: bool,
 }
 
 fn read_manifest(zip_path: &Path) -> Option<Value> {
@@ -242,12 +376,12 @@ fn read_manifest(zip_path: &Path) -> Option<Value> {
 }
 
 /// listSiteBackups: every `.zip` in the folder, newest first (manifest createdAt, else the
-/// file time), with its size and the databases it holds.
+/// file time), with its size and the databases it holds; `automatic` when a schedule made it, and
+/// then `incomplete` when it had to go without the site's database.
 pub fn list(folder: &Path, site: &str) -> Vec<Value> {
     if !folder.exists() {
         return vec![];
     }
-    remove_stale_partials(folder);
     let mut out: Vec<Value> = vec![];
     for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -258,8 +392,11 @@ pub fn list(folder: &Path, site: &str) -> Vec<Value> {
         let manifest = read_manifest(&e.path());
         let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
         let created = manifest.as_ref().and_then(|m| m["createdAt"].as_str().map(str::to_string)).unwrap_or_else(|| crate::services::installer::iso_ms(mtime));
+        let automatic = manifest.as_ref().map(|m| &m["automatic"]).filter(|a| a.is_object());
         out.push(json!({
             "path": e.path(),
+            "automatic": automatic.is_some(),
+            "incomplete": automatic.is_some_and(|a| a["incomplete"] == true),
             "fileName": name,
             "createdAt": created,
             "size": meta.len(),

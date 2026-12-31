@@ -97,6 +97,8 @@ pub struct Engine {
     /// Followed logs by id: their state and the poll task sending `logs.append`.
     log_follows: crate::sites::log_follow::Follows,
     cron: std::sync::Mutex<CronState>,
+    /// Site backups being made, by hand or on a schedule (backup_schedule.rs).
+    pub(crate) backups: site_backup_flow::Backups,
     /// AI Ops bot runs (aiops.rs).
     pub(crate) aiops: Arc<crate::ai::aiops::AiOps>,
     /// Public shares: the cloudflared processes and their state (share_tunnel.rs).
@@ -3728,6 +3730,7 @@ impl Engine {
             log_follows: Default::default(),
             builds: Default::default(),
             cron: Default::default(),
+            backups: Default::default(),
             live_reload,
             debug_hub: Default::default(),
             debug_server: Default::default(),
@@ -3760,6 +3763,7 @@ impl Engine {
         // A MySQL data move a quit or crash interrupted is undone before anything can start MySQL.
         engine.recover_mysql_carry();
         Self::spawn_cron_ticker(&engine);
+        Self::spawn_backup_ticker(&engine);
         // Every stored (or re-flagged) debug event goes out live, as Electron's hub subscription.
         let tx = engine.events.clone();
         engine.debug_hub.set_notify(Arc::new(move |ev: &Value| {
@@ -12198,14 +12202,28 @@ impl Engine {
     /// (`leftOut`, `databasesLeftOut`, the manifest's `skipped`) instead of failing the backup.
     /// Returns `{ path, skipped, leftOut, databasesLeftOut, databases }`.
     pub async fn backup_site(&self, name: &str, dest: Option<&str>) -> Result<Value, String> {
+        let _busy = self.backups.enter(name)?;
+        self.make_site_backup(name, dest, None).await
+    }
+
+    /// [`Self::backup_site`], also for a schedule (`automatic`). The caller holds the site's
+    /// [`site_backup_flow::Backups::enter`].
+    async fn make_site_backup(&self, name: &str, dest: Option<&str>, automatic: Option<site_backup_flow::Run>) -> Result<Value, String> {
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
-        let root = site_db_root(&site);
+        let of = site.clone();
+        let (root, target) = tokio::task::spawn_blocking(move || {
+            let root = site_db_root(&of);
+            let target = site_backup_target(&of, &root);
+            (root, target)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
         let mut dbs: Vec<crate::sites::site_backup::Db> = vec![];
         let mut db_left_out: Vec<String> = vec![];
         // The server the dump comes from, up until it is made.
         let mut on: Option<crate::databases::db_server::DbServer> = None;
-        if let Some(t) = site_backup_target(&site, &root) {
+        if let Some(t) = target {
             let server = self.backup_server(name, &root, &t, "back it up with that server's own tools")?;
             let label = if t.engine == "mysql" { "MySQL/MariaDB" } else { "PostgreSQL" };
             let ready = self.can_start_db_server(&server) && crate::databases::db::tool_on(&self.data, &server.ports, server.engine, "dump").is_ok();
@@ -12252,7 +12270,9 @@ impl Engine {
                     s.send(message, Some(percent));
                 }
             };
-            let r = crate::sites::site_backup::create(&site, &dest, &dbs, &db_left_out, &mut dump, &mut progress)?;
+            let stop = || automatic.as_ref().is_some_and(|a| a.stopped());
+            let auto = automatic.as_ref().map(|a| crate::sites::site_backup::Automatic { schedule: &a.schedule, at: a.at, stop: &stop });
+            let r = crate::sites::site_backup::create_as(&site, &dest, &dbs, &db_left_out, auto.as_ref(), &mut dump, &mut progress)?;
             Ok(json!({ "path": r["path"], "skipped": r["skipped"], "leftOut": r["leftOut"], "databasesLeftOut": db_left_out, "databases": r["manifest"]["databases"] }))
         })
         .await
@@ -12357,19 +12377,12 @@ impl Engine {
         self.backup_database(name).await
     }
 
-    /// listSiteBackupArchives: `{ backups }`, newest first.
-    pub fn list_site_backups(&self, name: &str) -> Result<Value, String> {
-        if !self.config.get().sites.iter().any(|s| s.name == name) {
-            return Err(format!("Site not found: {name}"));
-        }
-        Ok(json!({ "backups": crate::sites::site_backup::list(&crate::sites::site_backup::dir(self.data.root(), name), name) }))
-    }
-
     /// Electron's restoreSiteBackupArchive: files (the root is renamed aside as
     /// `<root>.pre-restore-<stamp>`, never deleted) and/or the databases in the archive. The
     /// site's workers, Processes and dev server stop for the files swap and come back after.
     /// Returns `{ files, databases, preRestorePath }`.
     pub async fn restore_site_backup(&self, name: &str, zip_path: &str, files: bool, databases: bool) -> Result<Value, String> {
+        let _busy = self.backups.enter(name)?;
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
         let zip = PathBuf::from(zip_path);
@@ -18859,6 +18872,8 @@ mod site_clone_flow;
 mod site_restore_flow;
 #[path = "project_services.rs"]
 mod project_services_flow;
+#[path = "backup_schedule.rs"]
+mod site_backup_flow;
 pub use laravel_go_flow::NewLaravelGo;
 
 /// The administrator prompt and the config lock: a person may take minutes to answer the prompt.

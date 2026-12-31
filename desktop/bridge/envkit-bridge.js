@@ -541,12 +541,16 @@
       }
       // Something no op returned to the user (a hosts sync that failed behind a site add): a warning toast.
       if (ev.type === 'app.warning') return warnOf({ warning: ev.data && ev.data.message }, ev.data);
-      if (typeof ev.type === 'string' && /^(debug|logs|mailpit|aiops|support|announcements|app|share|servers|files)\./.test(ev.type)) return onPush(ev.type, ev.data);
+      if (typeof ev.type === 'string' && /^(debug|logs|backup|mailpit|aiops|support|announcements|app|share|servers|files)\./.test(ev.type)) return onPush(ev.type, ev.data);
       // A tray shortcut (Settings): Electron's envkit:nav.
       if (ev.type === 'window.navigate') return navListeners.forEach((cb) => cb(ev.data));
       // The macOS menu bar's page commands (app_menu.rs): Find, Paste and Match Style, Refresh, Back, Forward.
       if (ev.type === 'window.command') return commandListeners.forEach((cb) => cb(ev.data));
-      if (ev.type === 'connected') loadRegistry();
+      if (ev.type === 'connected') {
+        loadRegistry();
+        // What a site's automatic backup did while the window was not connected is not told again.
+        onPush('backup.changed', {});
+      }
       changed();
     });
   }
@@ -1954,6 +1958,9 @@
         backupListeners.add(cb);
         return () => backupListeners.delete(cb);
       },
+      schedule: (name, opts) => op('backup.schedule', { name, check: Boolean(opts && opts.check) }),
+      setSchedule: (name, patch) => mutate('backup.setSchedule', { ...(patch || {}), name }),
+      onScheduleChanged: (cb) => pushSub('backup.changed', cb),
     },
 
     mailpit: {

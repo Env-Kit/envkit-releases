@@ -50,6 +50,9 @@ pub struct Labels {
     /// Said when Windows' WebView2 does not start, so no window can open.
     pub no_window: String,
     pub cancel: String,
+    /// The desktop notice for an automatic site backup that failed (`backup_body` keeps `{{site}}`).
+    pub backup_title: String,
+    pub backup_body: String,
 }
 
 impl Default for Labels {
@@ -68,11 +71,13 @@ impl Default for Labels {
             no_tray: "This desktop has no tray, so EnvKit can't stay open without its window. Quit EnvKit and stop its services? To keep them running, minimize the window instead.".into(),
             no_window: "The EnvKit window can't open: Microsoft Edge WebView2 didn't start. Your services are not affected. Restart Windows, or repair WebView2 Runtime in Windows Settings > Apps.".into(),
             cancel: "Cancel".into(),
+            backup_title: "Automatic backup problem".into(),
+            backup_body: "EnvKit couldn't make a complete backup of {{site}}. Open EnvKit to see why.".into(),
         }
     }
 }
 
-const KEYS: [&str; 13] = ["open", "startAll", "stopAll", "settings", "quit", "noServices", "runningOf", "failedCount", "disconnected", "connecting", "noTray", "noWindow", "cancel"];
+const KEYS: [&str; 15] = ["open", "startAll", "stopAll", "settings", "quit", "noServices", "runningOf", "failedCount", "disconnected", "connecting", "noTray", "noWindow", "cancel", "backupTitle", "backupBody"];
 
 impl Labels {
     fn slot(&mut self, key: &str) -> Option<&mut String> {
@@ -90,6 +95,8 @@ impl Labels {
             "noTray" => &mut self.no_tray,
             "noWindow" => &mut self.no_window,
             "cancel" => &mut self.cancel,
+            "backupTitle" => &mut self.backup_title,
+            "backupBody" => &mut self.backup_body,
             _ => return None,
         })
     }
@@ -107,6 +114,7 @@ impl Labels {
             let needs: &[&str] = match key {
                 "runningOf" => &["{{running}}", "{{total}}"],
                 "failedCount" => &["{{n}}"],
+                "backupBody" => &["{{site}}"],
                 _ => &[],
             };
             if !needs.iter().all(|n| text.contains(n)) {
@@ -300,6 +308,21 @@ pub fn has_host() -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn has_host() -> bool {
     true
+}
+
+/// The desktop notice for an `app.warning` about an automatic site backup, in the page's language;
+/// a click opens the site's Backups. None for any other warning.
+pub fn backup_notice(app: &AppHandle, warning: &Value) -> Option<Value> {
+    let l = app.try_state::<TrayMenu>().map_or_else(|| saved_labels(app), |m| m.labels.guard().clone());
+    backup_notice_in(&l, warning)
+}
+
+fn backup_notice_in(l: &Labels, warning: &Value) -> Option<Value> {
+    if warning["source"] != "backup" {
+        return None;
+    }
+    let body = l.backup_body.replace("{{site}}", warning["site"].as_str()?);
+    Some(serde_json::json!({ "kind": "backup", "id": warning["id"], "title": l.backup_title, "body": body, "route": warning["route"] }))
 }
 
 /// Closing without a tray: Quit (as the tray's) after asking; Cancel leaves the window open.
@@ -549,6 +572,15 @@ mod tests {
         assert_eq!((on_close(false, true), on_close(false, false)), (OnClose::Exit, OnClose::Exit));
         assert!(cfg!(target_os = "linux") || has_host());
         assert_eq!(Labels::from_json(&json!({ "noTray": "Нет трея", "cancel": "Отмена" })).no_tray, "Нет трея");
+    }
+
+    #[test]
+    fn a_backup_warning_is_a_notice_in_the_pages_language() {
+        let ru = Labels::from_json(&json!({ "backupTitle": "Копия", "backupBody": "Сайт {{site}}" }));
+        let w = json!({ "source": "backup", "id": "a:1", "site": "shop", "route": "/sites/shop?tab=backups" });
+        assert_eq!(backup_notice_in(&ru, &w), Some(json!({ "kind": "backup", "id": "a:1", "title": "Копия", "body": "Сайт shop", "route": "/sites/shop?tab=backups" })));
+        assert_eq!(backup_notice_in(&ru, &json!({ "source": "hosts", "site": "shop" })), None);
+        assert_eq!(Labels::from_json(&json!({ "backupBody": "no name" })).backup_body, Labels::default().backup_body);
     }
 
     /// A label over the limit would silently stay English.

@@ -148,6 +148,9 @@ pub enum Event {
     /// at most one per server every 30 s): the window shows a notice.
     #[serde(rename = "servers.sshAi")]
     SshAi(serde_json::Value),
+    /// A site's automatic backup started, ended or got other settings: `{ site }`.
+    #[serde(rename = "backup.changed")]
+    BackupChanged(serde_json::Value),
     /// The SSH tab layout changed (ssh.setLayout, or a closed tab pruned from it): the whole doc
     /// of ssh.layout, so every window draws the same splits.
     #[serde(rename = "servers.sshLayout")]
