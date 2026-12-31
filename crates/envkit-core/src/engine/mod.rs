@@ -2605,7 +2605,7 @@ fn lost_server(err: &str) -> bool {
 /// error, with whether its port answers: that is a real fault and stays reported. `log`: a MySQL
 /// or MariaDB server's, from its last start; what it says goes along, for the client only knows
 /// that the connection ended.
-pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running: impl Fn() -> bool, wait: std::time::Duration, log: Option<(PathBuf, u64)>) -> String {
+pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running: impl Fn() -> bool, wait: std::time::Duration, log: Option<crate::services::supervisor::OpenedLog>) -> String {
     let until = std::time::Instant::now() + wait;
     loop {
         if !running() {
@@ -2623,7 +2623,7 @@ pub(crate) async fn server_gone_answer(id: &str, port: u16, err: String, running
     }
     // (The log first: the probe is a connection the server gives up on too.)
     let look = move || {
-        let said = log.map(|(path, from)| format!("; {}", crate::services::supervisor::mysql_drop_diag(&path, from))).unwrap_or_default();
+        let said = log.map(|l| format!("; {}", crate::services::supervisor::mysql_drop_diag(&l))).unwrap_or_default();
         (crate::base::loopback::connect((std::net::Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(500)).is_ok(), said)
     };
     let (answers, said) = tokio::task::spawn_blocking(look).await.unwrap_or_default();
@@ -19525,7 +19525,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let log = tmp.path().join("mysql-error.log");
         std::fs::write(&log, "2026-12-31  9:00:01 0 [ERROR] InnoDB: The table is full\n").unwrap();
-        let m = super::server_gone_answer("mariadb", port, lost[5].to_string(), || true, wait, Some((log, 0))).await;
+        let m = super::server_gone_answer("mariadb", port, lost[5].to_string(), || true, wait, Some(crate::services::supervisor::OpenedLog { file: log, append: true, from: 0, emptied: false })).await;
         assert_eq!(m, format!("{}\n[diag] mariadb still counts as running; 127.0.0.1:{port} refuses connections; log since its start: [ERROR] InnoDB: The table is full", lost[5]));
         assert!(!crate::app::error_report::is_benign(&format!("Error occurred in handler for 'envkit:db:listUsers': Error: {m}")));
         // The macOS socket case already carries db::client_error's note and [diag]: kept as is,
