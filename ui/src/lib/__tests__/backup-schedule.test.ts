@@ -14,6 +14,7 @@ const problems: SiteBackupProblem[] = [
   { code: 'diskFilled', message: '', folder: '/mnt/usb/shop' },
   { code: 'tooLong', message: '', hours: 6 },
   { code: 'other', message: 'Failed to dump database "shop"' },
+  { code: 'siteSilent', message: '', folder: '/mnt/work/shop' },
 ];
 
 describe('an automatic backup', () => {

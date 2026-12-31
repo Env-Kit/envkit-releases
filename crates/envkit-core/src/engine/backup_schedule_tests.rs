@@ -244,3 +244,49 @@ async fn a_schedules_settings_are_checked() {
     assert_eq!(set(json!({ "enabled": false })).await.unwrap()["folderOk"], false);
     assert!(set(json!({ "enabled": true })).await.is_err());
 }
+
+/// The same due time would be backed up again every minute, and each new one would push out an
+/// older one.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_made_while_the_state_cannot_be_kept() {
+    let f = Fixture::new(&["shop"]);
+    f.set("shop", json!({ "enabled": true, "keep": 1 })).await;
+    let id = schedule_id(&f.e.config.get().sites[0]).unwrap().to_string();
+    let file = f.e.backup_states_file();
+    f.e.windows_listening.fetch_add(1, Ordering::SeqCst);
+    let mut events = f.e.subscribe();
+    // A folder in its place can't be read or written.
+    std::fs::create_dir_all(&file).unwrap();
+    f.after(DAY).await;
+    f.after(60).await;
+    let last = f.last("shop").await;
+    assert_eq!(last["status"], "failed", "{last}");
+    assert!(last["error"]["message"].as_str().unwrap().contains("couldn't note it"), "{last}");
+    assert!(f.list("shop").await.is_empty());
+    let mut notices = 0;
+    while let Ok(ev) = events.try_recv() {
+        notices += usize::from(matches!(ev, Event::Warning(_)));
+    }
+    assert_eq!(notices, 1);
+
+    // Known but not writable: a try is counted once, not every minute.
+    f.e.backups.states.guard().unsaved.insert(id.clone(), State::default());
+    for _ in 0..3 {
+        f.after(60).await;
+    }
+    let tries = f.e.backups.states.guard().unsaved[&id].tries;
+    assert_eq!((tries, f.list("shop").await.len()), (1, 0));
+
+    std::fs::remove_dir(&file).unwrap();
+    f.after(20 * 60).await;
+    assert_eq!(f.last("shop").await["status"], "ok");
+    assert_eq!(f.list("shop").await.len(), 1);
+    assert!(file.is_file() && f.e.backups.states.guard().unsaved.is_empty());
+
+    // The result of one that was made is not lost, so it is not made twice.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir_all(&file).unwrap();
+    let begun = State { due: 5, tries: 1, ..Default::default() };
+    f.e.change_backup_state(&id, Some(begun), |s| s.made(1, json!({ "status": "ok" }), false)).await.unwrap_err();
+    assert_eq!(f.e.shown_backup_state(&id).await.handled, 5);
+}

@@ -4,6 +4,8 @@
 //! Every op names the entitlement it needs, and that is always `Free`:
 //! nothing in this app is locked. The field stays in `ops.list` because existing clients read it.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -493,8 +495,8 @@ pub const OPS: &[OpDef] = &[
     OpDef { name: "backup.remove", summary: "Delete one backup .zip", mutates: true, entitlement: Entitlement::Free, params: &["zipPath"] },
     OpDef { name: "backup.database", summary: "The database a site backup includes: {detected: {engine, name, source, url} | null (from .env / .env.local / wp-config.php; url = named by DATABASE_URL), chosen: {engine, name} | null (saved with backup.setDatabase), chosenNone (none saved: files only), effective: {engine, name, from: detected|chosen} | null (a database the config names by key wins; a saved choice wins over a DATABASE_URL), available: [{engine, name}] (databases of the running MySQL/MariaDB and PostgreSQL), running: {mysql, postgres}}", mutates: false, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "backup.setDatabase", summary: "Save the database a site's backups include when its config names none or only a DATABASE_URL (engine mysql|postgres + database; a running server must have it), none: true for files only, or clear the choice (all omitted or null); returns backup.database", mutates: true, entitlement: Entitlement::Free, params: &["name", "engine?", "database?", "none:boolean?"] },
-    OpDef { name: "backup.schedule", summary: "A site's automatic backup: {enabled, every: daily|weekly, weekday 0-6 (0 = Sunday), time HH:MM, keep, folder (null: the default one), defaultFolder, next, nextTry, running, last: {status: ok|incomplete|failed, at, path, size, reason, error: {code, message, …}} | null}; with check: true also folderOk (the folder is there now)", mutates: false, entitlement: Entitlement::Free, params: &["name", "check"] },
-    OpDef { name: "backup.setSchedule", summary: "Set a site's automatic backup; a setting left out stays. folder: a full path (the backups go into a folder named after the site in it; it has to be there) or null for the default. Only the newest `keep` backups this schedule made are kept. Returns backup.schedule", mutates: true, entitlement: Entitlement::Free, params: &["name", "enabled", "every", "weekday", "time", "keep", "folder"] },
+    OpDef { name: "backup.schedule", summary: "A site's automatic backup: {enabled, every: daily|weekly, weekday 0-6 (0 = Sunday), time HH:MM, keep, folder (null: the default one), defaultFolder, next, nextTry, running, last: {status: ok|incomplete|failed, at, path, size, reason, leftOut, oldKept (why older ones that should have gone are still there), error: {code, message, …}} | null}; with check: true also folderOk (the folder is there now)", mutates: false, entitlement: Entitlement::Free, params: &["name", "check:boolean?"] },
+    OpDef { name: "backup.setSchedule", summary: "Set a site's automatic backup; a setting left out stays. folder: a full path (the backups go into a folder named after the site in it; it has to be there) or null for the default. Only the newest `keep` backups this schedule made are kept. Returns backup.schedule", mutates: true, entitlement: Entitlement::Free, params: &["name", "enabled:boolean?", "every?", "weekday:integer?", "time?", "keep:integer?", "folder:string|null?"] },
     OpDef { name: "backup.openFolder", summary: "Open a site's backups folder (made when missing) in the OS file manager: {opened}", mutates: true, entitlement: Entitlement::Free, params: &["name"] },
     OpDef { name: "ca.info", summary: "Local CA certificate path and PEM", mutates: false, entitlement: Entitlement::Free, params: &[] },
     OpDef { name: "daemon.stop", summary: "Stop every service and end the daemon", mutates: true, entitlement: Entitlement::Free, params: &[] },
@@ -733,6 +735,20 @@ async fn laravel_go_on_path(engine: &Arc<Engine>) {
     if let Err(e) = engine.env_add_to_path(&["laravel-rust:cli".to_string(), "go:bin".to_string()]).await {
         tracing::warn!("Laravel CLI on PATH: {e}");
     }
+}
+
+/// The backup list and the automatic backup. The futures are built and boxed here: `dispatch_op` keeps
+/// room on the stack for everything its arms build, and in a debug build it is close to the limit.
+fn backup_schedule_op<'a>(engine: &'a Arc<Engine>, name: &'a str, params: &'a Value) -> Pin<Box<dyn Future<Output = Result<Value, OpError>> + Send + 'a>> {
+    Box::pin(async move {
+        let site = str_param(params, "name")?;
+        match name {
+            "backup.list" => engine.list_site_backups(site).await.map(|v| v["backups"].clone()),
+            "backup.schedule" => engine.backup_schedule(site, params.get("check") == Some(&Value::Bool(true))).await,
+            _ => engine.set_backup_schedule(site, params).await,
+        }
+        .map_err(|m| OpError::new("FAILED", m))
+    })
 }
 
 async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<Value, OpError> {
@@ -1665,7 +1681,7 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
         "mailpit.open" => engine.mailpit_open(str_param(&params, "id")?).map(|_| Value::Null).map_err(failed),
         // --- backup (Electron: files/databases default on unless false)
         "backup.create" => Box::pin(engine.backup_site(str_param(&params, "name")?, params.get("destDir").and_then(Value::as_str))).await.map_err(failed),
-        "backup.list" => engine.list_site_backups(str_param(&params, "name")?).await.map(|v| v["backups"].clone()).map_err(failed),
+        "backup.list" | "backup.schedule" | "backup.setSchedule" => backup_schedule_op(engine, name, &params).await,
         "backup.restore" => {
             let files = params.get("files") != Some(&Value::Bool(false));
             let databases = params.get("databases") != Some(&Value::Bool(false));
@@ -1684,8 +1700,6 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
             let none = params.get("none").and_then(Value::as_bool).unwrap_or(false);
             Box::pin(engine.set_backup_database(str_param(&params, "name")?, choice, none)).await.map_err(failed)
         }
-        "backup.schedule" => Box::pin(engine.backup_schedule(str_param(&params, "name")?, params.get("check") == Some(&Value::Bool(true)))).await.map_err(failed),
-        "backup.setSchedule" => Box::pin(engine.set_backup_schedule(str_param(&params, "name")?, &params)).await.map_err(failed),
         "backup.openFolder" => engine.open_site_backups_folder(str_param(&params, "name")?).map_err(failed),
         "daemon.stop" => {
             engine.shutdown.notify_one();

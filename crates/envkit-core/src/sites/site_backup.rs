@@ -61,9 +61,15 @@ fn skipped_top_level(root: &Path) -> Vec<String> {
 /// Those are reported (the result's `leftOut`, and the manifest's `skipped`) instead of being
 /// dropped without a word, so a backup never looks more complete than it is.
 fn walk(root: &Path) -> (Vec<String>, Vec<String>) {
+    walk_until(root, None)
+}
+
+/// [`walk`], which stops with what it has at `end`.
+fn walk_until(root: &Path, end: Option<std::time::Instant>) -> (Vec<String>, Vec<String>) {
     let (mut out, mut left_out) = (vec![], vec![]);
     let mut stack = vec![(root.to_path_buf(), String::new())];
-    while let Some((abs, rel)) = stack.pop() {
+    let late = || end.is_some_and(|end| std::time::Instant::now() >= end);
+    while let Some((abs, rel)) = stack.pop().filter(|_| !late()) {
         let Ok(entries) = std::fs::read_dir(&abs) else {
             left_out.push(if rel.is_empty() { ".".to_string() } else { rel });
             continue;
@@ -325,8 +331,8 @@ fn check(zip_path: &Path, manifest: &Value, stop: &dyn Fn() -> bool) -> Result<(
 }
 
 /// The bytes of the files a backup of `root` would hold.
-pub fn content_size(root: &Path) -> u64 {
-    walk(root).0.iter().filter_map(|rel| root.join(rel).metadata().ok()).map(|m| m.len()).sum()
+pub fn content_size(root: &Path, end: std::time::Instant) -> u64 {
+    walk_until(root, Some(end)).0.iter().take_while(|_| std::time::Instant::now() < end).filter_map(|rel| root.join(rel).metadata().ok()).map(|m| m.len()).sum()
 }
 
 /// The backups of `site` in a folder that the schedule `schedule` made: the name and the manifest

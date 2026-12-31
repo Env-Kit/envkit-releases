@@ -28,6 +28,12 @@ function AutoBackupStatus({ schedule }: { schedule: SiteBackupSchedule }) {
     : later
       ? t(nextTry ? 'siteDetail.backups.auto.nextTry' : 'siteDetail.backups.auto.next', { when: formatWhen(later) })
       : null;
+  const missing = (
+    <>
+      {!!last?.leftOut?.length && <p>{t('siteDetail.backups.auto.leftOut', { list: ltrList(last.leftOut) })}</p>}
+      {last?.oldKept && <p>{t('siteDetail.backups.auto.oldKept', { reason: ltr(last.oldKept) })}</p>}
+    </>
+  );
   if (last && last.status !== 'ok') {
     const problem = last.error ? backupProblemText(last.error) : null;
     return (
@@ -40,6 +46,7 @@ function AutoBackupStatus({ schedule }: { schedule: SiteBackupSchedule }) {
         }
       >
         <p className="break-words">{problem ? t(problem.key, problem.params) : ltr(last.reason ?? '')}</p>
+        {missing}
         {upcoming && <p className="mt-1">{upcoming}</p>}
       </Callout>
     );
@@ -47,7 +54,7 @@ function AutoBackupStatus({ schedule }: { schedule: SiteBackupSchedule }) {
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground" role="status">
       {last && <p>{t('siteDetail.backups.auto.lastOk', { when, size: ltr(formatBytes(last.size ?? 0)) })}</p>}
-      {!!last?.leftOut?.length && <p>{t('siteDetail.backups.auto.leftOut', { list: ltrList(last.leftOut) })}</p>}
+      {missing}
       {upcoming && <p>{upcoming}</p>}
     </div>
   );
@@ -58,7 +65,7 @@ export function AutoBackup({ name }: { name: string }) {
   const { t, i18n } = useTranslation();
   const { runAction, isBusy } = useAction();
   const toast = useToast();
-  const { schedule, setSchedule, error, reload } = useBackupSchedule(name, { check: true });
+  const { schedule, save: store, error, reload } = useBackupSchedule(name, { check: true });
   const { seen, markSeen } = useSeenAfterVisit('feat-site-auto-backup', schedule !== null);
   // The time as it is typed; saved when the field is left or Enter is pressed.
   const [time, setTime] = useState<string | null>(null);
@@ -83,9 +90,7 @@ export function AutoBackup({ name }: { name: string }) {
       key,
       label: t('siteDetail.backups.auto.title'),
       successToast: false,
-      run: async () => {
-        setSchedule(await envkit.backup.setSchedule(name, patch));
-      },
+      run: () => store(patch),
     });
   };
   const saveTime = () => {
@@ -170,24 +175,27 @@ export function AutoBackup({ name }: { name: string }) {
             </Field>
           </div>
           <Hint className="text-xs">{t('siteDetail.backups.auto.keepHint')}</Hint>
-          <Field label={t('siteDetail.backups.auto.folder')} group hint={t('siteDetail.backups.auto.folderHint')}>
-            <div className="flex flex-wrap items-center gap-2">
-              <bdi dir="ltr" className="min-w-0 max-w-full break-all text-xs text-text-secondary">
-                {schedule.folder ?? schedule.defaultFolder}
-              </bdi>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void chooseFolder()}>
-                {t('siteDetail.backups.auto.chooseFolder')}
-              </Button>
-              {schedule.folder && (
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => save({ folder: null })}>
-                  {t('siteDetail.backups.auto.useDefault')}
-                </Button>
-              )}
-            </div>
-          </Field>
-          <AutoBackupStatus schedule={schedule} />
         </>
       )}
+      {/* A folder of the user's stays changeable while it is off: turned on again, it has to be there. */}
+      {(schedule.enabled || schedule.folder) && (
+        <Field label={t('siteDetail.backups.auto.folder')} group hint={t('siteDetail.backups.auto.folderHint')}>
+          <div className="flex flex-wrap items-center gap-2">
+            <bdi dir="ltr" className="min-w-0 max-w-full break-all text-xs text-text-secondary">
+              {schedule.folder ?? schedule.defaultFolder}
+            </bdi>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void chooseFolder()}>
+              {t('siteDetail.backups.auto.chooseFolder')}
+            </Button>
+            {schedule.folder && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => save({ folder: null })}>
+                {t('siteDetail.backups.auto.useDefault')}
+              </Button>
+            )}
+          </div>
+        </Field>
+      )}
+      {schedule.enabled && <AutoBackupStatus schedule={schedule} />}
       {schedule.folder && schedule.folderOk === false && (
         <p className="text-xs text-warning">{t('siteDetail.backups.auto.folderAway')}</p>
       )}

@@ -322,6 +322,8 @@ pub enum Problem {
     FolderMissing(PathBuf),
     /// The folder didn't answer in time (a NAS that is off).
     FolderSilent(PathBuf),
+    /// The same for the site's own folder.
+    SiteSilent(PathBuf),
     DiskFull { folder: PathBuf, free: u64, need: u64 },
     /// It filled up while the backup was written.
     DiskFilled(PathBuf),
@@ -334,6 +336,7 @@ impl Problem {
         match self {
             Problem::FolderMissing(_) => "folderMissing",
             Problem::FolderSilent(_) => "folderSilent",
+            Problem::SiteSilent(_) => "siteSilent",
             Problem::DiskFull { .. } => "diskFull",
             Problem::DiskFilled(_) => "diskFilled",
             Problem::TooLong { .. } => "tooLong",
@@ -344,7 +347,7 @@ impl Problem {
     pub fn to_value(&self) -> Value {
         let mut v = json!({ "code": self.code(), "message": self.to_string() });
         match self {
-            Problem::FolderMissing(f) | Problem::FolderSilent(f) | Problem::DiskFilled(f) => v["folder"] = json!(f),
+            Problem::FolderMissing(f) | Problem::FolderSilent(f) | Problem::SiteSilent(f) | Problem::DiskFilled(f) => v["folder"] = json!(f),
             Problem::DiskFull { folder, free, need } => {
                 v["folder"] = json!(folder);
                 v["free"] = json!(free);
@@ -363,8 +366,9 @@ impl std::fmt::Display for Problem {
         match self {
             Problem::FolderMissing(p) => write!(f, "The backup folder {} isn't there. Connect the drive or choose another folder.", p.display()),
             Problem::FolderSilent(p) => write!(f, "The backup folder {} doesn't answer. Check that the drive or network storage is on, or choose another folder.", p.display()),
-            Problem::DiskFull { folder, free, need } => write!(f, "Not enough free space in {}: {:.1} GB free, about {:.1} GB needed. Free some space, keep fewer backups or choose another folder.", folder.display(), gb(*free), gb(*need)),
-            Problem::DiskFilled(p) => write!(f, "The disk of {} filled up while the backup was written. Free some space, keep fewer backups or choose another folder.", p.display()),
+            Problem::SiteSilent(p) => write!(f, "The site's folder {} doesn't answer. Check that the drive or network storage it is on is there.", p.display()),
+            Problem::DiskFull { folder, free, need } => write!(f, "Not enough free space in {}: {:.1} GB free, about {:.1} GB needed. Free some space or choose another folder.", folder.display(), gb(*free), gb(*need)),
+            Problem::DiskFilled(p) => write!(f, "The disk of {} filled up while the backup was written. Free some space or choose another folder.", p.display()),
             Problem::TooLong { hours } => write!(f, "The backup took longer than {hours} hours and was stopped."),
             Problem::Other(e) => f.write_str(e),
         }
@@ -410,7 +414,12 @@ impl Destination for Folder {
         let need = need.saturating_add(RESERVE);
         match (self.free)(&self.path) {
             Some(free) if free < need => Err(Problem::DiskFull { folder: self.path.clone(), free, need }),
-            _ => Ok(self.path.clone()),
+            Some(_) => Ok(self.path.clone()),
+            // Unknown is no reason to never back up there. If the disk fills up, that is its own failure.
+            None => {
+                tracing::warn!("automatic backup: the free space of {} is unknown", self.path.display());
+                Ok(self.path.clone())
+            }
         }
     }
 
@@ -428,15 +437,16 @@ impl Destination for Folder {
 }
 
 /// Deletes the schedule's own backups beyond the newest `keep`, after `new` was made. Those without
-/// their database are counted apart: they never push out a complete one. Returns what was deleted.
-pub fn prune(dest: &dyn Destination, schedule: &str, keep: u32, new: &Path) -> Result<Vec<PathBuf>, String> {
+/// their database are counted apart: they never push out a complete one. Returns what was deleted, and
+/// why one that should have been was not.
+pub fn prune(dest: &dyn Destination, schedule: &str, keep: u32, new: &Path) -> Result<(Vec<PathBuf>, Option<String>), String> {
     let mut all = dest.made(schedule)?;
     let Some(at) = all.iter().position(|m| m.path == new) else {
         return Err(format!("{} is not there any more, so no older backup was deleted.", new.display()));
     };
     let new = all.swap_remove(at);
     all.sort_by(|a, b| b.created.cmp(&a.created));
-    let mut gone = vec![];
+    let (mut gone, mut kept) = (vec![], None);
     for incomplete in [false, true] {
         if new.incomplete && !incomplete {
             continue;
@@ -445,11 +455,11 @@ pub fn prune(dest: &dyn Destination, schedule: &str, keep: u32, new: &Path) -> R
         for m in all.iter().filter(|m| m.incomplete == incomplete).skip(room) {
             match dest.remove(m) {
                 Ok(()) => gone.push(m.path.clone()),
-                Err(e) => tracing::warn!("automatic backup: an old one was not deleted: {e}"),
+                Err(e) => drop(kept.get_or_insert(e)),
             }
         }
     }
-    Ok(gone)
+    Ok((gone, kept))
 }
 
 #[cfg(test)]

@@ -241,7 +241,8 @@ fn only_the_schedules_own_old_backups_are_deleted() {
     std::fs::write(f.join("notes.txt"), "mine").unwrap();
     std::fs::create_dir(f.join("shop-20260107-020000-auto.zip")).unwrap();
 
-    let gone = prune(&folder(f), "s1", 3, &new).unwrap();
+    let (gone, not_deleted) = prune(&folder(f), "s1", 3, &new).unwrap();
+    assert_eq!(not_deleted, None);
     assert_eq!(gone.len(), 2, "{gone:?}");
     let left = names(f);
     for p in &kept {
@@ -253,7 +254,7 @@ fn only_the_schedules_own_old_backups_are_deleted() {
 
     // One without its database replaces no complete one.
     let new = auto(7, "s1", true);
-    assert_eq!(prune(&folder(f), "s1", 1, &new).unwrap(), [f.join("shop-20260505-020000-auto.zip")]);
+    assert_eq!(prune(&folder(f), "s1", 1, &new).unwrap().0, [f.join("shop-20260505-020000-auto.zip")]);
     // The new one is gone (the drive was pulled out): nothing is deleted.
     std::fs::remove_file(&new).unwrap();
     assert!(prune(&folder(f), "s1", 1, &new).is_err());
@@ -271,4 +272,27 @@ fn a_folder_is_checked_before_a_backup() {
     let tight = Folder { free: |_| Some(RESERVE + 10), ..folder(&gone) };
     assert_eq!(tight.prepare(10), Ok(gone.clone()));
     assert_eq!(tight.prepare(11), Err(Problem::DiskFull { folder: gone, free: RESERVE + 10, need: RESERVE + 11 }));
+}
+
+/// An old backup that can't be deleted is said, and doesn't keep the others.
+#[test]
+fn an_old_backup_that_stays_is_reported() {
+    struct Held(Vec<site_backup::Made>);
+    impl Destination for Held {
+        fn prepare(&self, _: u64) -> Result<PathBuf, Problem> {
+            Ok(PathBuf::new())
+        }
+        fn keep(&self, built: PathBuf) -> Result<PathBuf, Problem> {
+            Ok(built)
+        }
+        fn made(&self, _: &str) -> Result<Vec<site_backup::Made>, String> {
+            Ok(self.0.clone())
+        }
+        fn remove(&self, b: &site_backup::Made) -> Result<(), String> {
+            if b.path == Path::new("b") { Err("b is in use".into()) } else { Ok(()) }
+        }
+    }
+    let made = |p: &str, day: u32| site_backup::Made { path: p.into(), created: format!("2026-05-0{day}T02:00:00Z"), incomplete: false };
+    let held = Held(vec![made("a", 1), made("b", 2), made("c", 3)]);
+    assert_eq!(prune(&held, "s1", 1, Path::new("c")).unwrap(), (vec![PathBuf::from("a")], Some("b is in use".into())));
 }

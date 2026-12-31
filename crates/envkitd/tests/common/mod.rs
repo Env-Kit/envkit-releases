@@ -5446,11 +5446,7 @@ pub async fn backup_round() {
     assert_eq!(stored().map(|s| s["time"].clone()), Some(json!("18:30")));
     assert!(c.call("backup.setSchedule", json!({ "name": "shop", "folder": shop })).await.unwrap_err().message.contains("outside of your sites"));
     assert_eq!(c.call("backup.setSchedule", json!({ "name": "nope", "enabled": true })).await.unwrap_err().message, "Site not found: nope");
-    let mut told = false;
-    while let Ok(ev) = rx.try_recv() {
-        told |= ev["type"] == "backup.changed" && ev["data"]["site"] == "shop";
-    }
-    assert!(told, "no backup.changed event");
+    next_event(&mut rx, "backup.changed", 10, |d| d["site"] == "shop").await;
     assert_eq!(saved(&data), Value::Null);
 }
 

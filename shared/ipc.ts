@@ -360,7 +360,7 @@ export interface SiteBackupListItem {
 
 /** Why an automatic backup failed. `message` is English; the code has a text of its own in every language. */
 export interface SiteBackupProblem {
-  code: 'folderMissing' | 'folderSilent' | 'diskFull' | 'diskFilled' | 'tooLong' | 'other';
+  code: 'folderMissing' | 'folderSilent' | 'siteSilent' | 'diskFull' | 'diskFilled' | 'tooLong' | 'other';
   message: string;
   folder?: string;
   /** Bytes. */
@@ -397,6 +397,8 @@ export interface SiteBackupSchedule {
     reason?: string | null;
     /** Links to folders and unreadable folders that are not in it. */
     leftOut?: string[];
+    /** Why older backups that should have gone are still there. */
+    oldKept?: string | null;
     error?: SiteBackupProblem;
   } | null;
 }

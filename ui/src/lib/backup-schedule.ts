@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { SiteBackupProblem, SiteBackupSchedule } from '../../../shared/ipc';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SiteBackupProblem, SiteBackupSchedule, SiteBackupSchedulePatch } from '../../../shared/ipc';
 import { ltr } from './bidi';
 import { errorMessage } from './error-text';
 import { envkit } from './envkit';
@@ -12,6 +12,7 @@ export function backupProblemText(p: SiteBackupProblem): { key: string; params: 
   switch (p.code) {
     case 'folderMissing':
     case 'folderSilent':
+    case 'siteSilent':
     case 'diskFilled':
       return { key, params: { folder: ltr(p.folder ?? '') } };
     case 'diskFull':
@@ -35,37 +36,49 @@ export function useBackupSchedule(name: string, { check = false, skip = false }:
   const [schedule, setSchedule] = useState<SiteBackupSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the newest question's answer counts: an older read must not undo a save.
+  const newest = useRef(0);
+
   const reload = useCallback(async () => {
+    const mine = ++newest.current;
     try {
-      setSchedule(await envkit.backup.schedule(name, { check }));
+      const s = await envkit.backup.schedule(name, { check });
+      if (mine !== newest.current) return;
+      setSchedule(s);
       setError(null);
     } catch (e) {
-      setError(errorMessage(e));
+      if (mine === newest.current) setError(errorMessage(e));
     }
   }, [name, check]);
 
+  /** Saves the settings in `patch`; the caller shows a failure. */
+  const save = useCallback(
+    async (patch: SiteBackupSchedulePatch) => {
+      const mine = ++newest.current;
+      try {
+        const s = await envkit.backup.setSchedule(name, patch);
+        if (mine === newest.current) setSchedule(s);
+      } catch (e) {
+        // The read this may have replaced.
+        if (mine === newest.current) void reload();
+        throw e;
+      }
+    },
+    [name, reload],
+  );
+
   useEffect(() => {
     if (skip) return;
-    let live = true;
-    const read = () =>
-      envkit.backup
-        .schedule(name, { check })
-        .then((s) => {
-          if (!live) return;
-          setSchedule(s);
-          setError(null);
-        })
-        .catch((e: unknown) => live && setError(errorMessage(e)));
     setSchedule(null);
-    void read();
+    void reload();
     const off = envkit.backup.onScheduleChanged((ev) => {
-      if (ev.site === name) void read();
+      if (ev.site === name) void reload();
     });
     return () => {
-      live = false;
+      newest.current++;
       off();
     };
-  }, [name, check, skip]);
+  }, [name, skip, reload]);
 
-  return { schedule, setSchedule, error, reload };
+  return { schedule, save, error, reload };
 }

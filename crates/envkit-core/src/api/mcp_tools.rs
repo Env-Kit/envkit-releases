@@ -1139,7 +1139,7 @@ pub fn call<'a>(engine: &'a Arc<Engine>, name: &'a str, a: Value) -> Pin<Box<dyn
                 op("sites.issueLetsEncrypt", json!({ "name": s(&a, "name")?, "opts": opts })).await.map(|r| r["sites"].clone())
             }
             "backup_site" => Box::pin(engine.backup_site(s(&a, "name")?, a.get("dest_dir").and_then(Value::as_str))).await.map_err(|e| OpError::new("FAILED", e)),
-            "list_site_backups" => engine.list_site_backups(s(&a, "name")?).await.map_err(|e| OpError::new("FAILED", e)),
+            "list_site_backups" => Box::pin(engine.list_site_backups(s(&a, "name")?)).await.map_err(|e| OpError::new("FAILED", e)),
             // Electron passes branch through as given ("" is the not-a-repo stream) and Number(limit).
             "debug_tail" => {
                 let branch = a.get("branch").filter(|b| !b.is_null()).map(|b| b.as_str().map(str::to_string).unwrap_or_else(|| b.to_string()));

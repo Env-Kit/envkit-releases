@@ -1397,8 +1397,12 @@ async fn connection_loop(app: AppHandle, shared: Arc<Shared>) {
                             mail_notice(&app, &shared, &ev["data"]);
                         }
                         // The page shows it as a toast; this one is for a user who is not looking.
-                        if let Some(notice) = (ev["type"] == "app.warning").then(|| tray::backup_notice(&app, &ev["data"])).flatten() {
-                            os_notice::raise(&app, &shared, true, notice);
+                        if ev["type"] == "app.warning" && ev["data"]["source"] == "backup" {
+                            // Without a tray its texts are read from a file.
+                            let (of, warning) = (app.clone(), ev["data"].clone());
+                            if let Ok(Some(notice)) = tokio::task::spawn_blocking(move || tray::backup_notice(&of, &warning)).await {
+                                os_notice::raise(&app, &shared, true, notice);
+                            }
                         }
                         if let Some(notice) = envkit_core::extensions::notice(&ev) {
                             os_notice::raise(&app, &shared, true, notice);
@@ -1471,6 +1475,11 @@ fn mail_notice(app: &AppHandle, shared: &Shared, data: &Value) {
 /// operation the notice names (envkit-core extensions.rs).
 async fn notice_clicked(app: &AppHandle, shared: &Shared, notice: &Value) -> Result<(), String> {
     if let Some(route) = notice["route"].as_str() {
+        // A page that is still loading doesn't listen yet; one that is gone is loaded onto the route.
+        if app.get_webview_window("main").is_some() && !shared.main_loaded.load(Ordering::SeqCst) {
+            show_main(app);
+            main_page_ready(shared).await;
+        }
         navigate(app, route);
         return Ok(());
     }

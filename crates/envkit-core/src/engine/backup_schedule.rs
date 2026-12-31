@@ -3,7 +3,7 @@
 //! code as one made by hand (`make_site_backup`).
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -26,6 +26,8 @@ const SETTLE: i64 = 2 * 60;
 const FOLDER_LIMIT: Duration = Duration::from_secs(15);
 /// The same while the Backups page waits.
 const LIST_LIMIT: Duration = Duration::from_secs(5);
+/// Adding up the sizes of a site's files stops here, with what it has by then.
+const SCAN_LIMIT: Duration = Duration::from_secs(5 * 60);
 const PRUNE_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// The longest one backup may take, so that a drive that hangs doesn't hold up the other sites.
 const RUN_LIMIT_HOURS: u64 = 6;
@@ -41,7 +43,27 @@ pub(crate) struct Backups {
     silent: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
     ticking: AtomicBool,
     /// Held while `backup-schedules.json` is read and written.
-    states: std::sync::Mutex<()>,
+    states: Arc<std::sync::Mutex<States>>,
+}
+
+/// What `backup-schedules.json` doesn't have, by schedule.
+#[derive(Default)]
+struct States {
+    /// States that couldn't be written. They count instead of the file's.
+    unsaved: HashMap<String, State>,
+    /// While the file can't be read: what the user is told.
+    unread: HashMap<String, State>,
+}
+
+impl States {
+    fn read(&mut self, file: &Path, id: &str) -> Result<State, String> {
+        if let Some(state) = self.unsaved.get(id) {
+            return Ok(state.clone());
+        }
+        let state = bs::state_of(&bs::load_states(file)?, id);
+        self.unread.remove(id);
+        Ok(state)
+    }
 }
 
 /// One backup or restore of a site, until it is dropped.
@@ -187,21 +209,34 @@ impl Engine {
         }
         let sites = self.config.get().sites;
         let ids: Vec<String> = sites.iter().filter_map(schedule_id).map(str::to_string).collect();
-        self.with_states(|path| if path.exists() { bs::forget_others(path, &ids) } else { Ok(()) });
+        let forgotten = self.backup_states(move |file, states| {
+            states.unsaved.retain(|id, _| ids.contains(id));
+            states.unread.retain(|id, _| ids.contains(id));
+            if file.exists() { bs::forget_others(file, &ids) } else { Ok(()) }
+        });
+        if let Err(e) = forgotten.await {
+            tracing::warn!("automatic backups: {e}");
+        }
         for name in sites.iter().filter(|s| schedule_id(s).is_some()).map(|s| s.name.clone()) {
             // Asked again for each: the one before may have taken an hour.
             let Some((site, schedule)) = self.scheduled(&name) else { continue };
             let now = (clock.now)();
-            let mut state = self.backup_state(&schedule.id);
-            let before = state.clone();
-            let due = state.due_now(&schedule, now, &clock.local);
-            if state != before {
-                self.keep_backup_state(&schedule.id, &state);
+            let (rule, local) = (schedule.clone(), clock.local);
+            let noted = self.change_backup_state(&schedule.id, None, move |s| { s.due_now(&rule, now, &local); }).await;
+            let known = match noted {
+                Ok(state) => Ok(state),
+                // Not written, but known: it holds what was made and when to try again.
+                Err(e) => self.backups.states.guard().unsaved.get(&schedule.id).cloned().ok_or(e),
+            };
+            match known {
+                Ok(mut state) => {
+                    if let Some(due) = state.due_now(&schedule, now, &clock.local) {
+                        self.run_backup(&site, &schedule, due, clock).await;
+                    }
+                }
+                Err(e) => self.backup_not_noted(&name, &schedule.id, e, now).await,
             }
-            if let Some(due) = due {
-                self.run_backup(&site, &schedule, due, clock).await;
-            }
-            self.tell_backup_trouble(&name, &schedule, (clock.now)());
+            self.tell_backup_trouble(&name, &schedule, (clock.now)()).await;
         }
         self.backups.ticking.store(false, Ordering::SeqCst);
     }
@@ -212,25 +247,63 @@ impl Engine {
         Some((site, schedule))
     }
 
-    fn with_states(&self, f: impl FnOnce(&Path) -> Result<(), String>) {
-        let _one = self.backups.states.guard();
-        if let Err(e) = f(&self.backup_states_file()) {
-            tracing::warn!("automatic backups: {e}");
-        }
+    /// Works on the schedules' states, one at a time and off the async threads.
+    async fn backup_states<T: Send + 'static>(&self, work: impl FnOnce(&Path, &mut States) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+        let (states, file) = (self.backups.states.clone(), self.backup_states_file());
+        tokio::task::spawn_blocking(move || work(&file, &mut states.guard())).await.map_err(|e| e.to_string())?
     }
 
-    fn backup_state(&self, id: &str) -> State {
-        let mut state = State::default();
-        self.with_states(|path| {
-            state = bs::state_of(&bs::load_states(path)?, id);
-            Ok(())
-        });
-        state
-    }
-
-    fn keep_backup_state(&self, id: &str, state: &State) {
+    /// Reads a state, changes it and writes it, with nothing in between. One that can't be written is
+    /// kept in memory, so that a backup already made is not made again. `base` stands in for a state
+    /// that can't be read.
+    async fn change_backup_state(&self, id: &str, base: Option<State>, change: impl FnOnce(&mut State) + Send + 'static) -> Result<State, String> {
         let ids: Vec<String> = self.config.get().sites.iter().filter_map(schedule_id).map(str::to_string).collect();
-        self.with_states(|path| bs::save_state(path, id, state, &ids));
+        let id = id.to_string();
+        self.backup_states(move |file, states| {
+            let mut state = states.read(file, &id).or_else(|e| base.ok_or(e))?;
+            let before = state.clone();
+            change(&mut state);
+            if state == before && !states.unsaved.contains_key(&id) {
+                return Ok(state);
+            }
+            let saved = bs::save_state(file, &id, &state, &ids);
+            match saved {
+                Ok(()) => drop(states.unsaved.remove(&id)),
+                Err(_) => drop(states.unsaved.insert(id, state.clone())),
+            }
+            saved.map(|()| state)
+        })
+        .await
+    }
+
+    /// The state as the user should see it, also when its file can't be read.
+    async fn shown_backup_state(&self, id: &str) -> State {
+        let id = id.to_string();
+        self.backup_states(move |file, states| Ok(states.read(file, &id).unwrap_or_else(|_| states.unread.get(&id).cloned().unwrap_or_default()))).await.unwrap_or_default()
+    }
+
+    /// Nothing is backed up while the state can't be read or written: the same backup would be made
+    /// again every minute, and each would push out an older one. That is a failure like any other.
+    async fn backup_not_noted(&self, name: &str, id: &str, error: String, now: i64) {
+        tracing::warn!("automatic backup of {name}: {error}");
+        let problem = Problem::Other(format!("No backup was made, because EnvKit couldn't note it in its data folder. Check that disk's free space and the folder's permissions. {error}"));
+        let last = json!({ "status": "failed", "at": iso(now), "error": problem.to_value() });
+        let id = id.to_string();
+        let new = self
+            .backup_states(move |_, states| {
+                if let Some(state) = states.unsaved.get_mut(&id) {
+                    state.failed(last, now);
+                    return Ok(true);
+                }
+                let state = states.unread.entry(id).or_default();
+                let new = state.last.is_none();
+                state.last.get_or_insert(last);
+                Ok(new)
+            })
+            .await;
+        if new == Ok(true) {
+            self.emit(Event::BackupChanged(json!({ "site": name })));
+        }
     }
 
     fn backup_destination(&self, name: &str, schedule: &Schedule) -> Arc<dyn Destination> {
@@ -247,10 +320,12 @@ impl Engine {
         let name = &site.name;
         // One made by hand is running: looked at again in a minute.
         let Ok(busy) = self.backups.enter(name) else { return };
-        let mut state = self.backup_state(&schedule.id);
-        state.begin(due, (clock.now)());
-        let size = state.size;
-        self.keep_backup_state(&schedule.id, &state);
+        let now = (clock.now)();
+        let begun = match self.change_backup_state(&schedule.id, None, move |s| s.begin(due, now)).await {
+            Ok(state) => state,
+            Err(e) => return self.backup_not_noted(name, &schedule.id, e, now).await,
+        };
+        let size = begun.size;
         *self.backups.running.guard() = Some(name.clone());
         self.emit(Event::BackupChanged(json!({ "site": name })));
         let made = self.automatic_backup(site, schedule, size, (clock.now)(), busy).await;
@@ -259,21 +334,23 @@ impl Engine {
         let still = self.scheduled(name).filter(|(_, s)| s.id == schedule.id);
         if let Some((_, schedule)) = &still {
             let now = (clock.now)();
-            // Read again: the settings may have been saved meanwhile.
-            let mut state = self.backup_state(&schedule.id);
-            match made {
+            // On the state as it is now: the settings may have been saved meanwhile.
+            let noted = match made {
                 Ok((mut last, size)) => {
                     last["at"] = json!(iso(now));
                     tracing::info!("automatic backup of {name}: {}", last["path"].as_str().unwrap_or_default());
                     let trouble = last["status"] != "ok";
-                    state.made(size, last, trouble);
+                    self.change_backup_state(&schedule.id, Some(begun), move |s| s.made(size, last, trouble)).await
                 }
                 Err(p) => {
                     tracing::warn!("automatic backup of {name}: {p}");
-                    state.failed(json!({ "status": "failed", "at": iso(now), "error": p.to_value() }), now);
+                    let last = json!({ "status": "failed", "at": iso(now), "error": p.to_value() });
+                    self.change_backup_state(&schedule.id, Some(begun), move |s| s.failed(last, now)).await
                 }
+            };
+            if let Err(e) = noted {
+                tracing::warn!("automatic backup of {name}: its result is only kept until EnvKit stops: {e}");
             }
-            self.keep_backup_state(&schedule.id, &state);
         }
         self.emit(Event::BackupChanged(json!({ "site": name })));
     }
@@ -286,8 +363,11 @@ impl Engine {
         let need = match last_size {
             Some(n) => n + n / 10,
             None => {
+                let silent = |_| Problem::SiteSilent(site.root.clone());
                 let root = site.root.clone();
-                tokio::task::spawn_blocking(move || site_backup::content_size(&root) / 2).await.unwrap_or(0)
+                self.backups.on_folder(&site.root, FOLDER_LIMIT, move || root.is_dir()).await.map_err(silent)?;
+                let root = site.root.clone();
+                self.backups.on_folder(&site.root, SCAN_LIMIT + FOLDER_LIMIT, move || site_backup::content_size(&root, Instant::now() + SCAN_LIMIT) / 2).await.map_err(silent)?
             }
         };
         let ask = dest.clone();
@@ -331,11 +411,19 @@ impl Engine {
         };
 
         let (id, keep, new) = (schedule.id.clone(), schedule.keep, path.clone());
-        match self.backups.on_folder(&folder, PRUNE_LIMIT, move || bs::prune(&*dest, &id, keep, &new)).await {
-            Ok(Ok(gone)) if !gone.is_empty() => tracing::info!("automatic backup of {}: {} older one(s) deleted", site.name, gone.len()),
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!("automatic backup of {}: {e}", site.name),
-            Err(p) => tracing::warn!("automatic backup of {}: {p}", site.name),
+        // The backup is good either way; that old ones stay is said next to it.
+        let old_kept = match self.backups.on_folder(&folder, PRUNE_LIMIT, move || bs::prune(&*dest, &id, keep, &new)).await {
+            Ok(Ok((gone, kept))) => {
+                if !gone.is_empty() {
+                    tracing::info!("automatic backup of {}: {} older one(s) deleted", site.name, gone.len());
+                }
+                kept
+            }
+            Ok(Err(e)) => Some(e),
+            Err(p) => Some(p.to_string()),
+        };
+        if let Some(e) = &old_kept {
+            tracing::warn!("automatic backup of {}: older ones were not deleted: {e}", site.name);
         }
         let without = made["databasesLeftOut"].as_array().and_then(|a| a.first()).cloned();
         let files: Vec<&Value> = made["leftOut"].as_array().into_iter().flatten().filter(|f| Some(*f) != without.as_ref()).take(20).collect();
@@ -345,16 +433,17 @@ impl Engine {
             "size": size,
             "reason": without,
             "leftOut": files,
+            "oldKept": old_kept,
         });
         Ok((last, size))
     }
 
     /// Tells the user about a backup that failed or lacks its database, once a window can show it.
-    fn tell_backup_trouble(&self, name: &str, schedule: &Schedule, now: i64) {
+    async fn tell_backup_trouble(&self, name: &str, schedule: &Schedule, now: i64) {
         if self.windows_listening.load(Ordering::SeqCst) == 0 {
             return;
         }
-        let mut state = self.backup_state(&schedule.id);
+        let state = self.shown_backup_state(&schedule.id).await;
         let Some(kind) = state.untold(now).filter(|_| schedule.enabled) else { return };
         let last = state.last.clone().unwrap_or_default();
         let reason = last["error"]["message"].as_str().or(last["reason"].as_str()).unwrap_or_default();
@@ -374,15 +463,21 @@ impl Engine {
             "id": format!("{}:{}", schedule.id, last["at"].as_str().unwrap_or_default()),
             "site": name,
         })));
-        state.told = Some((kind, now));
-        self.keep_backup_state(&schedule.id, &state);
+        let (id, told) = (schedule.id.clone(), Some((kind, now)));
+        let unread = told.clone();
+        let lost = self.backup_states(move |_, states| Ok(states.unread.get_mut(&id).map(|s| s.told = unread).is_some())).await;
+        if lost != Ok(true) {
+            if let Err(e) = self.change_backup_state(&schedule.id, None, move |s| s.told = told).await {
+                tracing::warn!("automatic backup of {name}: {e}");
+            }
+        }
     }
 
     /// Site → Backups' automatic backup (op backup.schedule).
     pub async fn backup_schedule(&self, name: &str, check: bool) -> Result<Value, String> {
         let site = self.config.get().sites.into_iter().find(|s| s.name == name).ok_or_else(|| format!("Site not found: {name}"))?;
         let s = schedule_of(&site).unwrap_or_default();
-        let state = self.backup_state(&s.id);
+        let state = self.shown_backup_state(&s.id).await;
         let mut out = json!({
             "enabled": s.enabled,
             "every": if s.weekday.is_some() { "weekly" } else { "daily" },
@@ -458,10 +553,9 @@ impl Engine {
                 Ok(())
             })
             .map_err(|e| e.to_string())?;
-        let mut state = self.backup_state(&s.id);
-        if state.tries > 0 {
-            state.try_again();
-            self.keep_backup_state(&s.id, &state);
+        let again = |s: &mut State| if s.tries > 0 { s.try_again() };
+        if let Err(e) = self.change_backup_state(&s.id, None, again).await {
+            tracing::warn!("automatic backup of {name}: {e}");
         }
         self.emit(Event::BackupChanged(json!({ "site": name })));
         self.backup_schedule(name, true).await

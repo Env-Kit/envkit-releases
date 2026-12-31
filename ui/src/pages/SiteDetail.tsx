@@ -288,7 +288,10 @@ function SiteDetailPage({ name }: { name: string }) {
   const autoBackupSeen = useSeenFeature('feat-site-auto-backup-tab');
   const { schedule: autoBackup } = useBackupSchedule(name, { skip: !detail || Boolean(detail.isProxy) });
   const backupsTrailing = backupTrouble(autoBackup) ? (
-    <StatusDot state="error" title={t('siteDetail.backups.auto.trouble')} />
+    <span className="flex" title={t('siteDetail.backups.auto.trouble')}>
+      <StatusDot state="error" />
+      <span className="sr-only">{t('siteDetail.backups.auto.trouble')}</span>
+    </span>
   ) : !autoBackupSeen.seen ? (
     <NewDot title={t('nav.newFeature')} />
   ) : undefined;
