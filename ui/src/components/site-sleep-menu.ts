@@ -55,11 +55,11 @@ type SleepMenuSite = SleepRuleSite & { not_ready?: string | null; nginx_extra?: 
  * The ⋯ menu's "Put to sleep": none for a site that is asleep (it shows Wake), refused or not
  * started yet; disabled with the reason where the engine refuses it.
  */
-export function useSleepMenuItems(): (site: SleepMenuSite, opts: { isNew: boolean; onUsed: () => void; onChanged?: () => void }) => OverflowMenuItem[] {
+export function useSleepMenuItems(): (site: SleepMenuSite, opts: { isNew: boolean; onUsed: () => void; onSlept?: () => void; onChanged?: () => void }) => OverflowMenuItem[] {
   const { t } = useTranslation();
   const putToSleep = usePutToSleep();
   return useCallback(
-    (site, { isNew, onUsed, onChanged }) => {
+    (site, { isNew, onUsed, onSlept, onChanged }) => {
       if (site.asleep || site.not_ready === 'refused' || site.not_ready === 'start') return [];
       const why = sleepBlocker(site);
       const reason =
@@ -74,7 +74,7 @@ export function useSleepMenuItems(): (site: SleepMenuSite, opts: { isNew: boolea
           newDot: isNew && why === null ? t('nav.newFeature') : undefined,
           onSelect: () => {
             onUsed();
-            putToSleep(site.name, { onChanged });
+            putToSleep(site.name, { onSlept, onChanged });
           },
         },
       ];

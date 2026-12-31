@@ -6,9 +6,13 @@ import path from 'path';
 import type { OverflowMenuItem } from '@/components/ui/OverflowMenu';
 
 const calls: string[] = [];
+let refreshFails = false;
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k, i18n: { language: 'en' } }) }));
-vi.mock('@/lib/action', () => ({ useAction: () => ({ isBusy: () => false, runAction: (a: { run: () => Promise<void> }) => a.run() }) }));
-vi.mock('@/lib/store', () => ({ useStore: () => ({ refresh: async () => void calls.push('refresh') }) }));
+vi.mock('@/lib/action', () => ({ useAction: () => ({ isBusy: () => false, runAction: (a: { run: () => Promise<void> }) => a.run().catch(() => undefined) }) }));
+vi.mock('@/lib/store', () => ({ useStore: () => ({ refresh: async () => {
+  calls.push('refresh');
+  if (refreshFails) throw new Error('refresh failed');
+} }) }));
 vi.mock('@/lib/envkit', () => ({ envkit: { sitesActions: { sleep: async (n: string) => void calls.push(`sleep ${n}`) } } }));
 
 const { useSleepMenuItems } = await import('../site-sleep-menu');
@@ -26,6 +30,7 @@ function items(site: Parameters<Build>[0], opts: Partial<Parameters<Build>[1]> =
 
 afterEach(() => {
   calls.length = 0;
+  refreshFails = false;
 });
 
 describe('"Put to sleep" in the site menus', () => {
@@ -38,6 +43,14 @@ describe('"Put to sleep" in the site menus', () => {
     expect(onUsed).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(calls).toEqual(['sleep shop', 'refresh']);
+  });
+
+  it('tells the site page as soon as the site sleeps, also when reading the app state again fails', async () => {
+    refreshFails = true;
+    const onChanged = vi.fn();
+    items({ name: 'shop' }, { onSlept: () => void calls.push('slept'), onChanged })[0]!.onSelect();
+    await vi.waitFor(() => expect(calls).toEqual(['sleep shop', 'slept', 'refresh']));
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('is not offered while the site is asleep, refused or not started', () => {

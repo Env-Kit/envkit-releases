@@ -375,6 +375,8 @@ function SiteDetailPage({ name }: { name: string }) {
         },
         {
           detail: (d) => {
+            // Wake mounts with this: a slow read must not have cost it the focus it was promised.
+            if (d.asleep) sleepFocus.touch(name, 'wake');
             setDetail(d);
             setNotFound(false);
             setLoadError(null);
@@ -1033,7 +1035,7 @@ function SiteDetailPage({ name }: { name: string }) {
                   items={[
                     { id: 'copy-url', label: t('sites.copyUrl'), icon: 'copy', onSelect: () => void copyUrl() },
                     ...(refused ? [] : [{ id: 'lan', label: t('siteDetail.hero.lan'), icon: 'language' as const, onSelect: () => setLanOpen(true) }]),
-                    ...sleepMenuItems(detail, { isNew: !sleepSeen.seen, onUsed: sleepSeen.markSeen, onChanged: () => void load() }),
+                    ...sleepMenuItems(detail, { isNew: !sleepSeen.seen, onUsed: sleepSeen.markSeen, onSlept: () => void load() }),
                     ...(envkit.siteClone && !isProxy && !refused
                       ? [
                           {
