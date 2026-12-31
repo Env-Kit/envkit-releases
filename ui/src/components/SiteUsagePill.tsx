@@ -30,6 +30,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/components/Icon';
+import { siteSleepKey, usePutToSleep } from '@/components/site-sleep-menu';
 import { Button, NewDot, StatusPill } from '@/components/ui/primitives';
 import { useAction } from '@/lib/action';
 import { envkit } from '@/lib/envkit';
@@ -115,8 +116,8 @@ export function SiteUsagePill({
   now?: Date;
 }) {
   const { t, i18n } = useTranslation();
-  const { runAction, isBusy } = useAction();
-  const { refresh } = useStore();
+  const { isBusy } = useAction();
+  const putToSleep = usePutToSleep();
   const groupLabel = useGroupLabel();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<MenuPosition | null>(null);
@@ -254,7 +255,6 @@ export function SiteUsagePill({
   const cpu = formatCpu(usage.cpuPercent);
   const queueGroups = usage.groups.filter((g) => g.kind === 'queue').length;
   const lastVisit = usage.lastVisit ? relativeFrom(usage.lastVisit, now ?? new Date(), i18n.language || 'en') : null;
-  const sleepKey = `sleep-${siteName}`;
   const state = usagePillState(usage);
   // Without a memory reading the pill names what runs (or that nothing does).
   const summary =
@@ -384,30 +384,8 @@ export function SiteUsagePill({
                 disabled={blockedReason !== null}
                 aria-describedby={blockedReason ? blockedId : undefined}
                 title={blockedReason ?? undefined}
-                busy={isBusy(sleepKey)}
-                onClick={() => {
-                  void runAction({
-                    key: sleepKey,
-                    label: t('sites.sleep.putToSleep'),
-                    startToast: false,
-                    successMessage: t('sites.sleep.sleptToast', { name: siteName }),
-                    run: async () => {
-                      // The panel (and this button) unmount once the site is
-                      // asleep: hand focus to the card's Wake button.
-                      sleepFocus.request(siteName, 'wake');
-                      try {
-                        await envkit.sitesActions.sleep(siteName);
-                      } catch (err) {
-                        sleepFocus.cancel(siteName);
-                        throw err;
-                      }
-                      sleepFocus.touch(siteName, 'wake');
-                      setOpen(false);
-                      await refresh();
-                      onChanged?.();
-                    },
-                  });
-                }}
+                busy={isBusy(siteSleepKey(siteName))}
+                onClick={() => putToSleep(siteName, { onSlept: () => setOpen(false), onChanged })}
               >
                 <Icon name="moon" size={14} />
                 <span>{t('sites.sleep.putToSleep')}</span>
