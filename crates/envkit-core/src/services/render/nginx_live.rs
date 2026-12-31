@@ -279,3 +279,57 @@ async fn a_proxied_app_answers_at_once_whichever_loopback_address_it_has() {
     }
     let _ = e.supervisor.stop("nginx").await;
 }
+
+/// A Laravel site with a route `/web` and its assets in `public/web/assets`: the folder is there,
+/// an index file is not, and `/web` was a 403 while `/web/resources` worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_route_that_is_also_a_folder_reaches_the_app() {
+    let Some([nginx]) = crate::test_tools::servers(["nginx"]) else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let e = crate::test_engine::engine(tmp.path());
+    crate::test_tools::copy_dir(&nginx, &crate::services::installer::install_dir(&e.data, "nginx", "1.30.7"));
+    crate::services::installer::set_active(&e.data, "nginx", "1.30.7").unwrap();
+    let root = tmp.path().join("projects").join("mary");
+    for (file, text) in [("index.php", ""), ("web/assets/site.css", "a{}"), ("docs/index.html", "the docs")] {
+        let file = root.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let listed = tmp.path().join("projects").join("listed");
+    std::fs::create_dir_all(listed.join("files")).unwrap();
+    std::fs::write(listed.join("files").join("one.txt"), "1").unwrap();
+    let (http, https, php) = (free_port(), free_port(), php_that_tells().await);
+    e.config
+        .update(|c| {
+            (c.ports.http, c.ports.https, c.ports.php_fpm) = (http, https, php);
+            c.web_server = "nginx".into();
+            c.lan_access = false;
+            c.sites.push(Site { name: "mary".into(), root, ..Default::default() });
+            c.sites.push(Site { name: "listed".into(), root: listed, nginx_extra: Some("autoindex on;".into()), ..Default::default() });
+            Ok(())
+        })
+        .unwrap();
+    crate::engine::apply_current(&e.config, &e.data).unwrap();
+    if let Err(err) = e.supervisor.start_up("nginx").await {
+        panic!("nginx did not start: {err}\n{}", std::fs::read_to_string(e.data.log_for("nginx-error")).unwrap_or_default());
+    }
+    let ask = async |host: &str, target: &str| {
+        let mut got = String::new();
+        let _ = tokio::time::timeout(Duration::from_secs(20), open(http, host, target).await.read_to_string(&mut got)).await;
+        got
+    };
+    let mut wrong = vec![];
+    let mut check = |what: &str, got: String, wanted: &[&str]| {
+        if !wanted.iter().all(|w| got.contains(w)) {
+            wrong.push(format!("{what}: {got}"));
+        }
+    };
+    check("without the slash", ask("mary.test", "/web").await, &["HTTP/1.1 301", "/web/"]);
+    check("the folder", ask("mary.test", "/web/?page=2").await, &["HTTP/1.1 200", "REQUEST_URI=</web/?page=2>", "SCRIPT_NAME=</index.php>", "QUERY_STRING=<page=2>"]);
+    check("below it", ask("mary.test", "/web/resources").await, &["HTTP/1.1 200", "REQUEST_URI=</web/resources>"]);
+    check("a file", ask("mary.test", "/web/assets/site.css").await, &["HTTP/1.1 200", "a{}"]);
+    check("a folder with its own index", ask("mary.test", "/docs/").await, &["HTTP/1.1 200", "the docs"]);
+    check("a listing the user turned on", ask("listed.test", "/files/").await, &["HTTP/1.1 200", "one.txt"]);
+    let _ = e.supervisor.stop("nginx").await;
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
