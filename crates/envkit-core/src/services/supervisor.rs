@@ -261,7 +261,8 @@ struct StopGate {
 struct OpenedLog {
     file: std::path::PathBuf,
     append: bool,
-    /// Its length at that start: what follows is this run's.
+    /// Its length at that start: what follows is this run's. 0 once it was emptied
+    /// ([`Supervisor::log_emptied`]).
     from: u64,
 }
 
@@ -444,6 +445,15 @@ impl Supervisor {
     /// The log of a unit's last start, and the byte that start began at.
     pub(crate) fn run_log(&self, id: &str) -> Option<(std::path::PathBuf, u64)> {
         self.units.read_guard().get(id).and_then(|u| u.log.guard().clone()).map(|l| (l.file, l.from))
+    }
+
+    /// The log `file` was emptied while its unit runs: all it holds from now on is this run's.
+    pub(crate) fn log_emptied(&self, file: &std::path::Path) {
+        for u in self.units.read_guard().values() {
+            if let Some(l) = u.log.guard().as_mut().filter(|l| l.file == file) {
+                l.from = 0;
+            }
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -1704,23 +1714,26 @@ const NO_LOG: u64 = u64::MAX;
 /// The text a log got since byte `from` (all of it when the log was emptied meanwhile). Of a long
 /// one the first and the last 128 KB: what went wrong first, and how it ended.
 pub(crate) fn log_since(path: &std::path::Path, from: u64) -> String {
+    read_since(path, from).map(|(text, _)| text).unwrap_or_default()
+}
+
+/// [`log_since`], and whether that is all of it (false: the middle of a long one was left out).
+fn read_since(path: &std::path::Path, from: u64) -> std::io::Result<(String, bool)> {
     use std::io::{Read, Seek, SeekFrom};
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut f = std::fs::File::open(path)?;
-        const PART: u64 = 128 * 1024;
-        let len = f.metadata()?.len();
-        let from = if len < from { 0 } else { from };
-        f.seek(SeekFrom::Start(from))?;
-        let mut out = vec![];
-        (&mut f).take(PART).read_to_end(&mut out)?;
-        let rest = from + out.len() as u64;
-        if len > rest {
-            f.seek(SeekFrom::Start(rest.max(len.saturating_sub(PART))))?;
-            f.read_to_end(&mut out)?;
-        }
-        Ok(out)
-    };
-    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+    const PART: u64 = 128 * 1024;
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let from = if len < from { 0 } else { from };
+    f.seek(SeekFrom::Start(from))?;
+    let mut out = vec![];
+    (&mut f).take(PART).read_to_end(&mut out)?;
+    let rest = from + out.len() as u64;
+    let end = rest.max(len.saturating_sub(PART));
+    if len > rest {
+        f.seek(SeekFrom::Start(end))?;
+        f.read_to_end(&mut out)?;
+    }
+    Ok((String::from_utf8_lossy(&out).into_owned(), end == rest))
 }
 
 /// The port a dev server says it serves on, when it isn't the one it was given: the last
@@ -1787,13 +1800,18 @@ pub(crate) fn mysql_errors_since(path: &std::path::Path, from: u64, lines: usize
 /// What a MySQL or MariaDB server that runs but drops its connections logged since byte `from`: its
 /// errors, and why it gave up on the newest connection ("Aborted connection 12 to db: … (Got an
 /// error reading communication packets)": only the reason, the rest names the user's database and
-/// account). A quiet log is said too: then something else ended the connection.
+/// account). A quiet log is said too: then something else ended the connection. One that can't be
+/// read, or was read only in part, is never called quiet.
 pub(crate) fn mysql_drop_diag(path: &std::path::Path, from: u64) -> String {
-    let text = log_since(path, from);
+    let (text, whole) = match read_since(path, from) {
+        Ok(read) => read,
+        Err(e) => return format!("its log could not be read ({})", e.kind()),
+    };
     let newest: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).collect();
     let errors = mysql_log_errors(&newest, 4).unwrap_or_else(|| "no errors".to_string());
+    let part = if whole { "" } else { " (only its first and last 128 KB)" };
     let aborted = newest.iter().filter(|l| l.contains("Aborted connection ")).find_map(|l| l.trim_end().strip_suffix(')')?.rsplit_once('(').map(|(_, why)| why));
-    format!("log since its start: {errors}{}", aborted.map(|why| format!("; last aborted connection: {why}")).unwrap_or_default())
+    format!("log since its start{part}: {errors}{}", aborted.map(|why| format!("; last aborted connection: {why}")).unwrap_or_default())
 }
 
 /// What a MySQL or MariaDB log says went wrong: its `[ERROR]` lines without the time and the
@@ -2123,6 +2141,13 @@ mod log_tail_tests {
         std::fs::write(&log, all).unwrap();
         let said = super::mysql_drop_diag(&log, from);
         assert_eq!(said, "log since its start: [ERROR] InnoDB: The table is full; last aborted connection: Got an error reading communication packets");
+
+        // Too long to read whole: "no errors" is only said of the parts that were read.
+        std::fs::write(&log, "2026-12-31  9:00:00 0 [Note] a note\n".repeat(10_000)).unwrap();
+        assert_eq!(super::mysql_drop_diag(&log, 0), "log since its start (only its first and last 128 KB): no errors");
+        // Not read at all: unknown, not quiet.
+        let gone = super::mysql_drop_diag(&tmp.path().join("gone.log"), 0);
+        assert!(gone.starts_with("its log could not be read (") && !gone.contains("no errors"), "{gone}");
     }
 
     #[test]
@@ -2644,6 +2669,14 @@ mod ready_tests {
         f.sup.start("svc").await.unwrap();
         assert_eq!(f.sup.logs(), vec![("svc".to_string(), f._dir.path().join("svc.log"), true)]);
         assert_eq!(f.sup.run_log("svc"), Some((f._dir.path().join("svc.log"), 0)), "its first start began an empty log");
+        // Emptied while it runs: the old start's place says nothing about the new text.
+        let file = f._dir.path().join("svc.log");
+        let set = |from| f.sup.unit("svc").unwrap().log.guard().as_mut().unwrap().from = from;
+        set(40);
+        f.sup.log_emptied(&f._dir.path().join("other.log"));
+        assert_eq!(f.sup.run_log("svc"), Some((file.clone(), 40)));
+        f.sup.log_emptied(&file);
+        assert_eq!(f.sup.run_log("svc"), Some((file, 0)));
     }
 
     /// Redis for Windows is an msys2 program: its runtime took an append-only log handle for one it

@@ -18095,6 +18095,7 @@ Last check: {why}"));
         let r = crate::sites::logs::clear(&self.data.logs(), &extra, name)?;
         // A follow on the emptied file reads it from the top, with no truncation reported.
         if let Ok(p) = crate::sites::logs::resolve(&self.data.logs(), &extra, name) {
+            self.supervisor.log_emptied(&p);
             for (st, _) in self.log_follows.guard().values() {
                 let mut st = st.guard();
                 if st.path == p {
@@ -18175,7 +18176,7 @@ Last check: {why}"));
     }
 
     pub fn logs_clear_all(&self) -> Result<Value, String> {
-        crate::sites::logs::clear_all(&self.data.logs(), &self.extra_logs())
+        crate::sites::logs::clear_all(&self.data.logs(), &self.extra_logs(), &|p| self.supervisor.log_emptied(p))
     }
 
     pub fn logs_save_copy(&self, name: &str, dest: &str) -> Result<Value, String> {
