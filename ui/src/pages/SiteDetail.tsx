@@ -2458,7 +2458,11 @@ function NginxRewriteSection({
   const forceHttps: 'default' | 'on' | 'off' =
     detail.force_https === true ? 'on' : detail.force_https === false ? 'off' : 'default';
 
-  const stored = useDirtyFlag(tpl !== (detail.rewrite ?? defaultTpl) || extra.trim() !== (detail.nginx_extra ?? '').trim(), undefined, JSON.stringify([tpl, extra]));
+  // The box is off on the other servers: a stored directive the lint refuses must not block the
+  // template, and an edit typed before the server changed is not saved, so it still counts as one.
+  const sendExtra = !isApache && !isCaddy;
+  const extraEdited = extra.trim() !== (detail.nginx_extra ?? '').trim();
+  const stored = useDirtyFlag(tpl !== (detail.rewrite ?? defaultTpl) || extraEdited, undefined, JSON.stringify([tpl, extra]));
 
   return (
     <Section title={t('siteDetail.rewriteTitle')}>
@@ -2553,7 +2557,7 @@ function NginxRewriteSection({
               className="max-w-md"
               ariaLabel={t('siteDetail.rewriteTemplateAria')}
               value={tpl}
-              disabled={isApache || custom}
+              disabled={custom}
               options={REWRITE_TEMPLATES.map((tplItem) => ({ value: tplItem.value, label: t(tplItem.labelKey) }))}
               onChange={(v) => setTpl(v)}
             />
@@ -2580,7 +2584,7 @@ function NginxRewriteSection({
             busy={isBusy(`site-rewrite-${name}`)}
             variant="primary"
             size="sm"
-            disabled={isApache || custom}
+            disabled={custom}
             onClick={() =>
               runAction({
                 key: `site-rewrite-${name}`,
@@ -2588,10 +2592,10 @@ function NginxRewriteSection({
                 successMessage: t('siteDetail.rewriteApplied'),
                 global: true,
                 run: async () => {
-                  await envkit.sitesActions.setRewrite(name, { rewrite: tpl, nginx_extra: extra });
-                  stored();
+                  await envkit.sitesActions.setRewrite(name, sendExtra ? { rewrite: tpl, nginx_extra: extra } : { rewrite: tpl });
+                  if (sendExtra || !extraEdited) stored();
                   tplStored();
-                  extraStored();
+                  if (sendExtra) extraStored();
                   await refresh();
                   await onSaved();
                 },
