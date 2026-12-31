@@ -11,7 +11,7 @@ import { envkit } from '@/lib/envkit';
 import { formatBytes, formatWhen } from '@/lib/format';
 import { useToast } from '@/lib/toast';
 import { errorMessage } from '@/lib/error-text';
-import { ltr, ltrList } from '@/lib/bidi';
+import { isolate, ltr, ltrList } from '@/lib/bidi';
 import { useSeenFeature } from '@/lib/seen-feature';
 import { runtimeStatus, useStore } from '@/lib/store';
 import type {
@@ -384,12 +384,12 @@ export function BackupsSection({ name }: { name: string }) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
-                    <span className="truncate">{formatWhen(item.createdAt)}</span>
+                    <bdi className="truncate">{formatWhen(item.createdAt)}</bdi>
                     {item.automatic && <Badge tone="muted" count className="shrink-0">{t('siteDetail.backups.auto.badge')}</Badge>}
                     {item.incomplete && <Badge tone="warning" count className="shrink-0">{t('siteDetail.backups.auto.noDatabase')}</Badge>}
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {formatBytes(item.size)}
+                    <bdi dir="ltr">{formatBytes(item.size)}</bdi>
                     {item.databases.length > 0
                       ? ` · ${t('siteDetail.backups.dbsIncluded', {
                           list: ltrList(item.databases.map((d) => d.name)),
@@ -447,7 +447,7 @@ export function BackupsSection({ name }: { name: string }) {
         }}
         title={t('confirm.backupDeleteTitle')}
         message={t('confirm.backupDeleteBody', {
-          when: deleteTarget ? formatWhen(deleteTarget.createdAt) : '',
+          when: deleteTarget ? isolate(formatWhen(deleteTarget.createdAt)) : '',
         })}
         confirmLabel={t('siteDetail.backups.delete')}
       />
