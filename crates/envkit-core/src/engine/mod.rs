@@ -7052,6 +7052,12 @@ impl Engine {
 
     /// Sets a site's PHP version (None = the default) and starts that version's pool.
     pub async fn set_site_php(&self, name: &str, version: Option<&str>) -> Result<Value, String> {
+        self.set_site_php_if(name, version, |_| true).await
+    }
+
+    /// [`Self::set_site_php`] for a site that still is as `still` wants it, asked once no other
+    /// change can come between. Else nothing changes, and the answer is null.
+    pub(crate) async fn set_site_php_if(&self, name: &str, version: Option<&str>, still: fn(&Site) -> bool) -> Result<Value, String> {
         let _g = self.apply_lock.lock().await;
         self.ensure_php_units()?;
         let all = self.php_versions_all();
@@ -7065,6 +7071,9 @@ impl Engine {
             }
         }
         let before = self.config.get().sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("no site named {name:?}"))?;
+        if !still(&before) {
+            return Ok(Value::Null);
+        }
         self.config.update_site(name, |s| {
             s.php = version.map(str::to_string);
             Ok(())

@@ -111,18 +111,25 @@ pub fn files(commands: &[(String, String)], target: &dyn Fn(&str) -> Option<Targ
     out
 }
 
-/// Whether EnvKit wrote this launcher: a plain file with the mark in its second line.
+/// Whether EnvKit wrote this launcher.
 pub fn is_ours(path: &Path) -> bool {
-    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
-        return false;
+    ours(path) == Some(true)
+}
+
+/// Whether there is a launcher EnvKit wrote: a plain file with the mark in its second line. None:
+/// something is there and can't be read, so nobody knows.
+pub fn ours(path: &Path) -> Option<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Some(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
+        Err(_) => return None,
     }
     let mut start = vec![];
-    if std::fs::File::open(path).and_then(|f| f.take(256).read_to_end(&mut start)).is_err() {
-        return false;
-    }
+    std::fs::File::open(path).and_then(|f| f.take(256).read_to_end(&mut start)).ok()?;
     let start = String::from_utf8_lossy(&start);
     let second = start.lines().nth(1).unwrap_or_default();
-    second.strip_prefix("rem ").or_else(|| second.strip_prefix("# ")) == Some(MARK)
+    Some(second.strip_prefix("rem ").or_else(|| second.strip_prefix("# ")) == Some(MARK))
 }
 
 /// Makes the folder hold these commands: a launcher of a removed one goes, a changed one is
@@ -167,9 +174,10 @@ pub fn foreign_file(dir: &Path, name: &str, windows: bool) -> Option<PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().find(|e| same(&e.file_name().to_string_lossy()) && !is_ours(&e.path())).map(|e| e.path())
 }
 
-/// A program called `name` in one of the PATH's `dirs`, the launcher folder left out.
+/// A program called `name` in one of the PATH's `dirs`, the launcher folder left out. On Windows
+/// also one without an ending, which Git Bash runs.
 pub fn on_path(dirs: &[PathBuf], own: &Path, name: &str) -> Option<PathBuf> {
-    let files: Vec<String> = if cfg!(windows) { [".com", ".exe", ".bat", ".cmd", ".ps1"].iter().map(|e| format!("{name}{e}")).collect() } else { vec![name.to_string()] };
+    let files: Vec<String> = if cfg!(windows) { ["", ".com", ".exe", ".bat", ".cmd", ".ps1"].iter().map(|e| format!("{name}{e}")).collect() } else { vec![name.to_string()] };
     dirs.iter().filter(|d| d.as_path() != own).flat_map(|d| files.iter().map(move |f| d.join(f))).find(|p| p.is_file())
 }
 
@@ -268,5 +276,7 @@ mod tests {
         assert_eq!(on_path(&dirs, Path::new("/own"), "tool"), Some(file));
         assert_eq!(on_path(&dirs, tmp.path(), "tool"), None);
         assert_eq!(on_path(&dirs, Path::new("/own"), "other"), None);
+        std::fs::write(tmp.path().join("script"), "#!/bin/sh").unwrap();
+        assert_eq!(on_path(&dirs, Path::new("/own"), "script"), Some(tmp.path().join("script")));
     }
 }

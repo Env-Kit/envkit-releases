@@ -93,7 +93,7 @@ impl Engine {
                 let own = |file: &str| file.eq_ignore_ascii_case(name) || file.eq_ignore_ascii_case(&format!("{name}.bat"));
                 self.php_launchers().1.into_iter().filter(|(file, _)| own(file)).find(|(file, body)| std::fs::read_to_string(dir.join(file)).ok().as_ref() != Some(body)).map(|(file, _)| dir.join(file))
             }
-            None => [name.to_string(), format!("{name}.bat")].iter().map(|f| dir.join(f)).find(|p| php_commands::is_ours(p)),
+            None => [name.to_string(), format!("{name}.bat")].iter().map(|f| dir.join(f)).find(|p| php_commands::ours(p) != Some(false)),
         };
         if let Some(file) = failed {
             self.config.set_raw_section(&php_commands::SECTION, before.as_ref()).map_err(|e| e.to_string())?;
@@ -165,7 +165,8 @@ impl Engine {
     pub(crate) async fn take_php_from_file(&self, name: &str) -> bool {
         let file = self.site_php_file(name).await.unwrap_or_default();
         let (Some(version), Some(false)) = (file["version"].as_str(), file["same"].as_bool()) else { return false };
-        if let Err(e) = Box::pin(self.set_site_php(name, Some(version))).await {
+        // Only while it has no setting: the user may have chosen one while the file was read.
+        if let Err(e) = Box::pin(self.set_site_php_if(name, Some(version), |s| s.php.is_none())).await {
             tracing::warn!(site = %name, "PHP {version} from its .php-version: {e}");
             self.emit(Event::Warning(json!({
                 "message": format!("{name} should run on PHP {version}, as its .php-version file asks, but that failed. Check PHP {version} in Services → PHP. The reason: {e}"),

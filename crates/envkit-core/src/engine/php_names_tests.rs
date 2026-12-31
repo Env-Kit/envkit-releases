@@ -126,14 +126,48 @@ async fn a_refresh_that_waited_knows_the_new_command() {
     let tmp = tempfile::tempdir().unwrap();
     let Some(e) = engine_with(tmp.path(), "8.5.1") else { return };
     e.refresh_php_shims();
-    let turn = crate::services::php_shims::LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let other = { let e = e.clone(); std::thread::spawn(move || e.refresh_php_shims()) };
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (tell, at_the_lock) = std::sync::mpsc::channel();
+    let turn = crate::services::php_shims::lock_for_test();
+    let other = {
+        let e = e.clone();
+        std::thread::spawn(move || {
+            crate::services::php_shims::BEFORE_LOCK.set(Some(tell));
+            e.refresh_php_shims()
+        })
+    };
+    at_the_lock.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
     let section = json!({ "php-legacy": "8.3.12" });
     e.config.set_raw_section(&crate::services::php_commands::SECTION, section.as_object()).unwrap();
     drop(turn);
     other.join().unwrap();
     assert!(files_of(&e, "php-legacy").iter().all(|f| f.exists()));
+}
+
+/// A PHP the user chose while the file was being read stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_file_does_not_replace_a_choice_made_meanwhile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(e) = engine_with(tmp.path(), "8.3.12") else { return };
+    std::fs::write(shop(&e).root.join(FILE), "8.3.20").unwrap();
+    e.take_php_from_file("shop").await;
+    assert_eq!(shop(&e).php.as_deref(), Some("8.3.12"));
+}
+
+/// A launcher another program keeps to itself can't be deleted: the command stays, and that is said.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launcher_that_cannot_be_read_is_not_called_removed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(e) = engine_with(tmp.path(), "8.5.1") else { return };
+    e.add_php_command("php-legacy", "8.3.12").await.unwrap();
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&files_of(&e, "php-legacy")[0]).unwrap();
+    let why = e.remove_php_command("php-legacy").await.unwrap_err();
+    assert!(why.contains("could not be deleted, so nothing was changed"), "{why}");
+    assert_eq!(e.php_commands()["commands"][0]["name"], "php-legacy");
+    drop(held);
+    e.remove_php_command("php-legacy").await.unwrap();
+    assert!(files_of(&e, "php-legacy").iter().all(|f| !f.exists()));
 }
 
 #[cfg(any(windows, target_os = "macos"))]

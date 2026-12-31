@@ -40,6 +40,14 @@ export function phpFileNotice(file: SitePhpFile | null | undefined, site: string
   return phpFileDiffers(file, t);
 }
 
+/**
+ * The PHP the first-run wizard sets for a linked project, null to leave it: the user's own choice
+ * always, `wanted` from the project's needs only where its .php-version didn't decide.
+ */
+export function wizardPhp(wanted: string | null | undefined, chosen: boolean, file: SitePhpFile | null): string | null {
+  return wanted && (chosen || !file?.same) ? wanted : null;
+}
+
 type PoolSite = SitePhp & Pick<Site, 'framework' | 'enabled' | 'proxy_port' | 'dev_server'>;
 
 /**

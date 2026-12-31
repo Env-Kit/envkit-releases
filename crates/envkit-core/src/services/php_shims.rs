@@ -247,8 +247,10 @@ pub fn site_routes<'a>(sites: impl IntoIterator<Item = (&'a str, &'a Path, Optio
             routes.push(Route { root: root.to_path_buf(), target: t, note });
         }
     }
+    // In any letter case on Windows, as the launchers there compare.
+    use crate::settings::project_roots::{key, same_or_nested};
     for root in on_default {
-        if routes.iter().any(|r| root != r.root && root.starts_with(&r.root)) {
+        if routes.iter().any(|r| same_or_nested(root, &r.root) && key(root) != key(&r.root)) {
             routes.extend(target(default).map(|t| Route { root: root.to_path_buf(), target: t, note: None }));
         }
     }
@@ -293,7 +295,17 @@ pub fn files(versions: &[(String, Target)], default: Option<&str>, routes: &[Rou
 
 /// Held from reading what the launchers must be until they are written: a refresh that read the
 /// commands before one was added would delete its launcher again.
-pub(crate) static LOCK: Mutex<()> = Mutex::new(());
+static LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+thread_local! {
+    /// Told by a refresh on this thread that it is about to take [`LOCK`].
+    pub(crate) static BEFORE_LOCK: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub(crate) fn lock_for_test() -> std::sync::MutexGuard<'static, ()> {
+    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Makes the launcher folder hold exactly `files` among its PHP launchers: a launcher left from
 /// another version or an older default is removed, a changed one rewritten, an identical one
@@ -354,6 +366,10 @@ impl crate::engine::Engine {
     pub fn refresh_php_shims(&self) -> bool {
         if !crate::engine::php_fpm_versions().is_empty() {
             return false;
+        }
+        #[cfg(test)]
+        if let Some(tell) = BEFORE_LOCK.take() {
+            let _ = tell.send(());
         }
         let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (files, commands) = self.php_launchers();
@@ -484,6 +500,9 @@ mod tests {
             [("/www/a/nested", "/p/8.3.2/php", false), ("/www/cc", "/p/8.5.6/php", true), ("/www/a", "/p/8.2.1/php", false)].map(|(a, b, c)| (a.to_string(), b.to_string(), c))
         );
         assert!(site_routes(sites, &[], &target).is_empty());
+        // A site on the default inside another one; on Windows also in other letters.
+        let inner = |root| site_routes([("a", Path::new("/Www/A"), Some("8.2.1")), ("in", Path::new(root), None)], &installed, &target).len();
+        assert_eq!((inner("/Www/A/in"), inner("/www/a/in"), inner("/Www/Ab")), (2, if cfg!(windows) { 2 } else { 1 }, 1));
     }
 
     /// The stored version is free text: it must stay text in both launchers.
