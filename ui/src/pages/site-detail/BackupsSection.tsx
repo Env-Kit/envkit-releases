@@ -215,7 +215,7 @@ export function BackupsSection({ name }: { name: string }) {
   useEffect(
     () =>
       envkit.backup.onScheduleChanged((ev) => {
-        if (ev.site === name) loadList();
+        if (!ev.site || ev.site === name) loadList();
       }),
     [name, loadList],
   );

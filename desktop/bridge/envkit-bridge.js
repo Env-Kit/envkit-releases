@@ -546,7 +546,11 @@
       if (ev.type === 'window.navigate') return navListeners.forEach((cb) => cb(ev.data));
       // The macOS menu bar's page commands (app_menu.rs): Find, Paste and Match Style, Refresh, Back, Forward.
       if (ev.type === 'window.command') return commandListeners.forEach((cb) => cb(ev.data));
-      if (ev.type === 'connected') loadRegistry();
+      if (ev.type === 'connected') {
+        loadRegistry();
+        // What a site's automatic backup did while the window was not connected is not told again.
+        onPush('backup.changed', {});
+      }
       changed();
     });
   }

@@ -84,18 +84,22 @@ export function AutoBackup({ name }: { name: string }) {
 
   const key = `backup-schedule-${name}`;
   const busy = isBusy(key);
-  const save = (patch: SiteBackupSchedulePatch) => {
+  const save = (patch: SiteBackupSchedulePatch, saved?: () => void) => {
     markSeen();
     void runAction({
       key,
       label: t('siteDetail.backups.auto.title'),
       successToast: false,
-      run: () => store(patch),
+      run: async () => {
+        await store(patch);
+        saved?.();
+      },
     });
   };
   const saveTime = () => {
-    if (time && time !== schedule.time) save({ time });
-    setTime(null);
+    // What was typed stays in the field when it can't be saved.
+    if (time && time !== schedule.time) save({ time }, () => setTime(null));
+    else setTime(null);
   };
   const chooseFolder = async () => {
     try {

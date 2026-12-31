@@ -12211,12 +12211,19 @@ impl Engine {
     async fn make_site_backup(&self, name: &str, dest: Option<&str>, automatic: Option<site_backup_flow::Run>) -> Result<Value, String> {
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).cloned().ok_or_else(|| format!("Site not found: {name}"))?;
-        let root = site_db_root(&site);
+        let of = site.clone();
+        let (root, target) = tokio::task::spawn_blocking(move || {
+            let root = site_db_root(&of);
+            let target = site_backup_target(&of, &root);
+            (root, target)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
         let mut dbs: Vec<crate::sites::site_backup::Db> = vec![];
         let mut db_left_out: Vec<String> = vec![];
         // The server the dump comes from, up until it is made.
         let mut on: Option<crate::databases::db_server::DbServer> = None;
-        if let Some(t) = site_backup_target(&site, &root) {
+        if let Some(t) = target {
             let server = self.backup_server(name, &root, &t, "back it up with that server's own tools")?;
             let label = if t.engine == "mysql" { "MySQL/MariaDB" } else { "PostgreSQL" };
             let ready = self.can_start_db_server(&server) && crate::databases::db::tool_on(&self.data, &server.ports, server.engine, "dump").is_ok();

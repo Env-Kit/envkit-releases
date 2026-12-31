@@ -72,7 +72,8 @@ export function useBackupSchedule(name: string, { check = false, skip = false }:
     setSchedule(null);
     void reload();
     const off = envkit.backup.onScheduleChanged((ev) => {
-      if (ev.site === name) void reload();
+      // Without a site: the window was reconnected and may have missed some.
+      if (!ev.site || ev.site === name) void reload();
     });
     return () => {
       newest.current++;

@@ -255,7 +255,9 @@ impl State {
     }
 
     pub fn failed(&mut self, last: Value, now: i64) {
-        self.next_try = now + WAITS[(self.tries.max(1) as usize - 1).min(WAITS.len() - 1)];
+        // (None left: the settings were saved while it ran. It waits all the same.)
+        self.tries = self.tries.max(1);
+        self.next_try = now + WAITS[(self.tries as usize - 1).min(WAITS.len() - 1)];
         self.last = Some(last);
     }
 

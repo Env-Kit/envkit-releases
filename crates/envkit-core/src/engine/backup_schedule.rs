@@ -42,6 +42,9 @@ pub(crate) struct Backups {
     /// Folders that didn't answer and still hold a thread: not asked again until they do.
     silent: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
     ticking: AtomicBool,
+    /// Held while a schedule's settings are changed: a save that waits for a folder must not write
+    /// back what another one changed meanwhile.
+    saving: tokio::sync::Mutex<()>,
     /// Held while `backup-schedules.json` is read and written.
     states: Arc<std::sync::Mutex<States>>,
 }
@@ -359,13 +362,14 @@ impl Engine {
     async fn automatic_backup(self: &Arc<Self>, site: &Site, schedule: &Schedule, last_size: Option<u64>, now: i64, busy: Busy) -> Result<(Value, u64), Problem> {
         let dest = self.backup_destination(&site.name, schedule);
         let folder = schedule.folder.clone().unwrap_or_else(|| site_backup::dir(self.data.root(), &site.name));
+        // Asked every time: a site on a drive that hangs would hold up the others until the run's limit.
+        let silent = |_| Problem::SiteSilent(site.root.clone());
+        let root = site.root.clone();
+        self.backups.on_folder(&site.root, FOLDER_LIMIT, move || root.is_dir()).await.map_err(silent)?;
         // About as big as the last one; the first one is guessed from the files, half of them packed away.
         let need = match last_size {
             Some(n) => n + n / 10,
             None => {
-                let silent = |_| Problem::SiteSilent(site.root.clone());
-                let root = site.root.clone();
-                self.backups.on_folder(&site.root, FOLDER_LIMIT, move || root.is_dir()).await.map_err(silent)?;
                 let root = site.root.clone();
                 self.backups.on_folder(&site.root, SCAN_LIMIT + FOLDER_LIMIT, move || site_backup::content_size(&root, Instant::now() + SCAN_LIMIT) / 2).await.map_err(silent)?
             }
@@ -500,6 +504,7 @@ impl Engine {
 
     /// Changes a site's automatic backup (op backup.setSchedule): the keys of `patch` that are there.
     pub async fn set_backup_schedule(&self, name: &str, patch: &Value) -> Result<Value, String> {
+        let _one = self.backups.saving.lock().await;
         let cfg = self.config.get();
         let site = cfg.sites.iter().find(|s| s.name == name).ok_or_else(|| format!("Site not found: {name}"))?;
         let old = schedule_of(site);

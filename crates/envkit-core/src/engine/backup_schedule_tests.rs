@@ -290,3 +290,31 @@ async fn nothing_is_made_while_the_state_cannot_be_kept() {
     f.e.change_backup_state(&id, Some(begun), |s| s.made(1, json!({ "status": "ok" }), false)).await.unwrap_err();
     assert_eq!(f.e.shown_backup_state(&id).await.handled, 5);
 }
+
+/// Also once there is a backup whose size says how much room the next one needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_site_folder_that_does_not_answer_fails_only_its_own_backup() {
+    let f = Fixture::new(&["shop", "blog"]);
+    for name in ["shop", "blog"] {
+        f.set(name, json!({ "enabled": true })).await;
+    }
+    f.after(DAY).await;
+    let root = f.tmp.path().join("projects").join("shop");
+    f.e.backups.silent.guard().insert(root.clone());
+    f.after(DAY).await;
+    let last = f.last("shop").await;
+    assert_eq!((last["error"]["code"].clone(), last["error"]["folder"].clone()), (json!("siteSilent"), json!(root)), "{last}");
+    assert_eq!((f.list("shop").await.len(), f.list("blog").await.len()), (1, 2));
+}
+
+/// The save that waits for its folder doesn't put the other one's settings back.
+#[tokio::test(flavor = "multi_thread")]
+async fn saves_at_the_same_time_keep_each_other() {
+    let f = Fixture::new(&["shop"]);
+    let (folder, time) = (json!({ "enabled": true, "folder": f.drive() }), json!({ "time": "04:15", "keep": 3 }));
+    let (a, b) = tokio::join!(f.e.set_backup_schedule("shop", &folder), f.e.set_backup_schedule("shop", &time));
+    a.unwrap();
+    b.unwrap();
+    let s = f.e.backup_schedule("shop", false).await.unwrap();
+    assert_eq!((s["enabled"].clone(), s["folder"].clone(), s["time"].clone(), s["keep"].clone()), (json!(true), json!(f.drive().join("shop")), json!("04:15"), json!(3)));
+}

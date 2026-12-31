@@ -2781,8 +2781,8 @@ export interface EnvKitAPI {
     schedule: (name: string, opts?: { check?: boolean }) => Promise<SiteBackupSchedule>;
     /** A picked folder gets a folder with the site's name for the backups. */
     setSchedule: (name: string, patch: SiteBackupSchedulePatch) => Promise<SiteBackupSchedule>;
-    /** An automatic backup started or ended, or its settings changed. */
-    onScheduleChanged: (callback: (event: { site: string }) => void) => () => void;
+    /** An automatic backup started or ended, or its settings changed. Without a site: the window was reconnected and may have missed some. */
+    onScheduleChanged: (callback: (event: { site?: string }) => void) => () => void;
   };
 
   /**

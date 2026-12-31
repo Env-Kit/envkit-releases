@@ -68,9 +68,11 @@ describe('an automatic backup', () => {
     const heard = vi.fn();
     const off = api.backup.onScheduleChanged(heard);
     push({ payload: { type: 'backup.changed', data: { site: 'shop' } } });
+    push({ payload: { type: 'connected' } });
+    expect(heard).toHaveBeenLastCalledWith({});
     expect(heard).toHaveBeenCalledWith({ site: 'shop' });
     off();
     push({ payload: { type: 'backup.changed', data: { site: 'shop' } } });
-    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

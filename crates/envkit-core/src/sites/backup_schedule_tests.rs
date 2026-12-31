@@ -296,3 +296,13 @@ fn an_old_backup_that_stays_is_reported() {
     let held = Held(vec![made("a", 1), made("b", 2), made("c", 3)]);
     assert_eq!(prune(&held, "s1", 1, Path::new("c")).unwrap(), (vec![PathBuf::from("a")], Some("b is in use".into())));
 }
+
+/// Settings saved while a backup runs clear its tries; when it then fails, it still waits.
+#[test]
+fn a_backup_that_fails_after_the_settings_were_saved_waits() {
+    let mut state = State::default();
+    state.begin(100, 100);
+    state.try_again();
+    state.failed(json!({ "status": "failed" }), 200);
+    assert_eq!((state.tries, state.next_try), (1, 200 + WAITS[0]));
+}
