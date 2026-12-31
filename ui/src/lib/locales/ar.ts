@@ -2763,7 +2763,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} بدون Xdebug. ثبّت حزمة Xdebug من توزيعتك لهذا الإصدار من PHP (مثل php-xdebug) ثم عُد إلى هنا.",
       },
       updates: {
-        hint: 'يتحقق EnvKit من إصدارات جديدة على GitHub. التحديثات اختيارية — يعمل التطبيق دون إنترنت ولا يُحدّث دون موافقتك.',
+        hint: 'يتحقق EnvKit من إصدارات جديدة على GitHub. يعمل التطبيق دون إنترنت، ولا يُثبَّت دون موافقتك إلا التحديث المطلوب.',
         currentVersion: 'الإصدار الحالي',
         copyVersion: 'نسخ الإصدار',
         versionCopied: 'تم النسخ: {{text}}',
@@ -2781,6 +2781,13 @@ export default {
         switchBackConfirm: 'سيوقف EnvKit خدماته، ثم ينزّل أحدث إصدار من EnvKit الكلاسيكي ويثبّته فوق هذا الإصدار. بياناتك تبقى في مكانها.',
         switchBackWorking: 'جارٍ تنزيل EnvKit الكلاسيكي…',
         switchedNotice: 'أنت الآن على EnvKit الجديد. يمكنك العودة في أي وقت من الإعدادات ← التحديثات.',
+        notices: {
+          label: 'أخبرني عن',
+          all: 'كل تحديث',
+          weekly: 'تحديث واحد في الأسبوع على الأكثر',
+          required: 'التحديثات المطلوبة فقط',
+          hint: 'يخص هذا الإشعار الذي يظهر من تلقاء نفسه فقط. رقم الإصدار في الأعلى يبيّن دائمًا وجود تحديث. التحديثات المطلوبة تظهر دائمًا فورًا، وتُنزَّل وتُثبَّت تلقائيًا.',
+        },
       },
       sharing: {
         hint: '\u062a\u0639\u0631\u0636 \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0648\u0642\u0639\u064b\u0627 \u0645\u062d\u0644\u064a\u064b\u0627 \u0639\u0644\u0646\u064b\u0627 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 <name>.{{domain}} \u0639\u0628\u0631 \u0646\u0641\u0642 Cloudflare \u064a\u0639\u062f\u0651\u0647 EnvKit \u0646\u064a\u0627\u0628\u0629 \u0639\u0646\u0643 \u2014 \u062f\u0648\u0646 \u062d\u0633\u0627\u0628 \u0623\u0648 \u0625\u0639\u062f\u0627\u062f. \u0627\u0644\u0646\u0637\u0627\u0642 \u0627\u0644\u0641\u0631\u0639\u064a \u0645\u062d\u062c\u0648\u0632 \u0644\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062e\u0629\u060c \u0644\u0630\u0627 \u064a\u0639\u0645\u0644 \u0627\u0644\u0631\u0627\u0628\u0637 \u0646\u0641\u0633\u0647 \u0641\u064a \u0643\u0644 \u0645\u0631\u0629. \u0627\u0628\u062f\u0623 \u0645\u0646 \u0632\u0631 \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0641\u064a \u0623\u064a \u0645\u0648\u0642\u0639.',
@@ -3105,6 +3112,7 @@ export default {
         port: 'المنفذ',
         script: 'السكربت',
         portHint: 'اترك المنفذ فارغًا لاختيار منفذ متاح (5170–5199)، أو أدخل المنفذ الذي يحدده السكربت بنفسه (1024–65535). السكربت الافتراضي هو dev.',
+        ownCommandHint: 'يشغّل خادم التطوير هذا أمرًا خاصًا به: <mono>{{command}}</mono>. أدخل سكربتًا أو اختر بيئة تشغيل أخرى لاستبداله. المنفذ هو الذي يستمع إليه الأمر (1024–65535).',
         portInvalid: 'أدخل منفذًا بين 1024 و65535، أو اتركه فارغًا لاختيار منفذ متاح.',
       },
       nav: {
@@ -4499,10 +4507,10 @@ export default {
         'لا توجد نسخة Apache ‏(httpd) لنظام macOS في EnvKit بعد — النسخ المضمّنة متوفرة لويندوز فقط. Nginx هو خادم الويب على macOS ويخدم المواقع والإعدادات نفسها. دعم Apache على macOS مخطط له؛ وعند توفر نسخة ستظهر هنا.',
       memcachedMacUnavailable: 'لا توجد حزمة Memcached لنظام macOS مضمّنة بعد.',
       valkeyWinUnavailable: "لا توجد نسخة Valkey لنظام Windows: مشروع Valkey ينشر نسخًا لنظام Linux فقط، ونسخة EnvKit لنظام macOS مبنية من الشيفرة المصدرية. على Windows استخدم Redis — فـValkey يتحدث البروتوكول نفسه، لذا تعمل إعدادات Redis في تطبيقك مع أيٍّ منهما.",
-      typesenseWinUnavailable: "لا توجد نسخة Typesense أصلية لنظام Windows — مشروع Typesense يدعم Windows عبر Docker أو WSL فقط. على Windows استخدم Meilisearch، محرّك البحث المضمّن (يدعم Laravel Scout كليهما).",
+      typesenseWinUnavailable: "لا توجد نسخة Typesense أصلية لنظام Windows — مشروع Typesense يدعم Windows عبر Docker أو WSL فقط. محرّك البحث الذي يثبّته EnvKit على Windows هو OpenSearch، وليس في Laravel Scout مشغّل مدمج له.",
       siloMacTooOld: "يحتاج SILO إلى macOS 13 (Ventura) أو أحدث، وهذا الجهاز يعمل بإصدار أقدم. يستمر MinIO في العمل هنا كما هو.",
       valkeyMacTooOld: "نسخة Valkey في EnvKit تحتاج إلى إصدار macOS أحدث من الموجود على هذا الجهاز. استخدم Redis هنا، فهو يعمل بالبروتوكول نفسه.",
-      typesenseMacTooOld: "يحتاج Typesense إلى macOS 13 (Ventura) أو أحدث، وهذا الجهاز يعمل بإصدار أقدم. استخدم Meilisearch هنا بدلًا منه.",
+      typesenseMacTooOld: "يحتاج Typesense إلى macOS 13 (Ventura) أو أحدث، وهذا الجهاز يعمل بإصدار أقدم.",
       frankenphpEmbeddedPhp: 'يأتي FrankenPHP بنسخة PHP خاصة به (8.5) مُدمجة. أثناء كونه خادم الويب النشط تعمل المواقع بتلك النسخة: إصدارات PHP لكل موقع وتبويب الإضافات وXdebug لا تنطبق. لا يزال PHP الخاص بـ EnvKit يُستخدم لسطر الأوامر وComposer وArtisan. يُضاف ملف frankenphp إلى مسار البيئة كي يستخدمه Laravel Octane ‏(php artisan octane:start --server=frankenphp).',
       phpVersionsTitle: 'إصدارات PHP',
       phpVersionDefault: 'الافتراضي',

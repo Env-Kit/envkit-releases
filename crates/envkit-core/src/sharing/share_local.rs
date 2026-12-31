@@ -1714,8 +1714,12 @@ mod tests {
 
     /// The login the user saved stays on the share: an assistant can't take it off, change it, or
     /// start the kind of share that has none.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_assistant_cannot_loosen_a_saved_login() {
+    #[test]
+    fn an_assistant_cannot_loosen_a_saved_login() {
+        crate::test_engine::deep(assistant_cannot_loosen_a_login);
+    }
+
+    async fn assistant_cannot_loosen_a_login() {
         let t = tempfile::tempdir().unwrap();
         let (engine, root) = engine_with_shop(t.path());
         let login = json!({ "user": "guest", "password": "hunter2hunter2", "apr1": "$apr1$x$y", "bcrypt": "$2y$x" });

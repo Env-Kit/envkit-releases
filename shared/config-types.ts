@@ -745,6 +745,8 @@ export interface SiteDevServerConfig {
   port?: number;
   /** npm script to run (defaults to "dev"). */
   script?: string;
+  /** Read only: the command line it runs instead of a script (`laravel dev`, `./serve.sh`). */
+  command?: string;
   /**
    * Serving mode for the site. 'dev' (default) runs the framework dev server with
    * HMR; 'prod' builds the project and serves the production output (static dist

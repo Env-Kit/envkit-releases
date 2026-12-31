@@ -542,6 +542,25 @@ describe('the site page', () => {
     expect(h.errors).toEqual([]);
   });
 
+  it('dev server: its own command line is shown, and a new port alone names no script', async () => {
+    const { DevServerSection } = await import('@/pages/SiteDetail');
+    const site = await open(
+      DevServerSection as ComponentType<never>,
+      'setDevServer',
+      { url: 'https://shop.test', devServer: { enabled: true, port: 3000, command: './serve.sh' } },
+      (patch: { port: number }) => ({ devServer: { enabled: true, port: patch.port, command: './serve.sh' } }),
+    );
+    const preview = () => byTag('CODE').map((e) => e.textContent);
+    expect([text(1), propsOf(boxes()[1]).placeholder, preview()]).toEqual(['', './serve.sh', ['./serve.sh']]);
+    await type(0, '4000');
+    await click('siteDetail.ds.saveRestart');
+    await site.answer();
+    expect(site.send).toHaveBeenLastCalledWith('shop', { enabled: true, port: 4000, script: '', runtime: 'node' });
+    expect(hasUnsavedEdits()).toBe(false);
+    await type(1, 'watch');
+    expect(preview()).toEqual(['npm run watch']);
+  });
+
   it('dev server: while it starts, Stop is there and another Save & restart goes to the engine', async () => {
     const { DevServerSection } = await import('@/pages/SiteDetail');
     const site = await open(

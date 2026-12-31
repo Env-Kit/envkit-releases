@@ -3163,6 +3163,7 @@ export interface EnvKitAPI {
         hardware_acceleration?: boolean;
         free_hidden_window?: boolean;
         tray_icon?: 'color' | 'mono';
+        update_notices?: 'all' | 'weekly' | 'required';
         reduce_effects?: boolean;
         supporter?: boolean;
         supporter_token?: string | null;

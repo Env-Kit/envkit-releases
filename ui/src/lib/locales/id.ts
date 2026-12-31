@@ -2635,7 +2635,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} tidak punya Xdebug. Instal paket Xdebug dari distribusi Anda untuk PHP ini (misalnya php-xdebug), lalu kembali ke sini.",
       },
       updates: {
-        hint: 'EnvKit memeriksa rilis baru di GitHub. Pembaruan bersifat opsional — aplikasi tetap berfungsi penuh secara offline dan tidak pernah memperbarui diri tanpa persetujuan Anda.',
+        hint: 'EnvKit memeriksa rilis baru di GitHub. Aplikasi tetap berfungsi penuh secara offline, dan hanya pembaruan wajib yang diinstal tanpa persetujuan Anda.',
         currentVersion: 'Versi saat ini',
         copyVersion: 'Salin versi',
         versionCopied: 'Disalin: {{text}}',
@@ -2653,6 +2653,13 @@ export default {
         switchBackConfirm: 'EnvKit menghentikan layanannya, mengunduh EnvKit klasik terbaru, lalu memasangnya di atas versi ini. Data Anda tetap di tempatnya.',
         switchBackWorking: 'Mengunduh EnvKit klasik…',
         switchedNotice: 'Anda sekarang memakai EnvKit baru. Anda bisa kembali kapan saja di Pengaturan → Pembaruan.',
+        notices: {
+          label: 'Beri tahu saya tentang',
+          all: 'Setiap pembaruan',
+          weekly: 'Paling banyak satu pembaruan seminggu',
+          required: 'Hanya pembaruan wajib',
+          hint: 'Ini hanya mengatur pemberitahuan yang muncul sendiri. Versi di bagian atas selalu menunjukkan jika ada pembaruan. Pembaruan wajib selalu langsung ditampilkan, lalu diunduh dan diinstal otomatis.',
+        },
       },
       sharing: {
         hint: 'Berbagi menyajikan situs lokal secara publik di alamat <name>.{{domain}} melalui tunnel Cloudflare yang disiapkan EnvKit untuk Anda — tanpa akun atau konfigurasi. Subdomain dicadangkan untuk instalasi ini, jadi tautannya selalu sama. Mulai dari tombol Bagikan pada situs.',
@@ -2956,6 +2963,7 @@ export default {
         port: 'Port',
         script: 'Script',
         portHint: 'Kosongkan port untuk memilih port yang bebas (5170–5199), atau masukkan port yang ditetapkan skrip itu sendiri (1024–65535). Script default-nya dev.',
+        ownCommandHint: 'Server dev ini menjalankan perintahnya sendiri, <mono>{{command}}</mono>. Masukkan script atau pilih runtime lain untuk menggantinya. Port-nya adalah port yang didengarkan perintah itu (1024–65535).',
         portInvalid: 'Masukkan port antara 1024 dan 65535, atau kosongkan untuk memilih port yang bebas.',
       },
       nav: {
@@ -4330,10 +4338,10 @@ export default {
       apacheMacUnavailable: 'Belum ada build Apache (httpd) untuk macOS di EnvKit — build bawaan hanya untuk Windows. Di macOS, nginx menjadi web server dan melayani situs serta konfigurasi yang sama. Apache untuk macOS sudah direncanakan; begitu build-nya tersedia, akan muncul di sini.',
       memcachedMacUnavailable: 'Belum ada build Memcached untuk macOS yang disertakan.',
       valkeyWinUnavailable: "Valkey tidak punya build Windows: proyek Valkey hanya menerbitkan build Linux, dan build macOS di EnvKit dikompilasi dari kode sumbernya. Di Windows gunakan Redis — Valkey memakai protokol yang sama, jadi pengaturan Redis aplikasi Anda bekerja dengan keduanya.",
-      typesenseWinUnavailable: "Typesense tidak punya build Windows native — proyek Typesense hanya mendukung Windows lewat Docker atau WSL. Di Windows gunakan Meilisearch, mesin pencari bawaan (Laravel Scout mendukung keduanya).",
+      typesenseWinUnavailable: "Typesense tidak punya build Windows native — proyek Typesense hanya mendukung Windows lewat Docker atau WSL. Mesin pencari yang dipasang EnvKit di Windows adalah OpenSearch; Laravel Scout tidak punya driver bawaan untuknya.",
       siloMacTooOld: "SILO memerlukan macOS 13 (Ventura) atau yang lebih baru, sedangkan Mac ini memakai versi yang lebih lama. MinIO tetap berjalan di sini seperti biasa.",
       valkeyMacTooOld: "Build Valkey dari EnvKit memerlukan macOS yang lebih baru daripada yang dipakai Mac ini. Gunakan Redis di sini: Valkey memakai protokol yang sama.",
-      typesenseMacTooOld: "Typesense memerlukan macOS 13 (Ventura) atau yang lebih baru, sedangkan Mac ini memakai versi yang lebih lama. Gunakan Meilisearch di sini sebagai gantinya.",
+      typesenseMacTooOld: "Typesense memerlukan macOS 13 (Ventura) atau yang lebih baru, sedangkan Mac ini memakai versi yang lebih lama.",
       frankenphpEmbeddedPhp: 'FrankenPHP membawa PHP (8.5) sendiri yang sudah dikompilasi di dalamnya. Selama menjadi web server aktif, situs berjalan di PHP tersebut: versi PHP per situs, tab Ekstensi, dan Xdebug tidak berlaku. PHP milik EnvKit tetap dipakai untuk CLI, Composer, dan Artisan. Binary frankenphp ditambahkan ke Environment Path agar Laravel Octane bisa memakainya (php artisan octane:start --server=frankenphp).',
       phpVersionsTitle: 'Versi PHP',
       phpVersionDefault: 'Default',

@@ -2273,7 +2273,9 @@ export function DevServerSection({
     }
     void apply({ enabled: on, port: port.trim() ? Number(port.trim()) : null, script: script.trim(), runtime }, stored);
   };
-  const command = `${runner} ${script.trim() || 'dev'}`;
+  // Its own command line runs until a script or another runtime is chosen.
+  const ownCommand = ds?.command;
+  const command = ownCommand && !script.trim() && runtime === 'node' ? ownCommand : `${runner} ${script.trim() || 'dev'}`;
   const devAction = (key: 'restart' | 'stop', label: string, run: () => Promise<unknown>) =>
     runAction({ key: key === 'restart' ? devRestartKey(name) : `devserver-stop-${name}`, label, successToast: false, run: async () => { await run(); await onSaved(); } });
 
@@ -2368,7 +2370,7 @@ export function DevServerSection({
           <Input controlSize="sm" value={port} onChange={(e) => setPort(e.target.value)} placeholder="auto" autoComplete="off" inputMode="numeric" />
         </Field>
         <Field label={t('siteDetail.ds.script')}>
-          <Input controlSize="sm" value={script} onChange={(e) => setScript(e.target.value)} placeholder="dev" autoComplete="off" className="font-mono" />
+          <Input controlSize="sm" value={script} onChange={(e) => setScript(e.target.value)} placeholder={ownCommand && runtime === 'node' ? ownCommand : 'dev'} autoComplete="off" className="font-mono" />
         </Field>
         <Field label={t('siteDetail.devRuntimeLabel')}>
           <SegmentedControl
@@ -2386,7 +2388,17 @@ export function DevServerSection({
             }))}
           />
         </Field>
-        <p className="text-xs text-text-muted @xl:col-span-3">{t('siteDetail.ds.portHint')}</p>
+        <p className="text-xs text-text-muted @xl:col-span-3">
+          {ownCommand ? (
+            <Trans
+              i18nKey="siteDetail.ds.ownCommandHint"
+              values={{ command: ownCommand }}
+              components={{ mono: <span className="break-all font-mono" dir="ltr" /> }}
+            />
+          ) : (
+            t('siteDetail.ds.portHint')
+          )}
+        </p>
         {dirty && (
           <div className="flex items-center gap-2 @xl:col-span-3">
             <Button size="sm" variant="primary" busy={freeDevSaveKey(name, enabled || starting, isBusy) === null} onClick={() => save()}>

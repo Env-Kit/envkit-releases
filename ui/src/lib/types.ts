@@ -238,6 +238,8 @@ export interface AppConfig {
     free_hidden_window?: boolean;
     /** Settings → General → Tray icon (1.0.2). Unset = colour, monochrome on macOS. */
     tray_icon?: 'color' | 'mono';
+    /** Settings → General → Updates: which updates open the notice. Unset = all. */
+    update_notices?: 'all' | 'weekly' | 'required';
     reduce_effects?: boolean;
     supporter?: boolean;
     supporter_token?: string;
@@ -295,7 +297,7 @@ export interface SiteDetail extends Site {
   lanPortUrls?: string[];
   /** #234: the same site through each web server that also runs on its own ports. */
   extraUrls?: ExtraSiteUrl[];
-  devServer?: { enabled?: boolean; runtime?: 'node' | 'bun' | 'deno'; port?: number; script?: string } | null;
+  devServer?: { enabled?: boolean; runtime?: 'node' | 'bun' | 'deno'; port?: number; script?: string; command?: string } | null;
   devServerStatus?: { name: string; state: string; pid?: number; message?: string };
   /** Laravel Reverb (WebSockets). */
   hasReverb?: boolean;

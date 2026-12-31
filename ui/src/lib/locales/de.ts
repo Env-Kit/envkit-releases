@@ -2695,7 +2695,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} hat kein Xdebug. Installieren Sie das Xdebug-Paket Ihrer Distribution für dieses PHP (zum Beispiel php-xdebug) und kommen Sie dann zurück.",
       },
       updates: {
-        hint: "EnvKit sucht auf GitHub nach neuen Releases. Updates sind optional — die App funktioniert vollständig offline und aktualisiert nie ohne Ihre Zustimmung.",
+        hint: "EnvKit sucht auf GitHub nach neuen Releases. Die App funktioniert vollständig offline, und nur ein erforderliches Update wird ohne Ihre Zustimmung installiert.",
         currentVersion: "Aktuelle Version",
         copyVersion: 'Version kopieren',
         versionCopied: 'Kopiert: {{text}}',
@@ -2713,6 +2713,13 @@ export default {
         switchBackConfirm: "EnvKit stoppt seine Dienste, lädt das neueste klassische EnvKit herunter und installiert es über diese Version. Deine Daten bleiben erhalten.",
         switchBackWorking: "Klassisches EnvKit wird heruntergeladen…",
         switchedNotice: "Du nutzt jetzt das neue EnvKit. Unter Einstellungen → Updates kannst du jederzeit zurückwechseln.",
+        notices: {
+          label: 'Hinweisen auf',
+          all: 'Jedes Update',
+          weekly: 'Höchstens ein Update pro Woche',
+          required: 'Nur erforderliche Updates',
+          hint: 'Das betrifft nur den Hinweis, der von selbst erscheint. Die Version oben zeigt immer, wenn es ein Update gibt. Erforderliche Updates erscheinen immer sofort und werden automatisch heruntergeladen und installiert.',
+        },
       },
       sharing: {
         hint: 'Beim Teilen wird eine lokale Website \u00f6ffentlich unter einer <name>.{{domain}}-Adresse bereitgestellt \u2014 \u00fcber einen Cloudflare-Tunnel, den EnvKit f\u00fcr dich einrichtet, ohne Konto oder Konfiguration. Die Subdomain ist dieser Installation vorbehalten, der Link bleibt also derselbe. Starte es \u00fcber den Teilen-Button einer Website.',
@@ -3025,6 +3032,7 @@ export default {
         port: 'Port',
         script: 'Skript',
         portHint: 'Port leer lassen, um einen freien zu wählen (5170–5199), oder den Port eingeben, den das Skript selbst festlegt (1024–65535). Das Skript ist standardmäßig dev.',
+        ownCommandHint: 'Dieser Dev-Server führt einen eigenen Befehl aus: <mono>{{command}}</mono>. Geben Sie ein Skript ein oder wählen Sie eine andere Laufzeit, um ihn zu ersetzen. Der Port ist der, auf dem der Befehl lauscht (1024–65535).',
         portInvalid: 'Geben Sie einen Port zwischen 1024 und 65535 ein oder lassen Sie das Feld für einen freien leer.',
       },
       nav: {
@@ -4397,10 +4405,10 @@ export default {
         "Für macOS gibt es in EnvKit noch keinen Apache-(httpd-)Build — die mitgelieferten Builds sind nur für Windows. Nginx ist der Webserver unter macOS und bedient dieselben Sites und Konfigurationen. Apache für macOS ist geplant; sobald ein Build verfügbar ist, erscheint er hier.",
       memcachedMacUnavailable: "Für macOS ist noch kein Memcached-Build enthalten.",
       valkeyWinUnavailable: "Für Windows gibt es keinen Valkey-Build: Das Valkey-Projekt veröffentlicht nur Linux-Builds, und der macOS-Build von EnvKit wird aus dem Quellcode kompiliert. Nutze unter Windows Redis — Valkey spricht dasselbe Protokoll, deine Redis-Einstellungen funktionieren mit beiden.",
-      typesenseWinUnavailable: "Für Typesense gibt es keinen nativen Windows-Build — das Typesense-Projekt unterstützt Windows nur über Docker oder WSL. Nutze unter Windows Meilisearch, die mitgelieferte Suchmaschine (Laravel Scout unterstützt beide).",
+      typesenseWinUnavailable: "Für Typesense gibt es keinen nativen Windows-Build — das Typesense-Projekt unterstützt Windows nur über Docker oder WSL. Die Suchmaschine, die EnvKit unter Windows installiert, ist OpenSearch; Laravel Scout hat dafür keinen eingebauten Treiber.",
       siloMacTooOld: "SILO benötigt macOS 13 (Ventura) oder neuer, auf diesem Mac läuft eine ältere Version. MinIO läuft hier weiter wie bisher.",
       valkeyMacTooOld: "Der Valkey-Build von EnvKit braucht ein neueres macOS als das auf diesem Mac. Nutze hier Redis: Valkey spricht dasselbe Protokoll.",
-      typesenseMacTooOld: "Typesense benötigt macOS 13 (Ventura) oder neuer, auf diesem Mac läuft eine ältere Version. Nutze hier stattdessen Meilisearch.",
+      typesenseMacTooOld: "Typesense benötigt macOS 13 (Ventura) oder neuer, auf diesem Mac läuft eine ältere Version.",
       frankenphpEmbeddedPhp: 'FrankenPHP bringt sein eigenes, einkompiliertes PHP (8.5) mit. Solange es der aktive Webserver ist, laufen die Sites auf diesem PHP: PHP-Versionen pro Site, der Reiter „Erweiterungen“ und Xdebug gelten nicht. Das PHP von EnvKit wird weiterhin für CLI, Composer und Artisan verwendet. Die Binärdatei frankenphp wird dem Umgebungspfad hinzugefügt, damit Laravel Octane sie nutzen kann (php artisan octane:start --server=frankenphp).',
       phpVersionsTitle: "PHP-Versionen",
       phpVersionDefault: "Standard",

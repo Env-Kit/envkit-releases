@@ -107,7 +107,6 @@ const ALL_SETTINGS_SERVICES = [
   { key: 'mailpit', label: 'Mailpit' },
   { key: 'mongodb', label: 'MongoDB' },
   { key: 'python', label: 'Python' },
-  { key: 'meilisearch', label: 'Meilisearch' },
   { key: 'minio', label: 'MinIO' },
   { key: 'mercure', label: 'Mercure' },
   { key: 'valkey', label: 'Valkey' },

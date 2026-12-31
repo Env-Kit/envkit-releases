@@ -848,14 +848,18 @@
    "update",
    "version",
    "upgrade",
-   "auto-update"
+   "auto-update",
+   "update notice",
+   "too many updates"
   ],
   "title": "Updates",
-  "summary": "EnvKit auto-updates from GitHub Releases; you can also check manually.",
-  "where": "Settings → About / the update notice.",
+  "summary": "EnvKit checks GitHub Releases for updates by itself; you can also check manually. You choose how often it tells you about them.",
+  "where": "Settings → General → Updates / the update notice / the version at the top of the window.",
   "how": [
    "EnvKit checks for updates automatically.",
-   "When one is available, click Install to update in place."
+   "When one is available, click Download in the update notice, then restart to install it.",
+   "To see the notice less often: Settings → General → Updates → \"Tell me about\": every update, at most one update a week, or only required updates. The version at the top of the window still shows that there is an update, and a click on it opens the notice.",
+   "Required updates always show at once, whatever is chosen, and download and install by themselves."
   ]
  },
  {

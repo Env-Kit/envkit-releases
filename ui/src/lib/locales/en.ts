@@ -2696,7 +2696,7 @@ export default {
         xdebugMissingLinux: "PHP {{version}} has no Xdebug. Install your distribution's Xdebug package for this PHP (for example php-xdebug), then come back.",
       },
       updates: {
-        hint: 'EnvKit checks GitHub for new releases. Updates are optional — the app works fully offline and never updates without your go-ahead.',
+        hint: 'EnvKit checks GitHub for new releases. The app works fully offline, and only a required update installs without your go-ahead.',
         currentVersion: 'Current version',
         copyVersion: 'Copy version',
         versionCopied: 'Copied: {{text}}',
@@ -2714,6 +2714,13 @@ export default {
         switchBackConfirm: 'EnvKit stops its services, downloads the newest classic EnvKit and installs it over this one. Your data stays in place.',
         switchBackWorking: 'Downloading classic EnvKit…',
         switchedNotice: 'You\'re on the new EnvKit. Switch back any time in Settings → Updates.',
+        notices: {
+          label: 'Tell me about',
+          all: 'Every update',
+          weekly: 'At most one update a week',
+          required: 'Only required updates',
+          hint: 'This is only about the notice that opens by itself. The version at the top always shows when there is an update. Required updates always show at once, and download and install by themselves.',
+        },
       },
       sharing: {
         hint: 'Sharing serves a local site publicly at a <name>.{{domain}} address through a Cloudflare tunnel EnvKit sets up for you \u2014 no account or configuration needed. The subdomain is reserved to this installation, so the same link works every time. Start it from a site\u2019s Share button.',
@@ -3026,6 +3033,7 @@ export default {
         port: 'Port',
         script: 'Script',
         portHint: 'Leave the port empty to pick a free one (5170–5199), or enter the one the script sets itself (1024–65535). The script defaults to dev.',
+        ownCommandHint: 'This dev server runs its own command, <mono>{{command}}</mono>. Enter a script or choose another runtime to replace it. The port is the one the command listens on (1024–65535).',
         portInvalid: 'Enter a port between 1024 and 65535, or leave it empty for a free one.',
       },
       nav: {
@@ -4398,10 +4406,10 @@ export default {
         'There is no Apache (httpd) build for macOS in EnvKit yet — the bundled builds are Windows-only. Nginx is the web server on macOS and serves the same sites and configs. Apache for macOS is planned; once a build is available it will appear here.',
       memcachedMacUnavailable: 'No macOS Memcached build is bundled yet.',
       valkeyWinUnavailable: "Valkey has no Windows build: the Valkey project publishes Linux builds only, and EnvKit's macOS build is compiled from its source. On Windows, use Redis — Valkey speaks the same protocol, so your app's Redis settings work with either.",
-      typesenseWinUnavailable: "Typesense has no native Windows build — the Typesense project supports Windows only through Docker or WSL. On Windows, use Meilisearch, the bundled search engine (Laravel Scout supports both).",
+      typesenseWinUnavailable: "Typesense has no native Windows build — the Typesense project supports Windows only through Docker or WSL. The search engine EnvKit installs on Windows is OpenSearch; Laravel Scout has no built-in driver for it.",
       siloMacTooOld: "SILO needs macOS 13 (Ventura) or later, and this Mac runs an older version. MinIO keeps working here as before.",
       valkeyMacTooOld: "EnvKit's Valkey build needs a newer macOS than this Mac runs. Use Redis here: Valkey speaks the same protocol.",
-      typesenseMacTooOld: "Typesense needs macOS 13 (Ventura) or later, and this Mac runs an older version. Use Meilisearch here instead.",
+      typesenseMacTooOld: "Typesense needs macOS 13 (Ventura) or later, and this Mac runs an older version.",
       frankenphpEmbeddedPhp: 'FrankenPHP ships its own PHP (8.5) compiled in. While it is the active web server, sites run on that PHP: per-site PHP versions, the Extensions tab and Xdebug don’t apply. EnvKit’s PHP is still used for the CLI, Composer and Artisan. The frankenphp binary is added to the Environment Path so Laravel Octane can use it (php artisan octane:start --server=frankenphp).',
       phpVersionsTitle: 'PHP versions',
       phpVersionDefault: 'Default',
