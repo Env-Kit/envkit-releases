@@ -833,6 +833,8 @@ function FirstRunOnboarding() {
   // Available + chosen version per bundled-service tool (so it's not auto-latest).
   const [toolVersions, setToolVersions] = useState<Record<string, string[]>>({});
   const [pickedVersion, setPickedVersion] = useState<Record<string, string>>({});
+  // The PHP in pickedVersion is the user's own choice, not the one the project's needs filled in.
+  const phpChosen = useRef(false);
   // Modal focus management: the dialog container + the current step's heading, used
   // to move focus on open / step change and to keep Tab trapped inside the wizard.
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -1159,6 +1161,7 @@ function FirstRunOnboarding() {
       setRemovedTools(new Set());
       setToolState({});
       // The project's PHP when the default doesn't fit it.
+      phpChosen.current = false;
       setPickedVersion(Object.fromEntries(found.needs.filter((n) => n.version).map((n) => [n.id, n.version!])));
       setProject(found);
       // Nothing to install = nothing left to ask. A folder with no page in it still gets a look first.
@@ -1385,7 +1388,7 @@ function FirstRunOnboarding() {
     if (project?.needs.some((n) => n.id === 'php' && n.version)) {
       const version = pickedVersion.php || project.needs.find((n) => n.id === 'php')?.version;
       // Its .php-version already decided, unless the user picked one here.
-      const decided = !pickedVersion.php && (await envkit.sitesActions.phpFile(name).catch(() => null))?.same;
+      const decided = !phpChosen.current && (await envkit.sitesActions.phpFile(name).catch(() => null))?.same;
       if (version && !decided) await envkit.sitesActions.setPhpVersion(name, version);
     }
     if (project?.framework === 'hyde' && project.composerInstall) {
@@ -3007,7 +3010,10 @@ function FirstRunOnboarding() {
                             ariaLabel={t('ux2.onboarding.toolVersion', { name: toolLabel(tdef) })}
                             value={pickedVersion[tdef.id] ?? ''}
                             disabled={st === 'installing'}
-                            onChange={(v) => setPickedVersion((prev) => ({ ...prev, [tdef.id]: v }))}
+                            onChange={(v) => {
+                              if (tdef.id === 'php') phpChosen.current = true;
+                              setPickedVersion((prev) => ({ ...prev, [tdef.id]: v }));
+                            }}
                             options={toolVersions[tdef.id].map((v) => ({ value: v, label: v }))}
                             className="w-28 shrink-0 text-xs tabular-nums"
                           />

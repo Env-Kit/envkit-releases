@@ -4174,10 +4174,12 @@ export default {
       phpDefault: 'پیش‌فرض (PHP سراسری)',
       phpMissing: 'PHP {{version}} نصب نیست، برای همین این سایت با نسخهٔ پیش‌فرض، PHP {{fallback}}، اجرا می‌شود. نسخهٔ دیگری انتخاب کنید یا آن را از سرویس‌ها ← PHP دوباره نصب کنید.',
       phpFile: {
-        asks: 'فایل .php-version پروژه PHP {{asks}} را می‌خواهد، اما این سایت با PHP {{runs}} اجرا می‌شود.',
+        asks: 'فایل .php-version پروژه PHP {{asks}} را می‌خواهد، اما این سایت روی PHP {{runs}} تنظیم شده است.',
         use: 'استفاده از PHP {{version}}',
-        asksMissing: 'فایل .php-version پروژه PHP {{asks}} را می‌خواهد که نصب نیست. این سایت با PHP {{runs}} اجرا می‌شود.',
-        used: '{{site}} همان‌طور که فایل .php-version آن می‌خواهد با PHP {{version}} اجرا می‌شود.',
+        asksMissing: 'فایل .php-version پروژه PHP {{asks}} را می‌خواهد که نصب نیست. این سایت روی PHP {{runs}} تنظیم شده است.',
+        used: '{{site}} همان‌طور که فایل .php-version آن می‌خواهد روی PHP {{version}} تنظیم شد.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} باید همان‌طور که فایل .php-version آن می‌خواهد با PHP {{version}} اجرا شود، اما این کار انجام نشد. PHP {{version}} را در سرویس‌ها ← PHP بررسی کنید. دلیل: {{error}}',
       },
       nodeVersionLabel: 'نسخهٔ Node',
       nodeVersionAria: 'نسخهٔ Node سایت',

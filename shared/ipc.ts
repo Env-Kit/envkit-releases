@@ -2092,7 +2092,8 @@ export interface EnvKitAPI {
       sourcePath: string,
       projectName?: string,
       meta?: import('./analytics-events').SiteCreateMeta,
-    ) => Promise<{ sites: unknown; status: unknown }>;
+      // `added`: the new site's name. Auto-park can add another one meanwhile.
+    ) => Promise<{ sites: unknown; status: unknown; added?: string }>;
     /**
      * Re-run the post-registration steps (apply, hosts + cert, dev servers) for an
      * already-registered site — the retry for a create/link that failed after

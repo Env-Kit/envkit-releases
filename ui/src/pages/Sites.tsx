@@ -1868,9 +1868,8 @@ export function Sites() {
   };
 
   // The new site's PHP came from the project's .php-version, or couldn't.
-  const tellPhpFile = async (list: unknown, before: Set<string>) => {
-    const added = Array.isArray(list) ? (list as Site[]).find((x) => !before.has(x.name)) : undefined;
-    const said = added && phpFileNotice(await envkit.sitesActions.phpFile(added.name).catch(() => null), added.name, t);
+  const tellPhpFile = async (added: string | undefined) => {
+    const said = added && phpFileNotice(await envkit.sitesActions.phpFile(added).catch(() => null), added, t);
     if (said) toast.info(said);
   };
 
@@ -1889,7 +1888,7 @@ export function Sites() {
         setLinkOpen(false);
         setLinkSource(null);
         await refresh();
-        void tellPhpFile(res.sites, before);
+        void tellPhpFile(res.added);
         if (!openIfNewLaravel(res.sites, before)) navigate('/sites');
       },
     }).finally(() => setLinking(false));
@@ -1930,7 +1929,7 @@ export function Sites() {
         for (const n of notes) {
           if (n?.message) toast.info(t(`sites.cloneNotes.${n.code ?? ''}`, { defaultValue: n.message }));
         }
-        void tellPhpFile((res as { sites?: unknown } | undefined)?.sites, before);
+        void tellPhpFile((res as { added?: string } | undefined)?.added);
         if (!openIfNewLaravel((res as { sites?: unknown } | undefined)?.sites, before)) navigate('/sites');
       },
     });

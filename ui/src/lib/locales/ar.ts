@@ -4277,10 +4277,12 @@ export default {
       phpDefault: 'الافتراضي (PHP العام)',
       phpMissing: 'PHP {{version}} غير مثبّت، لذلك يعمل هذا الموقع على الإصدار الافتراضي PHP {{fallback}}. اختر إصدارًا آخر، أو ثبّته من جديد من الخدمات ← PHP.',
       phpFile: {
-        asks: 'ملف .php-version في المشروع يطلب PHP {{asks}}، لكن هذا الموقع يعمل على PHP {{runs}}.',
+        asks: 'ملف .php-version في المشروع يطلب PHP {{asks}}، لكن هذا الموقع مضبوط على PHP {{runs}}.',
         use: 'استخدام PHP {{version}}',
-        asksMissing: 'ملف .php-version في المشروع يطلب PHP {{asks}}، وهو غير مثبّت. يعمل هذا الموقع على PHP {{runs}}.',
-        used: 'يعمل {{site}} على PHP {{version}} كما يطلب ملف .php-version فيه.',
+        asksMissing: 'ملف .php-version في المشروع يطلب PHP {{asks}}، وهو غير مثبّت. هذا الموقع مضبوط على PHP {{runs}}.',
+        used: 'تم ضبط {{site}} على PHP {{version}} كما يطلب ملف .php-version فيه.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: 'يجب أن يعمل {{site}} على PHP {{version}} كما يطلب ملف .php-version فيه، لكن ذلك لم ينجح. راجع PHP {{version}} في الخدمات ← PHP. السبب: {{error}}',
       },
       nodeVersionLabel: 'إصدار Node',
       nodeVersionAria: 'إصدار Node للموقع',

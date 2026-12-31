@@ -4172,10 +4172,12 @@ export default {
       phpDefault: "По умолчанию (глобальный PHP)",
       phpMissing: 'PHP {{version}} не установлен, поэтому сайт работает на версии по умолчанию, PHP {{fallback}}. Выберите другую версию или установите эту снова: Сервисы → PHP.',
       phpFile: {
-        asks: 'Файл .php-version проекта требует PHP {{asks}}, а этот сайт работает на PHP {{runs}}.',
+        asks: 'Файл .php-version проекта требует PHP {{asks}}, а для этого сайта выбран PHP {{runs}}.',
         use: 'Использовать PHP {{version}}',
-        asksMissing: 'Файл .php-version проекта требует PHP {{asks}}, но эта версия не установлена. Сайт работает на PHP {{runs}}.',
-        used: '{{site}} работает на PHP {{version}}, как требует файл .php-version.',
+        asksMissing: 'Файл .php-version проекта требует PHP {{asks}}, но эта версия не установлена. Для этого сайта выбран PHP {{runs}}.',
+        used: 'Для {{site}} выбран PHP {{version}}, как требует файл .php-version.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} должен работать на PHP {{version}}, как требует файл .php-version, но это не удалось. Проверьте PHP {{version}} в Сервисы → PHP. Причина: {{error}}',
       },
       nodeVersionLabel: "Версия Node",
       nodeVersionAria: "Версия Node сайта",

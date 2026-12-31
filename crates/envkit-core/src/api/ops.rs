@@ -814,7 +814,7 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
             // An existing Laravel app runs on the PHP its composer.json asks for, unless its
             // .php-version already said which.
             let added = site["name"].as_str().unwrap_or(name).to_string();
-            if !engine.site_follows_php_file(&added) {
+            if !Box::pin(engine.site_follows_php_file(&added)).await {
                 if let Some(v) = engine.laravel_pick_site_php(name).await {
                     site["php"] = json!(v);
                 }
@@ -1357,10 +1357,7 @@ async fn dispatch_op(engine: &Arc<Engine>, name: &str, params: Value) -> Result<
         "php.addCommand" => engine.add_php_command(str_param(&params, "name")?, str_param(&params, "version")?).await.map_err(failed),
         "php.setCommand" => engine.set_php_command(str_param(&params, "name")?, str_param(&params, "version")?).await.map_err(failed),
         "php.removeCommand" => engine.remove_php_command(str_param(&params, "name")?).await.map_err(failed),
-        "sites.phpFile" => {
-            let (e, name) = (engine.clone(), str_param(&params, "name")?.to_string());
-            tokio::task::spawn_blocking(move || e.site_php_file(&name)).await.map_err(|e| failed(e.to_string()))?.map_err(failed)
-        }
+        "sites.phpFile" => Box::pin(engine.site_php_file(str_param(&params, "name")?)).await.map_err(failed),
         "php.extensions" => engine.php_extensions(params.get("version").and_then(Value::as_str)).map_err(failed),
         "php.setExtension" => {
             let on = params.get("enabled").and_then(Value::as_bool).ok_or_else(|| OpError::new("BAD_PARAMS", "missing boolean parameter \"enabled\""))?;

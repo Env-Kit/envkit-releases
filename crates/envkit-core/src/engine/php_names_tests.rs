@@ -77,15 +77,63 @@ async fn a_site_is_added_with_the_php_its_file_asks_for() {
         std::fs::write(root.join(FILE), text).unwrap();
         let added = e.add_site(name, &root.to_string_lossy(), "").await.unwrap();
         assert_eq!((php(name).as_deref(), &added["php"]), (pin, &json!(pin)), "{name}");
-        assert_eq!(e.site_php_file(name).unwrap(), file, "{name}");
+        assert_eq!(e.site_php_file(name).await.unwrap(), file, "{name}");
         assert_eq!(std::fs::read_to_string(root.join(FILE)).unwrap(), text, "the file is never written");
     }
     // A site that is there keeps its setting; the page can offer the file's.
     std::fs::write(shop(&e).root.join(FILE), "8.5").unwrap();
     e.apply_all().await.unwrap();
     assert_eq!(shop(&e).php.as_deref(), Some("8.3.12"));
-    assert_eq!(e.site_php_file("shop").unwrap(), json!({ "asks": "8.5", "version": "8.5.1", "runs": "8.3.12", "same": false }));
-    assert!(!e.site_follows_php_file("shop"));
+    assert_eq!(e.site_php_file("shop").await.unwrap(), json!({ "asks": "8.5", "version": "8.5.1", "runs": "8.3.12", "same": false }));
+    assert!(!e.site_follows_php_file("shop").await);
+}
+
+/// A folder found by the scan is a new site like any other, and the launchers know it at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_scan_of_the_projects_folder_reads_the_file_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(e) = engine_with(tmp.path(), "8.3.12") else { return };
+    *e.nginx_test_stand_in.guard() = Some(Arc::new(|| Ok(())));
+    e.config.update(|c| {
+        c.general.insert("auto_park".into(), Value::Bool(true));
+        Ok(())
+    }).unwrap();
+    let dir = e.project_roots().0;
+    let root = dir.join("found");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("index.php"), "").unwrap();
+    std::fs::write(root.join(FILE), "8.3").unwrap();
+    let mut events = e.subscribe();
+    e.scan_and_park(&dir).await;
+    assert_eq!(e.site_record("found").unwrap().php.as_deref(), Some("8.3.20"));
+    let launcher = std::fs::read_to_string(&files_of(&e, "php")[0]).unwrap();
+    assert!(launcher.contains("found"), "{launcher}");
+    // No PHP can start here, and that is said.
+    let mut said = vec![];
+    while let Ok(ev) = events.try_recv() {
+        if let Event::Warning(w) = ev {
+            said.push(w);
+        }
+    }
+    let failed = said.iter().find(|w| w["key"] == "siteDetail.phpFile.failed").unwrap_or_else(|| panic!("{said:?}"));
+    assert_eq!((&failed["params"]["site"], &failed["params"]["version"]), (&json!("found"), &json!("8.3.20")));
+}
+
+/// A refresh reads the commands only once no other one is writing: with an older list it would
+/// delete the launcher of a command that was added meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_waited_knows_the_new_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(e) = engine_with(tmp.path(), "8.5.1") else { return };
+    e.refresh_php_shims();
+    let turn = crate::services::php_shims::LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let other = { let e = e.clone(); std::thread::spawn(move || e.refresh_php_shims()) };
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let section = json!({ "php-legacy": "8.3.12" });
+    e.config.set_raw_section(&crate::services::php_commands::SECTION, section.as_object()).unwrap();
+    drop(turn);
+    other.join().unwrap();
+    assert!(files_of(&e, "php-legacy").iter().all(|f| f.exists()));
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -181,6 +229,9 @@ mod for_real {
             ("..\\..\\8.3", "8.5.1", false),
             (";8.3", "8.5.1", false),
             ("-n", "8.5.1", false),
+            ("8.3\0junk", "8.5.1", false),
+            (&format!("8.3{}", "\n".repeat(61)), "8.3.20", false),
+            (&format!("8.3{}", "\n".repeat(62)), "8.5.1", false),
         ] {
             std::fs::write(top.join(FILE), text).unwrap();
             check(&format!("{text:?}"), &loose, on, noted);
@@ -189,6 +240,16 @@ mod for_real {
         check("a long file", &loose, "8.5.1", false);
         std::fs::write(top.join(FILE), "8.3\n8.3\n".repeat(200_000)).unwrap();
         check("a big file", &loose, "8.5.1", false);
+        // Next to the site `odd`, a name as long as its own but in plain letters is no site.
+        let beside = tmp.path().join("projects").join("mshro 100% & co!");
+        std::fs::create_dir_all(&beside).unwrap();
+        std::fs::write(beside.join(FILE), "8.3.20").unwrap();
+        check("a folder as long as a site's", &beside, "8.3.20", false);
+        // More folders deep than the first round looks at.
+        let deep = (0..45).fold(top.clone(), |d, _| d.join("a"));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(top.join(FILE), "8.3.20").unwrap();
+        check("45 folders deep", &deep, "8.3.20", false);
         // The nearest one counts, also when it is no use.
         std::fs::write(top.join(FILE), "8.3.12").unwrap();
         std::fs::write(loose.join(FILE), "8.3.20").unwrap();

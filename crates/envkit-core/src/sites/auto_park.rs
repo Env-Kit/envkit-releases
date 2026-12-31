@@ -489,7 +489,7 @@ impl Engine {
             "key": "sites.parked.renamed",
             "params": { "name": name, "path": shown },
         })));
-        self.notify_sites();
+        self.parked_sites_changed().await;
     }
 
     /// The project folder `old` is `new` now: the sites inside it (branch sites in `.worktrees`, a
@@ -519,6 +519,13 @@ impl Engine {
             }
         })
         .await;
+    }
+
+    /// The sites changed here and not through an op, which would do both: the `php` launchers know
+    /// their folders, and the windows show them.
+    async fn parked_sites_changed(self: &Arc<Self>) {
+        self.refresh_php_shims_async().await;
+        self.notify_sites();
     }
 
     /// Why `folder` is not parked, or None when it may be: already a site, removed by the user
@@ -571,7 +578,7 @@ impl Engine {
             Ok(_) => {
                 tracing::info!("auto-parked {name} ({})", root.display());
                 self.note_site_folders(Look::New).await;
-                self.notify_sites();
+                self.parked_sites_changed().await;
             }
             // A duplicate name or hostname, or a folder mid-write: left alone; a later event or
             // "Add existing project" can still register it.
@@ -607,7 +614,7 @@ impl Engine {
             Gone::Remove => match self.remove_site(&name).await {
                 Ok(()) => {
                     tracing::info!("auto-unparked {name}");
-                    self.notify_sites();
+                    self.parked_sites_changed().await;
                 }
                 Err(e) => tracing::warn!("auto-unpark of {name} failed: {e}"),
             },
@@ -675,11 +682,15 @@ impl Engine {
             added
         };
         self.note_site_folders(Look::New).await;
+        // As for a folder that appears later. After the apply lock: each takes it itself.
+        for name in &added {
+            self.take_php_from_file(name).await;
+        }
         // The new names only: a background scan never asks for the password just to drop stale ones.
         let r = self.sync_hosts_with(false).await;
         self.warn_hosts(&r);
         tracing::info!("auto-parked {} folder(s) in {}", added.len(), dir.display());
-        self.notify_sites();
+        self.parked_sites_changed().await;
     }
 
     /// reloadAll's first step: folders dropped into the roots since the last scan.

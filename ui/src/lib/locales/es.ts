@@ -4200,10 +4200,12 @@ export default {
       phpDefault: 'Predeterminada (PHP global)',
       phpMissing: 'PHP {{version}} no está instalado, así que este sitio usa el predeterminado, PHP {{fallback}}. Elige otra versión o vuelve a instalarla en Servicios → PHP.',
       phpFile: {
-        asks: 'El archivo .php-version del proyecto pide PHP {{asks}}, pero este sitio usa PHP {{runs}}.',
+        asks: 'El archivo .php-version del proyecto pide PHP {{asks}}, pero este sitio está configurado con PHP {{runs}}.',
         use: 'Usar PHP {{version}}',
-        asksMissing: 'El archivo .php-version del proyecto pide PHP {{asks}}, que no está instalado. Este sitio usa PHP {{runs}}.',
-        used: '{{site}} usa PHP {{version}}, como pide su archivo .php-version.',
+        asksMissing: 'El archivo .php-version del proyecto pide PHP {{asks}}, que no está instalado. Este sitio está configurado con PHP {{runs}}.',
+        used: '{{site}} está configurado con PHP {{version}}, como pide su archivo .php-version.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} debería usar PHP {{version}}, como pide su archivo .php-version, pero ha fallado. Revisa PHP {{version}} en Servicios → PHP. El motivo: {{error}}',
       },
       nodeVersionLabel: 'Versión de Node',
       nodeVersionAria: 'Versión de Node del sitio',

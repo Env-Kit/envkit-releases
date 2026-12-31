@@ -4096,10 +4096,12 @@ export default {
       phpDefault: 'Default (PHP global)',
       phpMissing: 'PHP {{version}} tidak terinstal, jadi situs ini berjalan dengan default, PHP {{fallback}}. Pilih versi lain, atau instal lagi di Layanan → PHP.',
       phpFile: {
-        asks: 'File .php-version proyek meminta PHP {{asks}}, tetapi situs ini berjalan dengan PHP {{runs}}.',
+        asks: 'File .php-version proyek meminta PHP {{asks}}, tetapi situs ini diatur ke PHP {{runs}}.',
         use: 'Pakai PHP {{version}}',
-        asksMissing: 'File .php-version proyek meminta PHP {{asks}}, yang tidak terinstal. Situs ini berjalan dengan PHP {{runs}}.',
-        used: '{{site}} berjalan dengan PHP {{version}}, sesuai permintaan file .php-version-nya.',
+        asksMissing: 'File .php-version proyek meminta PHP {{asks}}, yang tidak terinstal. Situs ini diatur ke PHP {{runs}}.',
+        used: '{{site}} diatur ke PHP {{version}}, sesuai permintaan file .php-version-nya.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} seharusnya berjalan dengan PHP {{version}}, sesuai permintaan file .php-version-nya, tetapi gagal. Periksa PHP {{version}} di Layanan → PHP. Alasannya: {{error}}',
       },
       nodeVersionLabel: 'Versi Node',
       nodeVersionAria: 'Versi Node situs',

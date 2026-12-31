@@ -509,6 +509,7 @@ function SiteDetailPage({ name }: { name: string }) {
   const phpFileHint = (
     <PhpFileHint
       name={name}
+      root={detail.root}
       runs={effectivePhp}
       onUsed={async () => {
         await refresh();

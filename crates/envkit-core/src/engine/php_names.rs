@@ -16,7 +16,7 @@ impl Engine {
         let commands: Vec<Value> = php_commands::saved(&self.config)
             .into_iter()
             .map(|(name, version)| {
-                let foreign = php_commands::foreign_file(&dir, &name);
+                let foreign = php_commands::foreign_file(&dir, &name, cfg!(windows));
                 json!({ "name": name, "version": version, "installed": installed.contains(&version), "foreign": foreign })
             })
             .collect();
@@ -77,7 +77,7 @@ impl Engine {
             return Err(format!("PHP {v} is not installed. Install it from Services → PHP, or choose another version."));
         }
         let dir = self.data.root().join("bin");
-        if let Some(file) = version.and_then(|_| php_commands::foreign_file(&dir, name)) {
+        if let Some(file) = version.and_then(|_| php_commands::foreign_file(&dir, name, cfg!(windows))) {
             return Err(format!("{} is already there and is not EnvKit's, so it stays as it is. Choose another name, or move that file away first.", file.display()));
         }
         let before = self.config.raw_section(&php_commands::SECTION);
@@ -126,9 +126,11 @@ impl Engine {
 
     /// What a site's `.php-version` asks for next to what the site runs: `{asks, version, runs,
     /// same}`, `version` the installed PHP it means (null: none). Null without a usable file.
-    pub fn site_php_file(&self, name: &str) -> Result<Value, String> {
+    pub async fn site_php_file(&self, name: &str) -> Result<Value, String> {
         let site = self.site_record(name)?;
-        let asks = if site.proxy_port.is_some() || !crate::sites::framework::uses_php(&site.framework()) { None } else { php_version_file::read(&site.root) };
+        let of_php = site.clone();
+        // Off the async workers: the folder can be on a network share that takes long to answer.
+        let asks = blocking(move || Ok(if of_php.proxy_port.is_some() || !crate::sites::framework::uses_php(&of_php.framework()) { None } else { php_version_file::read(&of_php.root) })).await?;
         let Some(asks) = asks else { return Ok(Value::Null) };
         let installed = self.installed_php();
         let version = php_version_file::pick(&installed, &asks);
@@ -140,26 +142,39 @@ impl Engine {
     }
 
     /// Whether the site runs what its `.php-version` asks for: then nothing else picks its PHP.
-    pub fn site_follows_php_file(&self, name: &str) -> bool {
-        self.site_php_file(name).is_ok_and(|f| f["same"] == true)
+    pub async fn site_follows_php_file(&self, name: &str) -> bool {
+        self.site_php_file(name).await.is_ok_and(|f| f["same"] == true)
     }
 
     /// [`Self::add_site_record`] for a folder that may bring its own `.php-version`: a site added
-    /// without a PHP version gets the installed one the file asks for. When that can't be set, the
-    /// site is there on the default PHP, and its page shows the difference.
+    /// without a PHP version gets the installed one the file asks for.
     pub(crate) async fn add_site_with_its_php(&self, site: Site) -> Result<Value, String> {
         let chosen = site.php.is_some();
         let mut added = self.add_site_record(site).await?;
         let Some(name) = added["name"].as_str().filter(|_| !chosen).map(str::to_string) else { return Ok(added) };
-        let file = self.site_php_file(&name).unwrap_or_default();
-        if let (Some(version), Some(false)) = (file["version"].as_str(), file["same"].as_bool()) {
-            if let Err(e) = Box::pin(self.set_site_php(&name, Some(version))).await {
-                tracing::warn!(site = %name, "PHP {version} from its .php-version: {e}");
-            }
-            // A pool that didn't start is an error too, and the site keeps the version.
+        if self.take_php_from_file(&name).await {
             added["php"] = json!(self.site_record(&name)?.php);
         }
         Ok(added)
+    }
+
+    /// Gives a site that was just added the installed PHP its `.php-version` asks for; whether
+    /// that was another one than it had. The site is there whatever happens: when the version
+    /// can't be set it runs the default PHP, when only its pool didn't start it keeps the version,
+    /// and both are said as a warning.
+    pub(crate) async fn take_php_from_file(&self, name: &str) -> bool {
+        let file = self.site_php_file(name).await.unwrap_or_default();
+        let (Some(version), Some(false)) = (file["version"].as_str(), file["same"].as_bool()) else { return false };
+        if let Err(e) = Box::pin(self.set_site_php(name, Some(version))).await {
+            tracing::warn!(site = %name, "PHP {version} from its .php-version: {e}");
+            self.emit(Event::Warning(json!({
+                "message": format!("{name} should run on PHP {version}, as its .php-version file asks, but that failed. Check PHP {version} in Services → PHP. The reason: {e}"),
+                "source": "php-version",
+                "key": "siteDetail.phpFile.failed",
+                "params": { "site": name, "version": version, "error": e },
+            })));
+        }
+        true
     }
 }
 

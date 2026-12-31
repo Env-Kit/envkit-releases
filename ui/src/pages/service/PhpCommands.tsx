@@ -23,6 +23,8 @@ export function PhpCommands({ versions }: { versions: string[] }) {
   const [picked, setPicked] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const version = versions.includes(picked) ? picked : (versions[0] ?? '');
   const installed = versions.join(' ');
 
@@ -30,15 +32,20 @@ export function PhpCommands({ versions }: { versions: string[] }) {
   useEffect(() => {
     let gone = false;
     envkit.php.commands().then(
-      (s) => !gone && setState(s),
-      () => undefined, // the last list stays
+      (s) => {
+        if (gone) return;
+        setState(s);
+        setLoadError(null);
+      },
+      (e) => !gone && setLoadError(prettifyError(e)),
     );
     return () => {
       gone = true;
     };
-  }, [installed]);
+  }, [installed, tries]);
 
-  if (!state?.supported) return null;
+  // Without a PHP there is nothing to add, only saved commands to look at or remove.
+  if (state ? !state.supported || (versions.length === 0 && state.commands.length === 0) : !loadError) return null;
 
   const change = async (key: string, run: () => Promise<Commands>, done: string) => {
     if (busy !== null) return false;
@@ -73,7 +80,15 @@ export function PhpCommands({ versions }: { versions: string[] }) {
         </h3>
         <Hint className="text-xs">{t('serviceDetail.phpCommands.hint')}</Hint>
       </div>
-      {state.commands.length > 0 && (
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="min-w-0 break-words text-xs text-danger">{loadError}</p>
+          <Button size="sm" variant="outline" onClick={() => setTries((n) => n + 1)}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
+      {state && state.commands.length > 0 && (
         <ul className="flex flex-col divide-y divide-border">
           {state.commands.map((c) => (
             <li key={c.name} className="flex flex-col gap-1.5 py-2">
@@ -110,7 +125,7 @@ export function PhpCommands({ versions }: { versions: string[] }) {
           ))}
         </ul>
       )}
-      <form className="flex flex-col gap-1.5" onSubmit={(e) => void add(e)}>
+      {state && versions.length > 0 && <form className="flex flex-col gap-1.5" onSubmit={(e) => void add(e)}>
         <div className="flex flex-wrap items-center gap-2">
           <Input
             className="min-w-40 flex-1 font-mono"
@@ -147,8 +162,8 @@ export function PhpCommands({ versions }: { versions: string[] }) {
             {error}
           </p>
         )}
-      </form>
-      {!state.onPath && <Hint className="text-xs">{t('serviceDetail.phpCommands.notOnPath')}</Hint>}
+      </form>}
+      {state && !state.onPath && <Hint className="text-xs">{t('serviceDetail.phpCommands.notOnPath')}</Hint>}
     </section>
   );
 }

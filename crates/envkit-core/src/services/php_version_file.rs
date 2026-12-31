@@ -19,8 +19,11 @@ use crate::services::site_php::pin_match;
 pub const FILE: &str = ".php-version";
 /// More than any version with its line end; a longer file is something else.
 const CAP: u64 = 64;
-/// How many folders up the `.bat` looks. A Windows working folder is at most 260 characters.
+/// How many folders the `.bat` looks in at a time. A working folder in cmd has under 260
+/// characters, so at most 128 folders: four rounds.
 const LEVELS: usize = 40;
+/// What a Windows folder name can have and cmd compares as text in every code page.
+const PLAIN: &str = "!#$%&'()+,-.0123456789;=@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{}~ ";
 const BOM: &str = "\u{feff}";
 
 /// The version a file's bytes ask for (`8.4` or `8.4.12`), None for anything else.
@@ -93,28 +96,39 @@ impl Follow {
 }
 
 /// `if` conditions that hold in `root` and below, for a root the `.bat` can't compare as text
-/// (site_routes skips it): the parts it can compare, at their places. `_ENVKIT_CWD` is the
-/// working folder with a `\` at its end.
+/// (site_routes skips it): its plain parts, at their places, and between them only letters that
+/// aren't plain either. Which ones can't be told: `é` and `ü` are the same here, and the folder
+/// next to the site then keeps the default PHP. `_ENVKIT_CWD` is the working folder with a `\`.
 fn bat_inside(root: &Path) -> String {
     let root = root.to_string_lossy().replace('/', "\\");
     let units: Vec<u16> = format!("{}\\", root.trim_end_matches('\\')).encode_utf16().collect();
-    let plain = |u: &u16| matches!(u8::try_from(*u), Ok(b' '..=b'~')) && *u != u16::from(b'%') && *u != u16::from(b'"');
+    let plain = |u: &u16| matches!(u8::try_from(*u), Ok(b' '..=b'~')) && *u != u16::from(b'"');
+    // `for /f` takes the plain letters out: what is left is all of it when there were none.
+    let not_plain = PLAIN.replace('%', "%%");
     let (mut out, mut at) = (String::new(), 0);
     while at < units.len() {
-        let len = units[at..].iter().take_while(|u| plain(u)).count();
-        if len > 0 {
-            out.push_str(&format!("if /i \"%_ENVKIT_CWD:~{at},{len}%\"==\"{}\" ", String::from_utf16_lossy(&units[at..at + len])));
+        let is = plain(&units[at]);
+        let len = units[at..].iter().take_while(|u| plain(u) == is).count();
+        let here = format!("%_ENVKIT_CWD:~{at},{len}%");
+        if is {
+            out.push_str(&format!("if /i \"{here}\"==\"{}\" ", String::from_utf16_lossy(&units[at..at + len]).replace('%', "%%")));
+        } else {
+            out.push_str(&format!("for /f \"delims={not_plain}\" %%x in (\"{here}\") do if \"%%x\"==\"{here}\" "));
         }
-        at += len.max(1);
+        at += len;
     }
     out
 }
 
-/// The `.bat` line that goes to `:envkit_file` when the working folder or one above it has the
+/// The `.bat` lines that go to `:envkit_file` when the working folder or one above it has the
 /// file. Relative paths: no folder name gets into the command line.
 pub(super) fn bat_find() -> String {
-    let dirs: Vec<String> = (0..LEVELS).map(|n| if n == 0 { ".\\".into() } else { "..\\".repeat(n) }).collect();
-    format!("for %%D in ({}) do if exist \"%%D{FILE}\" (set \"_ENVKIT_DIR=%%D\"& goto envkit_file)", dirs.join(" "))
+    let dirs = (0..LEVELS).map(|n| if n == 0 { ".\\".into() } else { "..\\".repeat(n) }).collect::<Vec<String>>().join(" ");
+    let near = format!("for %%D in ({dirs}) do if exist \"%%D{FILE}\" (set \"_ENVKIT_DIR=%%D\"& goto envkit_file)");
+    // The rest only in a folder that deep: `C:\` and 40 names of one letter are 83 characters.
+    let up = (1..4).map(|n| "..\\".repeat(LEVELS * n)).collect::<Vec<String>>().join(" ");
+    let far = format!("if not \"%_ENVKIT_CWD:~{},1%\"==\"\" for %%B in ({up}) do for %%D in ({dirs}) do if exist \"%%B%%D{FILE}\" (set \"_ENVKIT_DIR=%%B%%D\"& goto envkit_file)", 2 + 2 * LEVELS);
+    format!("{near}\r\n{far}")
 }
 
 /// The `.bat` lines from `:envkit_file` on. What is in the file stays in `for` variables, which
@@ -174,7 +188,8 @@ pub(super) fn sh_follow(f: &Follow, inside: Vec<String>, windows: bool, path: &d
         "while :; do".into(),
     ];
     let stop = "  [ -n \"$_envkit_d\" ] || break".to_string();
-    let look = format!("  if [ -e \"$_envkit_d/{FILE}\" ]; then _envkit_f=\"$_envkit_d/{FILE}\"; break; fi");
+    // `-L` first: `-e` asks for what a link points at.
+    let look = format!("  if [ -L \"$_envkit_d/{FILE}\" ] || [ -e \"$_envkit_d/{FILE}\" ]; then _envkit_f=\"$_envkit_d/{FILE}\"; break; fi");
     l.extend(if windows { [stop, look] } else { [look, stop] });
     l.push("  _envkit_d=\"${_envkit_d%/*}\"".into());
     l.push("  case \"$_envkit_d\" in //*/*) ;; //*) break ;; esac".into());
@@ -184,11 +199,13 @@ pub(super) fn sh_follow(f: &Follow, inside: Vec<String>, windows: bool, path: &d
         l.extend(inside);
         l.push("fi".into());
     }
-    l.push("if [ -f \"$_envkit_f\" ] && [ ! -L \"$_envkit_f\" ] && [ -r \"$_envkit_f\" ]; then".into());
-    // bash (Git Bash's and macOS's `sh`) reads the few bytes itself; dash has no such `read`.
-    l.push(format!("  if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' -n {} _envkit_v < \"$_envkit_f\"", CAP + 1));
-    l.push(format!("  else _envkit_v=\"$(head -c {} \"$_envkit_f\")\"; fi", CAP + 1));
-    l.push(format!("  [ \"${{#_envkit_v}}\" -le {CAP} ] || _envkit_v="));
+    l.push("if [ -n \"$_envkit_f\" ] && [ ! -L \"$_envkit_f\" ] && [ -f \"$_envkit_f\" ] && [ -r \"$_envkit_f\" ]; then".into());
+    // bash (Git Bash's and macOS's `sh`) reads the few bytes itself: its `read` succeeds only when
+    // it got them all or met a NUL, and both mean this is no version file.
+    l.push(format!("  if [ -n \"$BASH_VERSION\" ]; then if LC_ALL=C IFS= read -r -d '' -n {} _envkit_v < \"$_envkit_f\"; then _envkit_v=; fi", CAP + 1));
+    // dash has no such `read`. The `x` at the end keeps `$( )` from dropping line ends, and a NUL
+    // becomes one too.
+    l.push(format!("  elif [ \"$(head -c {} \"$_envkit_f\" | wc -c)\" -le {CAP} ]; then _envkit_v=\"$(head -c {CAP} \"$_envkit_f\" | tr '\\000' x; echo x)\"; _envkit_v=\"${{_envkit_v%x}}\"; fi", CAP + 1));
     l.push(format!("  _envkit_v=\"${{_envkit_v#'{BOM}'}}\""));
     l.push("  _envkit_v=\"${_envkit_v#\"${_envkit_v%%[![:space:]]*}\"}\"".into());
     l.push("  _envkit_v=\"${_envkit_v%\"${_envkit_v##*[![:space:]]}\"}\"".into());
@@ -272,7 +289,8 @@ mod tests {
     /// A folder the `.bat` can't compare as text is still known to be a site.
     #[test]
     fn a_root_with_other_letters_is_compared_by_its_plain_parts() {
-        assert_eq!(bat_inside(Path::new(r"C:\www\é%x\ab")), "if /i \"%_ENVKIT_CWD:~0,7%\"==\"C:\\www\\\" if /i \"%_ENVKIT_CWD:~9,5%\"==\"x\\ab\\\" ");
+        let other = format!("for /f \"delims={}\" %%x in (\"%_ENVKIT_CWD:~7,2%\") do if \"%%x\"==\"%_ENVKIT_CWD:~7,2%\" ", PLAIN.replace('%', "%%"));
+        assert_eq!(bat_inside(Path::new(r"C:\www\éü%x\ab")), format!("if /i \"%_ENVKIT_CWD:~0,7%\"==\"C:\\www\\\" {other}if /i \"%_ENVKIT_CWD:~9,6%\"==\"%%x\\ab\\\" "));
         assert_eq!(bat_inside(Path::new("D:\\")), "if /i \"%_ENVKIT_CWD:~0,3%\"==\"D:\\\" ");
     }
 
@@ -311,6 +329,11 @@ mod tests {
             ("*", "8.5.1", false),
             ("-n", "8.5.1", false),
             ("", "8.5.1", false),
+            ("8.3\0junk", "8.5.1", false),
+            ("8.3\0", "8.5.1", false),
+            (&format!("8.3{}", "\n".repeat(61)), "8.3.20", false),
+            (&format!("8.3{}", "\n".repeat(62)), "8.5.1", false),
+            (&format!("\u{feff}8.3{}", "\n".repeat(59)), "8.5.1", false),
         ] {
             std::fs::write(top.join(FILE), text).unwrap();
             let said = if noted { format!("{}\n", follow.note) } else { String::new() };
@@ -319,5 +342,12 @@ mod tests {
         }
         std::fs::write(top.join(FILE), "8.3".repeat(100_000)).unwrap();
         assert_eq!(run(&deep), (ran("8.5.1"), String::new()));
+        // A link ends the search, wherever it points.
+        std::fs::write(top.join(FILE), "8.3").unwrap();
+        for to in ["../.php-version", "nowhere"] {
+            std::os::unix::fs::symlink(to, deep.join(FILE)).unwrap();
+            assert_eq!(run(&deep), (ran("8.5.1"), String::new()), "a link to {to}");
+            std::fs::remove_file(deep.join(FILE)).unwrap();
+        }
     }
 }

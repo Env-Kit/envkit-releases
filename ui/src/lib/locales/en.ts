@@ -4175,10 +4175,12 @@ export default {
       phpDefault: 'Default (global PHP)',
       phpMissing: 'PHP {{version}} is not installed, so this site runs on the default, PHP {{fallback}}. Choose another version, or install it again in Services → PHP.',
       phpFile: {
-        asks: 'The project’s .php-version file asks for PHP {{asks}}, but this site runs on PHP {{runs}}.',
+        asks: 'The project’s .php-version file asks for PHP {{asks}}, but this site is set to PHP {{runs}}.',
         use: 'Use PHP {{version}}',
-        asksMissing: 'The project’s .php-version file asks for PHP {{asks}}, which is not installed. This site runs on PHP {{runs}}.',
-        used: '{{site}} runs on PHP {{version}}, as its .php-version file asks.',
+        asksMissing: 'The project’s .php-version file asks for PHP {{asks}}, which is not installed. This site is set to PHP {{runs}}.',
+        used: '{{site}} is set to PHP {{version}}, as its .php-version file asks.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} should run on PHP {{version}}, as its .php-version file asks, but that failed. Check PHP {{version}} in Services → PHP. The reason: {{error}}',
       },
       nodeVersionLabel: 'Node version',
       nodeVersionAria: 'Site Node version',

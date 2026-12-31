@@ -1541,9 +1541,10 @@ export function ServiceDetail() {
             };
           })}
           <Hint className="text-xs">{t('serviceDetail.phpVersionsHint')}</Hint>
-          <PhpCommands versions={phpVersions} />
         </div>
       )}
+      {/* Also without a version: the saved commands stay, and can be removed. */}
+      {id === 'php' && <PhpCommands versions={phpVersions} />}
 
       {mysqlRunVersions.length > 0 && (
         <div className="flex flex-col gap-3">

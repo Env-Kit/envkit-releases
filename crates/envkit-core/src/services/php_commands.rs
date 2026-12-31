@@ -13,7 +13,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::services::php_shims::{bat_run, bat_say, sh_env, sh_quote, write_launcher, Target, LOCK};
+use crate::services::php_shims::{bat_run, bat_say, sh_env, sh_quote, write_launcher, Target};
 use crate::settings::config::ConfigStore;
 
 pub const SECTION: [&str; 3] = ["services", "php", "commands"];
@@ -129,7 +129,6 @@ pub fn is_ours(path: &Path) -> bool {
 /// written again. A file EnvKit didn't write stays as it is, also under a command's name (the
 /// page says so: [`foreign_file`]). Returns whether anything changed.
 pub fn sync(dir: &Path, files: &[(String, String)], windows: bool) -> bool {
-    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut changed = false;
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -157,12 +156,13 @@ pub fn sync(dir: &Path, files: &[(String, String)], windows: bool) -> bool {
     changed
 }
 
-/// A file in the launcher folder that isn't ours and that a terminal would run for `name`.
-pub fn foreign_file(dir: &Path, name: &str) -> Option<PathBuf> {
+/// A file in the launcher folder that isn't ours and that a terminal would run for `name`. Only
+/// Windows also runs `name.exe` for it.
+pub fn foreign_file(dir: &Path, name: &str, windows: bool) -> Option<PathBuf> {
     let same = |file: &str| {
         let file = file.to_ascii_lowercase();
         let name = name.to_ascii_lowercase();
-        file == name || PROGRAM_ENDINGS.iter().any(|e| file.strip_suffix(e) == Some(name.as_str()))
+        file == name || windows && PROGRAM_ENDINGS.iter().any(|e| file.strip_suffix(e) == Some(name.as_str()))
     };
     std::fs::read_dir(dir).into_iter().flatten().flatten().find(|e| same(&e.file_name().to_string_lossy()) && !is_ours(&e.path())).map(|e| e.path())
 }
@@ -224,8 +224,9 @@ mod tests {
         assert!(sync(&dir, &two, true));
         assert!(!sync(&dir, &two, true), "nothing to do the second time");
         assert_eq!(read("mine.bat"), "@echo off\r\nrem my own\r\n");
-        assert_eq!(foreign_file(&dir, "MINE"), Some(dir.join("mine.bat")));
-        assert_eq!(foreign_file(&dir, "old"), None);
+        assert_eq!(foreign_file(&dir, "MINE", true), Some(dir.join("mine.bat")));
+        assert_eq!(foreign_file(&dir, "mine", false), None, "sh doesn't run mine.bat for mine");
+        assert_eq!(foreign_file(&dir, "old", true), None);
         assert!(is_ours(&dir.join("old.bat")) && is_ours(&dir.join("old")));
         // The version changes: written again. The command goes: only its own files do.
         let newer = files(&cmds(&[("old", "8.5.6")]), &php, true);

@@ -1434,9 +1434,9 @@
         return () => migrateListeners.delete(cb);
       },
       linkExisting: async (folder, name) => {
-        await mutate('sites.add', { name: name || siteName(folder), root: folder });
+        const added = (await mutate('sites.add', { name: name || siteName(folder), root: folder })).name;
         const st = await engineStatus();
-        return { sites: st.sites.map(uiSite), status: uiStatus(st, true) };
+        return { sites: st.sites.map(uiSite), status: uiStatus(st, true), added };
       },
       remove: async (name) => {
         await mutate('sites.remove', { name });
@@ -1515,8 +1515,8 @@
         return { site: r.site, hostname: r.hostname, ...(r.ownDatabase ? { ownDatabase: r.ownDatabase } : {}), ...(r.replacedSnapshot ? { replacedSnapshot: r.replacedSnapshot } : {}), ...(r.warnings ? { warnings: r.warnings } : {}) };
       },
       cloneGit: async (url, name, targetDir) => {
-        await mutate('sites.cloneGit', { url, name: name || null, targetDir: targetDir || null });
-        return sitesResult();
+        const added = (await mutate('sites.cloneGit', { url, name: name || null, targetDir: targetDir || null })).site;
+        return { ...(await sitesResult()), added };
       },
       setReverb: async (name, patch) => {
         await mutate('sites.setReverb', { name, patch: patch || {} });

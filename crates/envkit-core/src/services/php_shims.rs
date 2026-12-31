@@ -291,7 +291,9 @@ pub fn files(versions: &[(String, Target)], default: Option<&str>, routes: &[Rou
     out
 }
 
-pub(super) static LOCK: Mutex<()> = Mutex::new(());
+/// Held from reading what the launchers must be until they are written: a refresh that read the
+/// commands before one was added would delete its launcher again.
+pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 
 /// Makes the launcher folder hold exactly `files` among its PHP launchers: a launcher left from
 /// another version or an older default is removed, a changed one rewritten, an identical one
@@ -299,7 +301,6 @@ pub(super) static LOCK: Mutex<()> = Mutex::new(());
 /// something to write. Best-effort per file (an antivirus lock on one launcher doesn't cost the
 /// others). Returns whether anything changed.
 pub fn sync_dir(dir: &Path, files: &[(String, String)], windows: bool) -> bool {
-    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut changed = false;
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
@@ -354,6 +355,7 @@ impl crate::engine::Engine {
         if !crate::engine::php_fpm_versions().is_empty() {
             return false;
         }
+        let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (files, commands) = self.php_launchers();
         let dir = self.data.root().join("bin");
         let existed = dir.is_dir();

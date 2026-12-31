@@ -4174,10 +4174,12 @@ export default {
       phpDefault: "Standard (globales PHP)",
       phpMissing: 'PHP {{version}} ist nicht installiert, daher läuft diese Website mit dem Standard, PHP {{fallback}}. Wählen Sie eine andere Version oder installieren Sie sie unter Services → PHP erneut.',
       phpFile: {
-        asks: 'Die Datei .php-version des Projekts verlangt PHP {{asks}}, diese Website läuft aber mit PHP {{runs}}.',
+        asks: 'Die Datei .php-version des Projekts verlangt PHP {{asks}}, diese Website ist aber auf PHP {{runs}} eingestellt.',
         use: 'PHP {{version}} verwenden',
-        asksMissing: 'Die Datei .php-version des Projekts verlangt PHP {{asks}}, das nicht installiert ist. Diese Website läuft mit PHP {{runs}}.',
-        used: '{{site}} läuft mit PHP {{version}}, wie es die Datei .php-version verlangt.',
+        asksMissing: 'Die Datei .php-version des Projekts verlangt PHP {{asks}}, das nicht installiert ist. Diese Website ist auf PHP {{runs}} eingestellt.',
+        used: '{{site}} ist auf PHP {{version}} eingestellt, wie es die Datei .php-version verlangt.',
+        // An engine warning (Engine::take_php_from_file).
+        failed: '{{site}} soll mit PHP {{version}} laufen, wie es die Datei .php-version verlangt, aber das ist fehlgeschlagen. Sieh dir PHP {{version}} unter Services → PHP an. Der Grund: {{error}}',
       },
       nodeVersionLabel: 'Node-Version',
       nodeVersionAria: 'Node-Version der Site',

@@ -9,15 +9,16 @@ import { phpFileDiffers } from '@/lib/site-php';
 /**
  * Under a site's PHP version: the project's `.php-version` asks for another one, with a button
  * when that one is installed. The site changes only on that click. The file is read when the page
- * opens, when the site's PHP changes, and when the user comes back to the window.
+ * opens, when the site's PHP or folder changes, and when the user comes back to the window.
  */
-export function PhpFileHint({ name, runs, onUsed }: { name: string; runs: string | undefined; onUsed: () => Promise<void> }) {
+export function PhpFileHint({ name, root, runs, onUsed }: { name: string; root: string; runs: string | undefined; onUsed: () => Promise<void> }) {
   const { t } = useTranslation();
   const { runAction, isBusy } = useAction();
   const [file, setFile] = useState<SitePhpFile | null>(null);
 
   useEffect(() => {
     let gone = false;
+    setFile(null); // what another folder's file said
     const read = () =>
       envkit.sitesActions.phpFile(name).then(
         (f) => !gone && setFile(f),
@@ -29,7 +30,7 @@ export function PhpFileHint({ name, runs, onUsed }: { name: string; runs: string
       gone = true;
       window.removeEventListener('focus', read);
     };
-  }, [name, runs]);
+  }, [name, root, runs]);
 
   const said = phpFileDiffers(file, t);
   if (!said) return null;
