@@ -2553,7 +2553,7 @@ function NginxRewriteSection({
               className="max-w-md"
               ariaLabel={t('siteDetail.rewriteTemplateAria')}
               value={tpl}
-              disabled={isApache || custom}
+              disabled={custom}
               options={REWRITE_TEMPLATES.map((tplItem) => ({ value: tplItem.value, label: t(tplItem.labelKey) }))}
               onChange={(v) => setTpl(v)}
             />
@@ -2580,7 +2580,7 @@ function NginxRewriteSection({
             busy={isBusy(`site-rewrite-${name}`)}
             variant="primary"
             size="sm"
-            disabled={isApache || custom}
+            disabled={custom}
             onClick={() =>
               runAction({
                 key: `site-rewrite-${name}`,

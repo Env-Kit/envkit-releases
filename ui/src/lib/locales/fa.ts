@@ -4275,8 +4275,7 @@ export default {
       tplThinkphp: 'ThinkPHP ‏(مسیریابی با index.php?s=)',
       tplPhpbb: "phpBB (مسیرهای app.php، پوشه‌های خصوصی مسدود)",
       rewriteTitle: 'بازنویسی URL ‏(nginx)',
-      rewriteApacheNote:
-        'در حال حاضر از Apache استفاده می‌کنید. برای مدیریت این قوانین بازنویسی، در تنظیمات ← وب‌سرور به nginx تغییر دهید. همچنان می‌توانید پیکربندی تولیدشده زیر را باز کنید.',
+      rewriteApacheNote: 'Apache الگوی بازنویسی (Laravel، WordPress، ایستا، SPA، ThinkPHP، phpBB) را رعایت می‌کند. کادر دستورهای اضافی فقط برای nginx است؛ برای Apache «پیکربندی سفارشی» را روشن کنید و فایل پیکربندی تولیدشده را ویرایش کنید.',
       rewriteCaddyNote: 'Caddy الگوی بازنویسی (Laravel، WordPress، ایستا، SPA، ThinkPHP) را رعایت می‌کند. کادر دستورهای اضافی فقط برای nginx است؛ برای Caddy «پیکربندی سفارشی» را روشن کنید و بلوک ‎.caddy تولیدشده را ویرایش کنید.',
       rewriteFrankenphpNote: 'FrankenPHP الگوی بازنویسی (Laravel، WordPress، ایستا، SPA، ThinkPHP) را رعایت می‌کند و PHP را با موتور درونی خود سرو می‌کند — نسخهٔ PHP سایت استفاده نمی‌شود. کادر دستورهای اضافی فقط برای nginx است؛ برای FrankenPHP «پیکربندی سفارشی» را روشن کنید و بلوک ‎.caddy تولیدشده را ویرایش کنید.',
       rewriteIntro: 'انتخاب کنید URLها چطور به فایل‌ها برای این سایت نگاشت شوند، یا دستورهای nginx خودتان را اضافه کنید.',

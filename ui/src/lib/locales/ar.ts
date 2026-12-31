@@ -4378,8 +4378,7 @@ export default {
       tplThinkphp: 'ThinkPHP (توجيه index.php?s=)',
       tplPhpbb: "phpBB (مسارات app.php، والمجلدات الخاصة محجوبة)",
       rewriteTitle: 'إعادة كتابة الروابط (nginx)',
-      rewriteApacheNote:
-        'أنت تستخدم Apache حاليًا. بدّل إلى nginx من الإعدادات ← خادم الويب لإدارة قواعد إعادة الكتابة هذه. لا يزال بإمكانك فتح ملف الإعداد المُولَّد أدناه.',
+      rewriteApacheNote: 'يتبع Apache قالب إعادة الكتابة (Laravel وWordPress والملفات الثابتة وSPA وThinkPHP وphpBB). صندوق التوجيهات الإضافية خاص بـ nginx فقط؛ مع Apache فعّل «إعدادات مخصصة» وعدّل ملف الإعداد المُولَّد بدلًا من ذلك.',
       rewriteCaddyNote: 'يحترم Caddy قالب إعادة الكتابة (Laravel وWordPress والملفات الثابتة وSPA وThinkPHP). صندوق التوجيهات الإضافية خاص بـ nginx فقط؛ مع Caddy فعّل «إعدادات مخصصة» وعدّل كتلة ‎.caddy المولّدة بدلًا من ذلك.',
       rewriteFrankenphpNote: 'يحترم FrankenPHP قالب إعادة الكتابة (Laravel وWordPress والملفات الثابتة وSPA وThinkPHP) ويقدّم PHP بمحرّكه المدمج — لا يُستخدم إصدار PHP الخاص بالموقع. صندوق التوجيهات الإضافية خاص بـ nginx فقط؛ مع FrankenPHP فعّل «إعدادات مخصصة» وعدّل كتلة ‎.caddy المولّدة بدلًا من ذلك.',
       rewriteIntro: 'اختر كيفية ربط الروابط بالملفات لهذا الموقع، أو أضِف توجيهات nginx الخاصة بك.',

@@ -4275,8 +4275,7 @@ export default {
       tplThinkphp: "ThinkPHP (Routing über index.php?s=)",
       tplPhpbb: "phpBB (app.php-Routen, private Ordner gesperrt)",
       rewriteTitle: "URL-Rewriting (nginx)",
-      rewriteApacheNote:
-        "Sie verwenden derzeit Apache. Wechseln Sie in Einstellungen → Webserver zu nginx, um diese Rewrite-Regeln zu verwalten. Sie können die generierte Konfiguration unten weiterhin öffnen.",
+      rewriteApacheNote: 'Apache berücksichtigt die Rewrite-Vorlage (Laravel, WordPress, statisch, SPA, ThinkPHP, phpBB). Das Feld für zusätzliche Direktiven gilt nur für nginx; bei Apache schalten Sie stattdessen „Eigene Konfiguration“ ein und bearbeiten die erzeugte Konfigurationsdatei.',
       rewriteCaddyNote: 'Caddy berücksichtigt die Rewrite-Vorlage (Laravel, WordPress, statisch, SPA, ThinkPHP). Das Feld für zusätzliche Direktiven gilt nur für nginx; bei Caddy schalten Sie stattdessen „Eigene Konfiguration“ ein und bearbeiten den erzeugten .caddy-Block.',
       rewriteFrankenphpNote: 'FrankenPHP berücksichtigt die Rewrite-Vorlage (Laravel, WordPress, statisch, SPA, ThinkPHP) und liefert PHP mit seiner eingebetteten Laufzeit aus – die PHP-Version der Site wird nicht verwendet. Das Feld für zusätzliche Direktiven gilt nur für nginx; bei FrankenPHP schalten Sie stattdessen „Eigene Konfiguration“ ein und bearbeiten den erzeugten .caddy-Block.',
       rewriteIntro: "Wählen Sie, wie URLs für diese Site auf Dateien abgebildet werden, oder fügen Sie Ihre eigenen nginx-Direktiven hinzu.",

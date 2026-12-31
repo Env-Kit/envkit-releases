@@ -4192,7 +4192,7 @@ export default {
       tplThinkphp: 'ThinkPHP (routing index.php?s=)',
       tplPhpbb: "phpBB (rute app.php, folder privat diblokir)",
       rewriteTitle: "Penulisan ulang URL (nginx)",
-      rewriteApacheNote: 'Anda sedang memakai Apache. Beralih ke nginx di Pengaturan → Web server untuk mengelola aturan rewrite ini. Anda tetap bisa membuka konfigurasi yang dibuat di bawah.',
+      rewriteApacheNote: 'Apache mengikuti template rewrite (Laravel, WordPress, statis, SPA, ThinkPHP, phpBB). Kotak direktif tambahan hanya untuk nginx; untuk Apache, aktifkan Konfigurasi kustom dan edit file konfigurasi yang dibuat.',
       rewriteCaddyNote: 'Caddy mengikuti template rewrite (Laravel, WordPress, statis, SPA, ThinkPHP). Kotak direktif tambahan hanya untuk nginx; untuk Caddy, aktifkan Konfigurasi kustom dan edit blok .caddy yang dibuat.',
       rewriteFrankenphpNote: 'FrankenPHP mengikuti template rewrite (Laravel, WordPress, statis, SPA, ThinkPHP) dan melayani PHP dengan runtime tertanamnya — versi PHP situs tidak dipakai. Kotak direktif tambahan hanya untuk nginx; untuk FrankenPHP, aktifkan Konfigurasi kustom dan edit blok .caddy yang dibuat.',
       rewriteIntro: 'Pilih cara URL dipetakan ke file untuk situs ini, atau tambahkan direktif nginx Anda sendiri.',

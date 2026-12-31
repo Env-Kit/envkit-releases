@@ -4276,8 +4276,7 @@ export default {
       tplThinkphp: 'ThinkPHP (index.php?s= routing)',
       tplPhpbb: "phpBB (app.php routes, private folders blocked)",
       rewriteTitle: 'URL rewriting (nginx)',
-      rewriteApacheNote:
-        'You’re currently using Apache. Switch to nginx in Settings → Web server to manage these rewrite rules. You can still open the generated config below.',
+      rewriteApacheNote: 'Apache follows the rewrite template (Laravel, WordPress, static, SPA, ThinkPHP, phpBB). The extra directives box is nginx-only; for Apache, turn on Custom config and edit the generated config file instead.',
       rewriteCaddyNote: 'Caddy honours the rewrite template (Laravel, WordPress, static, SPA, ThinkPHP). The extra directives box is nginx-only; for Caddy, turn on Custom config and edit the generated .caddy block instead.',
       rewriteFrankenphpNote: 'FrankenPHP honours the rewrite template (Laravel, WordPress, static, SPA, ThinkPHP) and serves PHP with its embedded runtime — the site’s PHP version is not used. The extra directives box is nginx-only; for FrankenPHP, turn on Custom config and edit the generated .caddy block instead.',
       rewriteIntro: 'Pick how URLs map to files for this site, or add your own nginx directives.',
