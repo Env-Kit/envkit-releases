@@ -9,6 +9,12 @@ const rtl = (): boolean => typeof document !== 'undefined' && document.documentE
 export const ltr = (text: string): string => (rtl() ? `\u2066${text}\u2069` : text);
 
 /**
+ * The same for a date in the system's format, which can itself be Arabic: it is isolated in its own
+ * direction. JSX uses `<bdi>`.
+ */
+export const isolate = (text: string): string => (rtl() ? `\u2068${text}\u2069` : text);
+
+/**
  * The same for the names written inside the translations themselves: an i18next post-processor
  * (i18n.tsx), so no translator has to think of it.
  */

@@ -4,7 +4,7 @@ import { Button, Callout, Field, Hint, Input, NewDot, SegmentedControl, Toggle }
 import { Dropdown } from '@/components/ui/Dropdown';
 import { useAction } from '@/lib/action';
 import { backupProblemText, useBackupSchedule } from '@/lib/backup-schedule';
-import { ltr, ltrList } from '@/lib/bidi';
+import { isolate, ltr, ltrList } from '@/lib/bidi';
 import { weekday } from '@/lib/cron-describe';
 import { envkit } from '@/lib/envkit';
 import { errorMessage } from '@/lib/error-text';
@@ -21,12 +21,12 @@ const DAYS = [1, 2, 3, 4, 5, 6, 0];
 function AutoBackupStatus({ schedule }: { schedule: SiteBackupSchedule }) {
   const { t } = useTranslation();
   const { last, next, nextTry, running } = schedule;
-  const when = last ? formatWhen(last.at) : '';
+  const when = last ? isolate(formatWhen(last.at)) : '';
   const later = nextTry ?? next;
   const upcoming = running
     ? t('siteDetail.backups.auto.running')
     : later
-      ? t(nextTry ? 'siteDetail.backups.auto.nextTry' : 'siteDetail.backups.auto.next', { when: formatWhen(later) })
+      ? t(nextTry ? 'siteDetail.backups.auto.nextTry' : 'siteDetail.backups.auto.next', { when: isolate(formatWhen(later)) })
       : null;
   const missing = (
     <>
