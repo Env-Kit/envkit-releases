@@ -32,7 +32,7 @@ fn at(step: &str, e: String) -> String {
         step::STORAGE => "php artisan storage:link",
         _ => "Serving the site",
     };
-    format!("{label} failed: {e}")
+    format!("{label} failed: {}", ls::step_error(e))
 }
 
 /// Options of a new project from the dialog.
@@ -691,6 +691,8 @@ impl Engine {
             // A failed link (e.g. no symlink right on Windows) never undoes a prepared app.
             match self.artisan_on(app, php.as_deref(), &["storage:link", "--no-interaction"]).await {
                 Ok(_) => done.push(step::STORAGE),
+                // No artisan command of this Laravel starts: the app isn't prepared.
+                Err(e) if ls::package_list_unreadable(&e) => return Err(at(step::STORAGE, e)),
                 Err(e) => self.step(step::STORAGE, &format!("storage:link did not run: {e}")),
             }
         }
