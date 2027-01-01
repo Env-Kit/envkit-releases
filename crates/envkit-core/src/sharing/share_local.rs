@@ -1423,18 +1423,22 @@ mod tests {
         (l, at)
     }
 
-    /// An address where no Vite runs. Its port is held, without listening, on both addresses the
-    /// probe asks: once free, a test that runs beside this one could listen there.
-    fn vite_gone() -> (Vec<socket2::Socket>, String) {
+    /// An address where no Vite runs. Its port belongs to a connection that is open, on both
+    /// addresses the probe asks: once free, a test that runs beside this one could listen there.
+    /// (A port that is only bound refuses on Linux and Windows, but never answers on macOS.)
+    fn vite_gone() -> (Vec<(std::net::TcpListener, socket2::Socket)>, String) {
         use socket2::{Domain, Socket, Type};
-        let hold = |domain: Domain, at: std::net::SocketAddr| {
-            let socket = Socket::new(domain, Type::STREAM, None)?;
-            socket.bind(&at.into()).map(|()| socket)
+        let hold = |domain: Domain, ip: std::net::IpAddr, port: u16| {
+            let server = std::net::TcpListener::bind((ip, 0))?;
+            let client = Socket::new(domain, Type::STREAM, None)?;
+            client.bind(&std::net::SocketAddr::new(ip, port).into())?;
+            client.connect(&server.local_addr()?.into())?;
+            Ok::<_, std::io::Error>((server, client))
         };
         loop {
-            let v4 = hold(Domain::IPV4, ([127, 0, 0, 1], 0).into()).unwrap();
-            let port = v4.local_addr().unwrap().as_socket().unwrap().port();
-            let held = match hold(Domain::IPV6, (std::net::Ipv6Addr::LOCALHOST, port).into()) {
+            let v4 = hold(Domain::IPV4, std::net::Ipv4Addr::LOCALHOST.into(), 0).unwrap();
+            let port = v4.1.local_addr().unwrap().as_socket().unwrap().port();
+            let held = match hold(Domain::IPV6, std::net::Ipv6Addr::LOCALHOST.into(), port) {
                 Ok(v6) => vec![v4, v6],
                 Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
                 // A computer without IPv6: nothing can listen there.
