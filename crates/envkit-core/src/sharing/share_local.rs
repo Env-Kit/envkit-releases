@@ -1416,16 +1416,36 @@ mod tests {
         (read("hot"), read(crate::sharing::share_vite::PARKED))
     }
 
-    /// A Vite that runs, on `[::1]` only, as Node binds `localhost`; and an address where none does.
+    /// A Vite that runs, on `[::1]` only, as Node binds `localhost`.
     pub(super) fn vite_running() -> (std::net::TcpListener, String) {
         let l = std::net::TcpListener::bind("[::1]:0").unwrap();
         let at = format!("http://localhost:{}", l.local_addr().unwrap().port());
         (l, at)
     }
 
-    pub(super) fn vite_gone() -> String {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://127.0.0.1:{}", l.local_addr().unwrap().port())
+    /// An address where no Vite runs. Its port belongs to a connection that is open, on both
+    /// addresses the probe asks: once free, a test that runs beside this one could listen there.
+    /// (A port that is only bound refuses on Linux and Windows, but never answers on macOS.)
+    fn vite_gone() -> (Vec<(std::net::TcpListener, socket2::Socket)>, String) {
+        use socket2::{Domain, Socket, Type};
+        let hold = |domain: Domain, ip: std::net::IpAddr, port: u16| {
+            let server = std::net::TcpListener::bind((ip, 0))?;
+            let client = Socket::new(domain, Type::STREAM, None)?;
+            client.bind(&std::net::SocketAddr::new(ip, port).into())?;
+            client.connect(&server.local_addr()?.into())?;
+            Ok::<_, std::io::Error>((server, client))
+        };
+        loop {
+            let v4 = hold(Domain::IPV4, std::net::Ipv4Addr::LOCALHOST.into(), 0).unwrap();
+            let port = v4.1.local_addr().unwrap().as_socket().unwrap().port();
+            let held = match hold(Domain::IPV6, std::net::Ipv6Addr::LOCALHOST.into(), port) {
+                Ok(v6) => vec![v4, v6],
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                // A computer without IPv6: nothing can listen there.
+                Err(_) => vec![v4],
+            };
+            return (held, format!("http://127.0.0.1:{port}"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1479,18 +1499,19 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn share_vite_that_stopped_leaves_no_file_behind() {
+        let (_held, gone) = vite_gone();
         let t = tempfile::tempdir().unwrap();
-        let (engine, root) = shared_shop(t.path(), &vite_gone());
+        let (engine, root) = shared_shop(t.path(), &gone);
         stop(&engine, Some("shop")).await;
         assert_eq!(hot_files(&root), (None, None));
         // A share address an older EnvKit left there goes too.
         std::fs::write(root.join("public/hot"), "https://shop-demo.envkit.net").unwrap();
-        std::fs::write(root.join("public").join(crate::sharing::share_vite::PARKED), vite_gone()).unwrap();
+        std::fs::write(root.join("public").join(crate::sharing::share_vite::PARKED), &gone).unwrap();
         heal_stale_vite_hot(&engine).await;
         assert_eq!(hot_files(&root), (None, None));
         // EnvKit and EnvKit Dev know the same project: what the other one's share parked is not ours.
         let other = root.join("public").join(if crate::base::identity::OFFICIAL { "hot.envkit-dev-local" } else { "hot.envkit-local" });
-        std::fs::write(&other, vite_gone()).unwrap();
+        std::fs::write(&other, &gone).unwrap();
         heal_stale_vite_hot(&engine).await;
         assert!(other.is_file(), "the other EnvKit's share is still running");
     }
