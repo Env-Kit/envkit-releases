@@ -51,7 +51,7 @@ private-extensions = ["envkit-core/private-extensions"]
 [dev-dependencies]
 tempfile.workspace = true
 # ssh_e2e: the in-test SSH + SFTP server (the versions envkit-core already uses).
-russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "rsa", "flate2"] }
 russh-sftp = "=4.0.0"
 rand = { version = "0.10", features = ["thread_rng"] }
 # files_transfer_e2e: a test connector for the transfer queue (the version envkit-core uses).
