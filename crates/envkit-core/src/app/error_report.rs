@@ -424,6 +424,8 @@ fn refusal_benign(text: &str) -> bool {
             // Linux: polkit refused the administrator prompt (wrong password, or an account that
             // may not act as administrator).
             format!(r"{p}{}$", regex::escape(crate::os::pkexec::ADMIN_REFUSED)),
+            // Linux: pkexec isn't setuid root, or EnvKit runs where no process may gain rights.
+            format!(r"{p}{}$", regex::escape(crate::os::pkexec::PKEXEC_NOT_SETUID)),
             format!(r"{p}The generated files (?:were merged or discarded|are gone \(merged or discarded\)), so there is nothing to test"),
             format!(r"{p}Backup not found: [^\n]+\.zip$"),
             format!(r"{p}[^\n]+'s database is on port \d+, (?:which is not a (?:MySQL/MariaDB|PostgreSQL) server EnvKit runs — |an extra MySQL/MariaDB version: )[^\n]+\.$"),
