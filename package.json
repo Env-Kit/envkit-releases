@@ -41,7 +41,7 @@
     "clsx": "^2.1.1",
     "i18next": "^26.3.1",
     "lottie-web": "5.13.0",
-    "motion": "^12.40.0",
+    "motion": "^15.0.3",
     "ogl": "^1.0.11",
     "qrcode-generator": "1.4.4",
     "react": "^19.3.1",
