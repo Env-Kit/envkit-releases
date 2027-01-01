@@ -277,7 +277,7 @@ pub fn storage_linked(doc_root: &Path) -> bool {
 }
 
 /// What to do about [`package_list_unreadable`].
-pub const PACKAGE_LIST_HINT: &str = "This Laravel version can't read the package list Composer 2 writes in vendor/, so none of its commands start. Update laravel/framework to a release that can (5.5.49, 5.6.40, 5.7.29, 5.8.38, 6.18.7, 7.6 or newer) with `composer update laravel/framework` in the project's folder, then try again.";
+pub const PACKAGE_LIST_HINT: &str = "This Laravel version can't read the package list Composer 2 writes in vendor/, so none of its commands start. Update laravel/framework to a release that can (5.5.49, 5.6.40, 5.7.29, 5.8.38, 6.18.7, 7.6 or newer) with `composer update laravel/framework` in the project's folder, then try again. If the version stays the same, composer.json pins it: loosen its laravel/framework constraint (for example `~5.5.0` instead of `5.5.0`) and run the update again.";
 
 /// Laravel's PackageManifest stopped on vendor/composer/installed.json: Composer 2 puts the
 /// packages under a `packages` key, and a Laravel from before that looks for them at the top.
