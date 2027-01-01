@@ -266,6 +266,9 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r#"{p}(?:Failed to (?:export|snapshot|read the structure of|import [^\n]+ into) "[^"\n]+": )?PostgreSQL has no role named postgres, the one EnvKit connects as\. (?:Its data folder \(|Another PostgreSQL is answering on port \d+\. |Either another PostgreSQL is answering on port \d+, )"#),
             // laravel_rust::console_error: the mailer the user's .env picks.
             format!(r"{p}(?:[^\n:]+ failed: )?cargo exited with code -?\d+: (?s:.*)\n\nThe app's \.env picks a mailer the app doesn't have, so none of its commands start\. [^\n]+$"),
+            // laravel_setup::step_error: the project's own Laravel is from before Composer 2. In a
+            // project EnvKit makes it still pages: EnvKit picked that version.
+            r"^Error occurred in handler for 'envkit:sites:laravelPrepare': Error: [^\n:]+(?::[^\n:]+)? failed: (?s:.*)\n\nThis Laravel version can't read the package list Composer 2 writes in vendor/, so none of its commands start\. [^\n]+$".to_string(),
             // The AI agent's own account (also OpenCode's free tier used up, or its provider's credits).
             r"could not answer: (?:Claude Code is not logged in\. |Insufficient Balance\b|Free usage limit reached\b|You're out of credits\b)".to_string(),
             // Antivirus quarantining pgAdmin's Python, and a full disk.
@@ -1416,6 +1419,18 @@ then something broke"));
             assert!(is_benign(&format!("{ipc}{said}")), "{step}");
         }
         assert!(!is_benign("Error occurred in handler for 'envkit:sites:laravelRustPrepare': Error: migrate failed: cargo exited with code 101: thread 'main' panicked"));
+    }
+
+    #[test]
+    fn a_laravel_too_old_for_composer_2_is_benign_with_its_next_step() {
+        let artisan = "In PackageManifest.php line 131:\r\n                         \r\n  Undefined index: name";
+        let said = crate::sites::laravel_setup::step_error(artisan.into());
+        for step in ["php artisan migrate", "php artisan key:generate", "composer install"] {
+            let ipc = format!("Error occurred in handler for 'envkit:sites:laravelPrepare': Error: {step} failed: ");
+            assert!(!is_benign(&format!("{ipc}{artisan}")), "without its next step");
+            assert!(is_benign(&format!("{ipc}{said}")), "{step}");
+        }
+        assert!(!is_benign(&format!("Error occurred in handler for 'envkit:sites:createLaravel': Error: php artisan migrate failed: {said}")));
     }
 
     #[test]

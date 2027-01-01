@@ -32,7 +32,7 @@ fn at(step: &str, e: String) -> String {
         step::STORAGE => "php artisan storage:link",
         _ => "Serving the site",
     };
-    format!("{label} failed: {e}")
+    format!("{label} failed: {}", ls::step_error(e))
 }
 
 /// Options of a new project from the dialog.
