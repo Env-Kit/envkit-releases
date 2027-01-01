@@ -738,6 +738,31 @@ pub fn plain_includes(conf: &str, root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The server's own error log, as httpd.conf names it outside any vhost (relative ones under
+/// `root`). What httpd says once it has read its config goes there, not to its stderr. None
+/// without the line, and when it goes to a program or to syslog.
+pub fn error_log(root: &Path) -> Option<PathBuf> {
+    let conf = std::fs::read_to_string(root.join("conf").join("httpd.conf")).ok()?;
+    let conf = re(r"(?ims)^[ \t]*<VirtualHost\b.*?^[ \t]*</VirtualHost>").replace_all(&conf, "");
+    let line = re(r#"(?imR)^[ \t]*ErrorLog[ \t]+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"']+))[ \t]*$"#);
+    let c = line.captures_iter(&conf).last()?;
+    let raw = c.get(1).or(c.get(2)).or(c.get(3))?.as_str();
+    if raw.starts_with('|') || raw == "syslog" || raw.starts_with("syslog:") {
+        return None;
+    }
+    // (`join` keeps an absolute path as it is.)
+    Some(root.join(raw.replace("${SRVROOT}", &fwd(root))))
+}
+
+/// The last `lines` lines `log` got since byte `from`, without the time, module and process each
+/// one starts with.
+pub fn error_log_since(log: &Path, from: u64, lines: usize) -> Vec<String> {
+    let text = crate::services::supervisor::log_since(log, from);
+    let head = re(r"^(?:\[[^\]]*\][ \t]*)+");
+    let said: Vec<String> = text.lines().map(|l| head.replace(l.trim(), "").into_owned()).filter(|l| !l.is_empty()).collect();
+    said[said.len().saturating_sub(lines)..].to_vec()
+}
+
 /// What [`patch_httpd_conf`] needs beyond the file itself.
 pub struct ConfPatch<'a> {
     /// The install folder (ServerRoot), forward slashes.
@@ -1670,6 +1695,24 @@ mod tests {
         if crate::sites::live_reload::wanted(&cfg.sites[0]) {
             let out = render(&cfg, &data, &php_set(tmp.path()), &|p| p.to_string());
             assert!(section(&out, "  ServerName shop.test").contains(&format!("  ProxyPass \"{}\" \"http://127.0.0.1:{}/\" flushpackets=on\n", crate::sites::live_reload::PATH_PREFIX, crate::sites::live_reload::port())), "{out}");
+        }
+    }
+
+    #[test]
+    fn the_error_log_httpd_conf_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("conf")).unwrap();
+        let log = |conf: &str| {
+            std::fs::write(root.join("conf/httpd.conf"), conf).unwrap();
+            error_log(root)
+        };
+        assert_eq!(log("#ErrorLog \"logs/off.log\"\r\nErrorLog \"logs/error.log\"\r\nLogLevel warn\r\n"), Some(root.join("logs/error.log")));
+        assert_eq!(log("ErrorLog 'logs/my error.log'\n"), Some(root.join("logs/my error.log")));
+        assert_eq!(log("ErrorLog ${SRVROOT}/logs/e.log\n"), Some(PathBuf::from(format!("{}/logs/e.log", fwd(root)))));
+        assert_eq!(log("ErrorLog logs/main.log\n<VirtualHost *:80>\n  ErrorLog logs/shop.log\n</VirtualHost>\n"), Some(root.join("logs/main.log")), "a vhost's log is not the server's");
+        for none in ["Listen 80\n", "ErrorLog \"|bin/rotatelogs.exe logs/error.log 86400\"\n", "ErrorLog syslog:user\n"] {
+            assert_eq!(log(none), None, "{none}");
         }
     }
 
