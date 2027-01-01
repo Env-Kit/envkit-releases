@@ -744,9 +744,9 @@ pub fn plain_includes(conf: &str, root: &Path) -> Vec<PathBuf> {
 pub fn error_log(root: &Path) -> Option<PathBuf> {
     let conf = std::fs::read_to_string(root.join("conf").join("httpd.conf")).ok()?;
     let conf = re(r"(?ims)^[ \t]*<VirtualHost\b.*?^[ \t]*</VirtualHost>").replace_all(&conf, "");
-    let line = re(r#"(?imR)^[ \t]*ErrorLog[ \t]+(?:"([^"\r\n]+)"|([^\s"]+))[ \t]*$"#);
+    let line = re(r#"(?imR)^[ \t]*ErrorLog[ \t]+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"']+))[ \t]*$"#);
     let c = line.captures_iter(&conf).last()?;
-    let raw = c.get(1).or(c.get(2))?.as_str();
+    let raw = c.get(1).or(c.get(2)).or(c.get(3))?.as_str();
     if raw.starts_with('|') || raw == "syslog" || raw.starts_with("syslog:") {
         return None;
     }
@@ -1708,6 +1708,7 @@ mod tests {
             error_log(root)
         };
         assert_eq!(log("#ErrorLog \"logs/off.log\"\r\nErrorLog \"logs/error.log\"\r\nLogLevel warn\r\n"), Some(root.join("logs/error.log")));
+        assert_eq!(log("ErrorLog 'logs/my error.log'\n"), Some(root.join("logs/my error.log")));
         assert_eq!(log("ErrorLog ${SRVROOT}/logs/e.log\n"), Some(PathBuf::from(format!("{}/logs/e.log", fwd(root)))));
         assert_eq!(log("ErrorLog logs/main.log\n<VirtualHost *:80>\n  ErrorLog logs/shop.log\n</VirtualHost>\n"), Some(root.join("logs/main.log")), "a vhost's log is not the server's");
         for none in ["Listen 80\n", "ErrorLog \"|bin/rotatelogs.exe logs/error.log 86400\"\n", "ErrorLog syslog:user\n"] {

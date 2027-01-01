@@ -1060,7 +1060,7 @@ impl Worker {
         *self.log.guard() = Some((spec.log_file.clone(), append));
         let log_start = log.metadata().map(|m| m.len()).unwrap_or(0);
         self.log_from = log_start;
-        let own_log = OwnLog::of(&spec);
+        let own_log = OwnLog::of(&spec).await;
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = match restricted_launcher(&spec) {
             Some(launcher) => {
@@ -1110,7 +1110,7 @@ impl Worker {
                     let r = Running { child, pid, spec, recovering: false };
                     self.reap_group(&r, false);
                     let crash = crate::os::crash_report::after_crash(&status, &r.spec.program, pid, spawned).await;
-                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, start_tail(&r.spec.log_file, log_start, own_log.as_ref())).into());
+                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, start_tail(&r.spec.log_file, log_start, own_log.as_ref()).await).into());
                 }
                 _ = tokio::time::sleep(Duration::from_millis(500)) => {}
             }
@@ -1146,7 +1146,7 @@ impl Worker {
                     let r = Running { child, pid, spec, recovering: false };
                     self.reap_group(&r, false);
                     let crash = crate::os::crash_report::after_crash(&status, &r.spec.program, pid, spawned).await;
-                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, start_tail(&r.spec.log_file, log_start, own_log.as_ref())).into());
+                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, start_tail(&r.spec.log_file, log_start, own_log.as_ref()).await).into());
                 }
                 Waited::Cmd(None) => {
                     self.stop(Running { child, pid, spec, recovering: false }).await;
@@ -1238,7 +1238,7 @@ impl Worker {
             if waited_for > limit || quiet {
                 let id = spec.id.clone();
                 let port = spec.ready_port;
-                let tail = start_tail(&spec.log_file, log_start, own_log.as_ref());
+                let tail = start_tail(&spec.log_file, log_start, own_log.as_ref()).await;
                 let elsewhere = if spec.ready_wait == crate::settings::manifest::ReadyWait::DevServer { dev_server_elsewhere(&spec.log_file, log_start, port) } else { None };
                 let r = Running { child, pid, spec, recovering: false };
                 if database {
@@ -1743,26 +1743,41 @@ fn log_tail_from(path: &std::path::Path, from: u64, lines: usize) -> String {
 /// A log the server writes itself, next to the one EnvKit opens for its output, and where this
 /// start's part of it begins. Only Apache has one: once it has read its config it says nothing on
 /// stderr any more, so a start that then failed gave no reason.
+#[derive(Clone)]
 struct OwnLog {
     file: PathBuf,
     from: u64,
 }
 
 impl OwnLog {
-    fn of(spec: &LaunchSpec) -> Option<OwnLog> {
+    async fn of(spec: &LaunchSpec) -> Option<OwnLog> {
         if spec.id != "apache" {
             return None;
         }
-        let file = crate::services::apache::error_log(&crate::settings::manifest::install_root(&spec.program))?;
-        let from = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+        let root = crate::settings::manifest::install_root(&spec.program);
+        tokio::task::spawn_blocking(move || OwnLog::at_end(crate::services::apache::error_log(&root)?)).await.ok()?
+    }
+
+    /// `file` from its end on. None when its length can't be told: an earlier run's lines would
+    /// pass for this start's.
+    fn at_end(file: PathBuf) -> Option<OwnLog> {
+        let from = match std::fs::metadata(&file) {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(_) => return None,
+        };
         Some(OwnLog { file, from })
     }
 }
 
 /// [`log_tail_from`] of a failed start, with what the server wrote into its own log.
-fn start_tail(log: &std::path::Path, from: u64, own: Option<&OwnLog>) -> String {
-    let tail = log_tail_from(log, from, 5);
-    let said = own.map(|o| crate::services::apache::error_log_since(&o.file, o.from, 5)).unwrap_or_default().join(" | ");
+async fn start_tail(log: &std::path::Path, from: u64, own: Option<&OwnLog>) -> String {
+    let (log, own) = (log.to_path_buf(), own.cloned());
+    let read = move || {
+        let said = own.map(|o| crate::services::apache::error_log_since(&o.file, o.from, 5)).unwrap_or_default().join(" | ");
+        (log_tail_from(&log, from, 5), said)
+    };
+    let (tail, said) = tokio::task::spawn_blocking(read).await.unwrap_or_default();
     match (tail.is_empty(), said.is_empty()) {
         (_, true) => tail,
         (true, false) => format!(": {said}"),
@@ -2578,6 +2593,17 @@ mod ready_tests {
             assert_eq!(f.sup.status("svc").unwrap().reason, None, "the note is gone once it runs");
             f.sup.stop("svc").await.unwrap();
         }
+    }
+
+    #[test]
+    fn an_error_log_of_unknown_length_is_left_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let from = |p: PathBuf| OwnLog::at_end(p).map(|o| o.from);
+        std::fs::write(tmp.path().join("error.log"), "12345").unwrap();
+        assert_eq!(from(tmp.path().join("error.log")), Some(5));
+        assert_eq!(from(tmp.path().join("none.log")), Some(0), "httpd makes it");
+        // A name no system takes: an error that isn't "not found".
+        assert_eq!(from(tmp.path().join("a\0b")), None);
     }
 
     /// Apache keeps what it says after reading its config in its own error log: "apache did not
