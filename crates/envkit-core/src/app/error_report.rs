@@ -362,6 +362,8 @@ fn caller_input_benign(text: &str) -> bool {
             on("sites:setSsl", r#"Unknown SSL mode: "(?:off|none|disabled)" \(local or letsencrypt\)"#),
             // A typed hostname with a character none may have.
             on("sites:setDomain|set_site_domain", r"Invalid hostname: [^\n]+\. A hostname has only letters, digits and dashes between its dots[^\n]*\."),
+            // lan::port_problem: a LAN port another site already has. The answer names that site.
+            on("sites:setLanPort|set_site_lan_port", r#"Port \d+ is already the LAN port of site "[^"\n]+"\."#),
             // npm can't replace a pnpm/yarn in use.
             on("node:pmInstall", r"(?s:.+)\nnpm couldn't replace the installed (?:pnpm|yarn), usually because a program still uses it\. [^\n]+"),
             // The project's own code failing under artisan while EnvKit prepares it: a TypeError
@@ -1346,6 +1348,22 @@ then something broke"));
         ] {
             assert!(!e(ch, m), "{ch}: {m}");
         }
+    }
+
+    #[test]
+    fn a_lan_port_another_site_has_is_benign() {
+        use crate::settings::config::{Config, Site};
+        // A real message, with another site name.
+        let reported = r#"Error occurred in handler for 'envkit:sites:setLanPort': Error: Port 8082 is already the LAN port of site "shop"."#;
+        assert!(is_benign(reported));
+        assert!(is_benign(&reported.replace("sites:setLanPort", "set_site_lan_port")));
+        // The filter follows the app's own answer.
+        let shop = Site { name: "shop".into(), lan_ports: vec![8082], ..Default::default() };
+        let cfg = Config { lan_access: true, sites: vec![shop], ..Default::default() };
+        assert!(reported.ends_with(&crate::settings::lan::port_problem(8082, &cfg, "blog", false, false).unwrap()));
+        // The same words from another operation, and anything after them, still report.
+        assert!(!is_benign(&reported.replace("sites:setLanPort", "sites:add")));
+        assert!(!is_benign(&format!("{reported} nginx exited while starting")));
     }
 
     #[test]
