@@ -1425,7 +1425,7 @@ then something broke"));
     fn a_laravel_too_old_for_composer_2_is_benign_with_its_next_step() {
         let artisan = "In PackageManifest.php line 131:\r\n                         \r\n  Undefined index: name";
         let said = crate::sites::laravel_setup::step_error(artisan.into());
-        for step in ["php artisan migrate", "php artisan key:generate", "composer install"] {
+        for step in ["php artisan migrate", "php artisan key:generate", "php artisan storage:link", "composer install"] {
             let ipc = format!("Error occurred in handler for 'envkit:sites:laravelPrepare': Error: {step} failed: ");
             assert!(!is_benign(&format!("{ipc}{artisan}")), "without its next step");
             assert!(is_benign(&format!("{ipc}{said}")), "{step}");

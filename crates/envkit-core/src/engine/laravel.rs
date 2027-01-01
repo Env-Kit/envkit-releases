@@ -691,7 +691,9 @@ impl Engine {
             // A failed link (e.g. no symlink right on Windows) never undoes a prepared app.
             match self.artisan_on(app, php.as_deref(), &["storage:link", "--no-interaction"]).await {
                 Ok(_) => done.push(step::STORAGE),
-                Err(e) => self.step(step::STORAGE, &format!("storage:link did not run: {}", ls::step_error(e))),
+                // No artisan command of this Laravel starts: the app isn't prepared.
+                Err(e) if ls::package_list_unreadable(&e) => return Err(at(step::STORAGE, e)),
+                Err(e) => self.step(step::STORAGE, &format!("storage:link did not run: {e}")),
             }
         }
         if let Err(e) = self.ensure_serving().await {
