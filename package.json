@@ -43,7 +43,7 @@
     "lottie-web": "5.13.0",
     "motion": "^12.40.0",
     "ogl": "^1.0.11",
-    "qrcode-generator": "1.4.4",
+    "qrcode-generator": "2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.4",
