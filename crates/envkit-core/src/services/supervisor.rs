@@ -1759,10 +1759,12 @@ impl OwnLog {
     }
 
     /// `file` from its end on. None when its length can't be told: an earlier run's lines would
-    /// pass for this start's.
+    /// pass for this start's. None too for anything but a regular file: opening a named pipe waits
+    /// for its other end, and the failed start with it.
     fn at_end(file: PathBuf) -> Option<OwnLog> {
         let from = match std::fs::metadata(&file) {
-            Ok(m) => m.len(),
+            Ok(m) if m.is_file() => m.len(),
+            Ok(_) => return None,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
             Err(_) => return None,
         };
@@ -2604,6 +2606,8 @@ mod ready_tests {
         assert_eq!(from(tmp.path().join("none.log")), Some(0), "httpd makes it");
         // A name no system takes: an error that isn't "not found".
         assert_eq!(from(tmp.path().join("a\0b")), None);
+        // Not a regular file (a named pipe would hold the start).
+        assert_eq!(from(tmp.path().to_path_buf()), None);
     }
 
     /// Apache keeps what it says after reading its config in its own error log: "apache did not
