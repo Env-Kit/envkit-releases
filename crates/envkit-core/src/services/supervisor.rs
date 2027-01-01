@@ -1060,6 +1060,7 @@ impl Worker {
         *self.log.guard() = Some((spec.log_file.clone(), append));
         let log_start = log.metadata().map(|m| m.len()).unwrap_or(0);
         self.log_from = log_start;
+        let own_log = OwnLog::of(&spec);
         let log2 = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = match restricted_launcher(&spec) {
             Some(launcher) => {
@@ -1109,7 +1110,7 @@ impl Worker {
                     let r = Running { child, pid, spec, recovering: false };
                     self.reap_group(&r, false);
                     let crash = crate::os::crash_report::after_crash(&status, &r.spec.program, pid, spawned).await;
-                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, log_tail_from(&r.spec.log_file, log_start, 5)).into());
+                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, start_tail(&r.spec.log_file, log_start, own_log.as_ref())).into());
                 }
                 _ = tokio::time::sleep(Duration::from_millis(500)) => {}
             }
@@ -1145,7 +1146,7 @@ impl Worker {
                     let r = Running { child, pid, spec, recovering: false };
                     self.reap_group(&r, false);
                     let crash = crate::os::crash_report::after_crash(&status, &r.spec.program, pid, spawned).await;
-                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, log_tail_from(&r.spec.log_file, log_start, 5)).into());
+                    return Err(format!("{} exited while starting ({how}){}{crash}", r.spec.id, start_tail(&r.spec.log_file, log_start, own_log.as_ref())).into());
                 }
                 Waited::Cmd(None) => {
                     self.stop(Running { child, pid, spec, recovering: false }).await;
@@ -1237,7 +1238,7 @@ impl Worker {
             if waited_for > limit || quiet {
                 let id = spec.id.clone();
                 let port = spec.ready_port;
-                let tail = log_tail_from(&spec.log_file, log_start, 5);
+                let tail = start_tail(&spec.log_file, log_start, own_log.as_ref());
                 let elsewhere = if spec.ready_wait == crate::settings::manifest::ReadyWait::DevServer { dev_server_elsewhere(&spec.log_file, log_start, port) } else { None };
                 let r = Running { child, pid, spec, recovering: false };
                 if database {
@@ -1737,6 +1738,36 @@ fn dev_server_elsewhere(log: &std::path::Path, from: u64, port: u16) -> Option<u
 /// THIS start printed, not an earlier run's lines from the same (appended) log.
 fn log_tail_from(path: &std::path::Path, from: u64, lines: usize) -> String {
     read_tail(path, from, lines, 200)
+}
+
+/// A log the server writes itself, next to the one EnvKit opens for its output, and where this
+/// start's part of it begins. Only Apache has one: once it has read its config it says nothing on
+/// stderr any more, so a start that then failed gave no reason.
+struct OwnLog {
+    file: PathBuf,
+    from: u64,
+}
+
+impl OwnLog {
+    fn of(spec: &LaunchSpec) -> Option<OwnLog> {
+        if spec.id != "apache" {
+            return None;
+        }
+        let file = crate::services::apache::error_log(&crate::settings::manifest::install_root(&spec.program))?;
+        let from = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+        Some(OwnLog { file, from })
+    }
+}
+
+/// [`log_tail_from`] of a failed start, with what the server wrote into its own log.
+fn start_tail(log: &std::path::Path, from: u64, own: Option<&OwnLog>) -> String {
+    let tail = log_tail_from(log, from, 5);
+    let said = own.map(|o| crate::services::apache::error_log_since(&o.file, o.from, 5)).unwrap_or_default().join(" | ");
+    match (tail.is_empty(), said.is_empty()) {
+        (_, true) => tail,
+        (true, false) => format!(": {said}"),
+        (false, false) => format!("{tail} | {said}"),
+    }
 }
 
 /// `reach`: how many lines back a log of JSON lines, or MySQL's, is searched for its errors.
@@ -2547,6 +2578,39 @@ mod ready_tests {
             assert_eq!(f.sup.status("svc").unwrap().reason, None, "the note is gone once it runs");
             f.sup.stop("svc").await.unwrap();
         }
+    }
+
+    /// Apache keeps what it says after reading its config in its own error log: "apache did not
+    /// accept connections on port 80 within 15s" came without any reason.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_apache_that_never_listens_says_what_its_error_log_got() {
+        let port = free_port();
+        let f = fixture_with(tuning(2_000, 2_000, 2_000, 2_000), |dir| {
+            let root = dir.join("Apache24");
+            for d in ["bin", "conf", "logs"] {
+                std::fs::create_dir_all(root.join(d)).unwrap();
+            }
+            std::fs::write(root.join("conf/httpd.conf"), "ErrorLog \"logs/error.log\"\n").unwrap();
+            std::fs::write(root.join("logs/error.log"), "[Thu Jan 01 09:00:00.000001 2026] [core:error] [pid 1:tid 2] AH00001: an earlier run\n").unwrap();
+            let mut spec = spec(dir, "silent", port, ReadyWait::Service, false);
+            let httpd = root.join("bin").join(if cfg!(windows) { "httpd.exe" } else { "httpd" });
+            if std::fs::hard_link(&spec.program, &httpd).is_err() {
+                std::fs::copy(&spec.program, &httpd).unwrap();
+            }
+            (spec.id, spec.program) = ("apache".into(), httpd);
+            Arc::new(move || Ok(spec.clone()))
+        });
+        let log = f._dir.path().join("Apache24/logs/error.log");
+        let writes = async {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let mut file = OpenOptions::new().append(true).open(&log).unwrap();
+            std::io::Write::write_all(&mut file, b"[Fri Jan 01 10:00:00.000001 2027] [mpm_winnt:notice] [pid 3:tid 4] AH00428: Parent: child process 5 exited with status 3221225477 -- Restarting.\n").unwrap();
+        };
+        let (s, ()) = tokio::join!(f.sup.start("svc"), writes);
+        let reason = s.unwrap().reason.unwrap_or_default();
+        assert!(reason.contains(&format!("apache did not accept connections on port {port} within")), "{reason}");
+        assert!(reason.ends_with(" AH00428: Parent: child process 5 exited with status 3221225477 -- Restarting."), "{reason}");
+        assert!(!reason.contains("an earlier run") && !reason.contains("mpm_winnt"), "{reason}");
     }
 
     /// A Next.js site whose own script picks the port was "Ready in
