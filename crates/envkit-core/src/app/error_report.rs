@@ -148,7 +148,8 @@ fn apache_custom_file_refusal(text: &str) -> bool {
 }
 
 /// A web server switch or a port save that failed only because the user's own program (or Windows)
-/// has the port: the reason itself is skipped, and behind these two sentences it was reported.
+/// has the port, or because the user pressed Stop all meanwhile: the reason itself is skipped, and
+/// behind these two sentences it was reported.
 /// Any other reason next to it still reports, and so does a switch that couldn't go back.
 fn port_held_benign(text: &str) -> bool {
     static R: OnceLock<Option<[regex::Regex; 2]>> = OnceLock::new();
@@ -156,7 +157,7 @@ fn port_held_benign(text: &str) -> bool {
         let p = r"^(?:Error occurred in handler for '[^'\n]*': Error: )?";
         Some([
             regex::Regex::new(&format!(r"{p}(?:[^\n:]+ didn't start, so the web server stays [^\n:]+: |The ports are saved, but not every service came back on them:\n\n)")).ok()?,
-            regex::Regex::new(r"^(?:[^\n:]+ didn't start on port [\d, ]+: )?port \d+ is in use by (?:another program\. |Windows itself \(the System process, PID 4: |pid [^\n]+, which is not part of EnvKit\. )[^\n]*$").ok()?,
+            regex::Regex::new(r"^(?:[^\n:]+ didn't start on port [\d, ]+: )?(?:port \d+ is in use by (?:another program\. |Windows itself \(the System process, PID 4: |pid [^\n]+, which is not part of EnvKit\. )[^\n]*|[\w.-]+ was not started: everything was stopped \(Stop all\) while the others were starting\.)$").ok()?,
         ])
     }) else {
         return false;
@@ -258,8 +259,8 @@ fn shown_answer_benign(text: &str) -> bool {
             format!(r"{p}No Node\.js runtime found\. Install one in Services → Node\.js first\.$"),
             // A typed custom version with no release upstream (Bun 1.4.9).
             format!(r"{p}[^\n]+: [\w.-]+/[\w.-]+ has no release [^\s]+ on GitHub$"),
-            // A start refused because EnvKit is quitting.
-            format!(r"{p}[\w.-]+ was not started: EnvKit is quitting\.$"),
+            // A start refused because EnvKit is quitting, or because the user pressed Stop all.
+            format!(r"{p}[\w.-]+ was not started: (?:EnvKit is quitting|everything was stopped \(Stop all\) while the others were starting)\.$"),
             // db::pg_role_message: another PostgreSQL on the port, or a data folder another tool made.
             // EnvKit's own cluster always has the role; the Databases page says what to do. An
             // export, import, snapshot or ER diagram puts its own words in front.
@@ -1168,6 +1169,17 @@ exit status 1";
                 assert!(is_benign(&format!("Error occurred in handler for 'envkit:sites:{op}': Error: Git failed: {said}")), "{said}");
             }
         }
+    }
+
+    #[test]
+    fn a_start_ended_by_stop_all_is_benign() {
+        // A real message: Stop all pressed while the web server was being switched.
+        let why = "apache was not started: everything was stopped (Stop all) while the others were starting.";
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:services:setWebServer': Error: Apache didn't start, so the web server stays Nginx: {why}")));
+        assert!(is_benign(&format!("Error occurred in handler for 'envkit:services:start': Error: {why}")));
+        // Another reason next to it, and a switch that couldn't go back, still report.
+        assert!(!is_benign(&format!("Error occurred in handler for 'envkit:ports:set': Error: The ports are saved, but not every service came back on them:\n\n{why}\n\nmysql exited while starting (exit code: 1)")));
+        assert!(!is_benign(&format!("Error occurred in handler for 'envkit:services:setWebServer': Error: Apache didn't start: {why} — and going back to Nginx failed too, so no web server may be running: nginx exited while starting")));
     }
 
     #[test]
