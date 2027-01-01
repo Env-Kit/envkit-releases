@@ -83,7 +83,7 @@ url = "2"
 # The Servers section's SSH client (ssh/): one pure-Rust connection carries the terminal, the SFTP
 # panel and the folder probe. `ring` (already in the tree) instead of the default aws-lc-rs, which
 # needs cmake/NASM on Windows. Pinned exact: russh changes its API between minors.
-russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "rsa", "flate2"] }
 russh-sftp = "=4.0.0"
 libunftp = { version = "0.27.2", default-features = false, features = ["ring"] }
 # Files → FTP / FTPS connections (vfs/ftp.rs): tokio + rustls with ring (no native-tls, no aws-lc).
