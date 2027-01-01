@@ -31,7 +31,7 @@ flate2 = "1"
 tar = "0.4"
 # .tar.xz archives (the mirrored macOS Rust toolchain): a streaming pure-Rust decoder (no liblzma
 # to build; lzma-rs decoded a whole block in memory).
-lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz", "optimization"] }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_JobObjects",
