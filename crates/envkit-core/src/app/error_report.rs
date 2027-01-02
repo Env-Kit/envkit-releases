@@ -364,6 +364,10 @@ fn caller_input_benign(text: &str) -> bool {
             on("sites:setDomain|set_site_domain", r"Invalid hostname: [^\n]+\. A hostname has only letters, digits and dashes between its dots[^\n]*\."),
             // npm can't replace a pnpm/yarn in use.
             on("node:pmInstall", r"(?s:.+)\nnpm couldn't replace the installed (?:pnpm|yarn), usually because a program still uses it\. [^\n]+"),
+            // admin_ui::admin_ui_hosts: pgAdmin or mongo-express started, and the user said no to the
+            // administrator prompt for its name. The answer has the address that works without it.
+            // Any other failure to write the hosts file still pages.
+            on("adminUi:(?:setPgAdmin|setMongoExpress)", r"[^\n]+ is running \(http://127\.0\.0\.1:\d+/\), but [^\n]+ couldn't be added to (?:the hosts file|/etc/hosts): the administrator prompt was cancelled\. The browser can't find [^\n]+ until (?:the hosts file|/etc/hosts) maps it to 127\.0\.0\.1\."),
             // The project's own code failing under artisan while EnvKit prepares it: a TypeError
             // thrown in its app/, a migration that ends its own transaction.
             r"^Error occurred in handler for 'envkit:sites:laravelPrepare': Error: php artisan [\w:-]+ failed: TypeError\b(?s:.)*?\n\s+at (?:app|database|routes|config)[\\/][^\n]+\.php:\d+".to_string(),
@@ -1257,6 +1261,16 @@ then something broke"));
         assert!(is_benign("Error occurred in handler for 'envkit:adminUi:setPgAdmin': Error: pgAdmin failed to start:\nPostgreSQL is turned off in Settings → Services; turn it on to use its web UI."));
         assert!(is_benign(&format!("Error occurred in handler for 'envkit:adminUi:setMongoExpress': Error: {}", crate::services::admin_ui::admin_ui_db_off_message("MongoDB"))));
         assert!(!is_benign("Error occurred in handler for 'envkit:adminUi:setPgAdmin': Error: pgAdmin failed to start:\npgadmin: exited with code 1"));
+    }
+
+    #[test]
+    fn a_declined_prompt_for_an_admin_uis_name_is_not_reported() {
+        let windows = "Error occurred in handler for 'envkit:adminUi:setPgAdmin': Error: pgAdmin is running (http://127.0.0.1:8200/), but pgadmin.test couldn't be added to the hosts file: the administrator prompt was cancelled. The browser can't find pgadmin.test until the hosts file maps it to 127.0.0.1.";
+        assert!(is_benign(windows));
+        assert!(is_benign("Error occurred in handler for 'envkit:adminUi:setMongoExpress': Error: mongo-express is running (http://127.0.0.1:8201/), but mongo.test couldn't be added to /etc/hosts: the administrator prompt was cancelled. The browser can't find mongo.test until /etc/hosts maps it to 127.0.0.1."));
+        // The hosts file failing by itself, and a web server that failed in the same call, are EnvKit's.
+        assert!(!is_benign(&windows.replace("the administrator prompt was cancelled", "could not start the elevated helper (error 1920)")));
+        assert!(!is_benign(&windows.replace("Error: pgAdmin is", "Error: nginx failed to start: exited with code 1\n\npgAdmin is")));
     }
 
     #[test]
