@@ -566,20 +566,32 @@ pub fn machine_leftovers_report(data: &DataDir, keep: &[String]) -> Value {
 /// Removes `entries` (each one of [`machine_leftovers`], as written) from the system Path through
 /// the elevated helper: one administrator prompt, and the helper re-checks every entry as
 /// EnvKit's before it writes. With the test redirect the `machine.path` file is edited instead.
+/// An entry of EnvKit's that is no longer there (removed in another window or by hand since the
+/// list was read) is left out: what was asked is already so. Returns what this call removed.
 pub fn clean_machine_leftovers(data: &DataDir, entries: &[String], keep: &[String]) -> Result<Vec<String>, String> {
     if entries.is_empty() {
         return Err("Nothing to remove.".into());
     }
+    let Some(raw) = read_machine_raw() else {
+        return Err(if cfg!(windows) { "The system Path could not be read; nothing was changed." } else { "The system Path is a Windows setting." }.into());
+    };
     let current = machine_leftovers(data, keep);
-    if let Some(bad) = entries.iter().find(|e| !current.iter().any(|c| c == e.trim())) {
-        return Err(format!("{bad} is not one of EnvKit's old entries in the system Path; nothing was changed."));
-    }
-    let wanted: Vec<String> = entries.iter().map(|e| e.trim().to_string()).collect();
     let (roots, installs) = classic_owner_dirs(data);
+    let owners = machine_owners(&roots, &installs);
+    let gone = |e: &str| !raw.split(';').any(|s| s.trim() == e) && owners.owns(e, &env_lookup);
+    let mut wanted: Vec<String> = vec![];
+    for e in entries.iter().map(|e| e.trim()) {
+        if current.iter().any(|c| c == e) {
+            wanted.push(e.to_string());
+        } else if !gone(e) {
+            return Err(format!("{e} is not one of EnvKit's old entries in the system Path; nothing was changed."));
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(vec![]);
+    }
     if let Some(dir) = redirect() {
         let file = scope_file(&dir, "machine");
-        let raw = std::fs::read_to_string(&file).unwrap_or_default();
-        let owners = machine_owners(&roots, &installs);
         return match envkit_helper::machine_path::plan_removal(&raw, &wanted, &owners, &env_lookup).map_err(|e| e.to_string())? {
             None => Ok(vec![]),
             Some((next, removed)) => {

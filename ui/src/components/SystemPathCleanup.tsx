@@ -16,6 +16,8 @@ import { Button, Callout, Checkbox, NewDot } from '@/components/ui/primitives';
  */
 export const SYSTEM_PATH_FEATURE_ID = 'feat-env-system-path-cleanup';
 const CHECK_EVENT = 'envkit:system-path-check';
+/** After a cleanup, with the lines that are left: the list on the Tools page follows the dialog. */
+const CLEANED_EVENT = 'envkit:system-path-cleaned';
 
 type Leftover = { entry: string; path: string; exists: boolean };
 
@@ -61,8 +63,10 @@ export function SystemPathCleanupPanel({
     setBusy(true);
     try {
       const r = await envkit.env.cleanMachinePath(chosen);
-      toast.success(t('settings.environment.systemPath.cleaned', { n: r.removed.length }));
+      // None removed: the lines were gone already, and the list now shows what is left.
+      if (r.removed.length > 0) toast.success(t('settings.environment.systemPath.cleaned', { n: r.removed.length }));
       onDone(r.entries);
+      window.dispatchEvent(new CustomEvent<Leftover[]>(CLEANED_EVENT, { detail: r.entries }));
     } catch (err) {
       toast.error(t('settings.environment.systemPath.failed', { reason: err instanceof Error ? err.message : String(err) }));
     } finally {
@@ -131,10 +135,14 @@ export function SystemPathCleanupSection() {
       if (!cancelled) setEntries(e);
     });
     const onCheck = () => void loadLeftovers().then(setEntries);
+    // The cleanup's own answer, not a second read: one that failed would look like an empty list.
+    const onCleaned = (e: Event) => setEntries((e as CustomEvent<Leftover[]>).detail);
     window.addEventListener(CHECK_EVENT, onCheck);
+    window.addEventListener(CLEANED_EVENT, onCleaned);
     return () => {
       cancelled = true;
       window.removeEventListener(CHECK_EVENT, onCheck);
+      window.removeEventListener(CLEANED_EVENT, onCleaned);
     };
   }, []);
   if (entries.length === 0) return null;
