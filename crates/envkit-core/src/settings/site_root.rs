@@ -67,6 +67,39 @@ fn in_tree(p: &[String], tree: &[String]) -> bool {
     p.starts_with(tree) && !on_disk
 }
 
+/// How many folders below `/run/media` a real path is; None outside it.
+fn below_run_media(p: &[String]) -> Option<usize> {
+    match p {
+        [_, run, media, rest @ ..] if run == "run" && media == "media" => Some(rest.len()),
+        _ => None,
+    }
+}
+
+/// Whether another disk begins at `dir`. Unknown (no such folder) is no.
+#[cfg(unix)]
+fn is_mount(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+    dir.parent().is_some_and(|up| matches!((dev(dir), dev(up)), (Some(a), Some(b)) if a != b))
+}
+
+#[cfg(not(unix))]
+fn is_mount(_: &Path) -> bool {
+    false
+}
+
+/// A whole disk in `/run/media`: its folders can be deleted, the disk can't.
+pub fn is_disk(dir: &Path) -> bool {
+    let dir = real(dir);
+    matches!(below_run_media(&parts(&dir)), Some(1 | 2)) && is_mount(&dir)
+}
+
+/// `/run/media/<user>`, whose folders are disks and not projects. `/run/media/<disk>` is a disk.
+pub fn holds_disks(dir: &Path) -> bool {
+    let dir = real(dir);
+    below_run_media(&parts(&dir)) == Some(1) && !is_mount(&dir)
+}
+
 /// One of the system's folders, or in one of those that belong to it whole.
 pub fn is_system(dir: &Path, home: &Path) -> bool {
     let p = parts(&real(dir));
@@ -321,6 +354,23 @@ mod tests {
         for dir in ["/run", "/run/media", "/run/media/me", "/run/user/1000/shop", "/run/systemd/media/me/shop"] {
             assert!(rule.refusal(Path::new(dir)).is_some(), "{dir} was taken");
             assert!(is_system(Path::new(dir), &home), "{dir}");
+        }
+    }
+
+    #[test]
+    fn the_folder_of_a_users_disks_is_told_from_a_disk() {
+        for (dir, below) in [("/run/media", Some(0)), ("/run/media/me", Some(1)), ("/run/media/me/Backup", Some(2)), ("/run/user/1000", None), ("/media/me/Backup", None)] {
+            assert_eq!(below_run_media(&parts(Path::new(dir))), below, "{dir}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        assert!(!is_mount(&t.path().join("none")) && !is_disk(t.path()) && !holds_disks(t.path()));
+        #[cfg(unix)]
+        {
+            std::fs::create_dir(t.path().join("shop")).unwrap();
+            assert!(!is_mount(&t.path().join("shop")));
+            assert!(is_mount(Path::new("/dev")));
+            assert!(holds_disks(Path::new("/run/media/envkit-none")));
+            assert!(!holds_disks(Path::new("/run/media/envkit-none/Backup")));
         }
     }
 
