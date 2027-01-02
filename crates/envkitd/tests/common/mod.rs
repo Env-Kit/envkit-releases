@@ -5889,7 +5889,15 @@ async fn groupc_env_round() {
         assert_eq!(r["removed"], json!([classic[0], classic[2]]), "{r}");
         assert_eq!(r["entries"].as_array().unwrap().len(), 3, "{r}");
         assert_eq!(std::fs::read_to_string(target.join("machine.path")).unwrap(), format!("{};{};{};{};{};{};{};{}", foreign[0], classic[1], foreign[1], foreign[2], classic[3], foreign[3], classic[4], foreign[4]));
-        let r = call("env.cleanMachinePath", json!({ "entries": [classic[1], classic[3], classic[4]] })).await;
+        // A list read before that cleanup still has the first entry: it is gone already, which is
+        // no failure, and the answer has what is left. Next to a foreign entry the lot is refused.
+        let before = std::fs::read_to_string(target.join("machine.path")).unwrap();
+        let r = call("env.cleanMachinePath", json!({ "entries": [classic[0]] })).await;
+        assert_eq!((r["removed"].clone(), r["entries"].as_array().unwrap().len()), (json!([]), 3), "{r}");
+        assert!(fails("env.cleanMachinePath", json!({ "entries": [classic[0], foreign[1]] })).await.contains("nothing was changed"));
+        assert!(fails("env.cleanMachinePath", json!({ "entries": [r"C:\Tools\gone"] })).await.contains("nothing was changed"), "never EnvKit's, and not there");
+        assert_eq!(std::fs::read_to_string(target.join("machine.path")).unwrap(), before);
+        let r = call("env.cleanMachinePath", json!({ "entries": [classic[0], classic[1], classic[3], classic[4]] })).await;
         assert_eq!((r["removed"].as_array().unwrap().len(), r["entries"].clone()), (3, json!([])), "{r}");
         assert_eq!(std::fs::read_to_string(target.join("machine.path")).unwrap(), foreign.join(";"));
     } else {

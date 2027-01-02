@@ -16,6 +16,8 @@ import { Button, Callout, Checkbox, NewDot } from '@/components/ui/primitives';
  */
 export const SYSTEM_PATH_FEATURE_ID = 'feat-env-system-path-cleanup';
 const CHECK_EVENT = 'envkit:system-path-check';
+/** After a cleanup: the list on the Tools page reads the System Path again when the dialog did it. */
+const CLEANED_EVENT = 'envkit:system-path-cleaned';
 
 type Leftover = { entry: string; path: string; exists: boolean };
 
@@ -61,8 +63,10 @@ export function SystemPathCleanupPanel({
     setBusy(true);
     try {
       const r = await envkit.env.cleanMachinePath(chosen);
-      toast.success(t('settings.environment.systemPath.cleaned', { n: r.removed.length }));
+      // None removed: the lines were gone already, and the list now shows what is left.
+      if (r.removed.length > 0) toast.success(t('settings.environment.systemPath.cleaned', { n: r.removed.length }));
       onDone(r.entries);
+      window.dispatchEvent(new CustomEvent(CLEANED_EVENT));
     } catch (err) {
       toast.error(t('settings.environment.systemPath.failed', { reason: err instanceof Error ? err.message : String(err) }));
     } finally {
@@ -132,9 +136,11 @@ export function SystemPathCleanupSection() {
     });
     const onCheck = () => void loadLeftovers().then(setEntries);
     window.addEventListener(CHECK_EVENT, onCheck);
+    window.addEventListener(CLEANED_EVENT, onCheck);
     return () => {
       cancelled = true;
       window.removeEventListener(CHECK_EVENT, onCheck);
+      window.removeEventListener(CLEANED_EVENT, onCheck);
     };
   }, []);
   if (entries.length === 0) return null;
