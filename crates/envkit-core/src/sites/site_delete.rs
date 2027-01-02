@@ -21,7 +21,7 @@ pub fn root_blocker(root: &Path, protected: &[PathBuf], home: Option<&Path>) -> 
         return Some("empty");
     }
     let resolved = std::path::absolute(text.trim()).unwrap_or_else(|_| root.to_path_buf());
-    if resolved.parent().is_none() {
+    if resolved.parent().is_none() || crate::settings::site_root::is_disk(&resolved) {
         return Some("filesystem-root");
     }
     if home.is_some_and(|h| !h.as_os_str().is_empty() && same_or_nested(h, &resolved)) {

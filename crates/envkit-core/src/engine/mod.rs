@@ -14140,9 +14140,10 @@ impl Engine {
 
     /// A folder whose folders can't be sites is no projects folder.
     fn refuse_projects_folder(&self, dir: &Path) -> Result<(), String> {
-        crate::settings::site_root::Rule::new(self.data.root()).refusal(&dir.join("new-site")).map_or(Ok(()), |_| {
-            Err(format!("{} belongs to EnvKit's data folder or to the system, so projects can't be kept there. Choose another folder in Settings.", dir.display()))
-        })
+        if crate::settings::site_root::holds_disks(dir) || crate::settings::site_root::Rule::new(self.data.root()).refusal(&dir.join("new-site")).is_some() {
+            return Err(format!("{} belongs to EnvKit's data folder or to the system, so projects can't be kept there. Choose another folder in Settings.", dir.display()));
+        }
+        Ok(())
     }
 
     /// The primary projects folder and the extra parked roots, normalized (listProjectRoots).

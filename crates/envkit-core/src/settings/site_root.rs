@@ -22,7 +22,7 @@ const OWN: &[&str] = &[
 /// EnvKit's too, but the user's sites can be in them.
 const HOLD_SITES: &[&str] = &["proxy-sites", "tomcat"];
 
-/// Refused with everything in them.
+/// Refused with everything in them, except the disks in `/run/media` ([`in_tree`]).
 #[cfg(not(windows))]
 const SYSTEM_TREES: &[&str] = &["/etc", "/private/etc", "/proc", "/sys", "/dev", "/boot", "/run", "/bin", "/sbin", "/lib", "/lib64", "/usr/bin", "/usr/sbin", "/usr/lib", "/System", "/root"];
 /// Refused themselves; a project in them is fine (`/var/www/shop`, `/opt/shop`).
@@ -59,11 +59,57 @@ fn parts(p: &Path) -> Vec<String> {
     p.components().map(|c| c.as_os_str().to_string_lossy()).map(|s| if cfg!(any(windows, target_os = "macos")) { s.to_lowercase() } else { s.into_owned() }).collect()
 }
 
+/// Whether `p` is the system's folder `tree` or lies in it. Linux desktops mount the user's other disks
+/// in `/run/media/<user>/<disk>` (some in `/run/media/<disk>`): what is in there is the user's, though
+/// the rest of `/run` is the system's.
+fn in_tree(p: &[String], tree: &[String]) -> bool {
+    let on_disk = matches!(tree, [_, run] if run == "run") && matches!(p, [_, _, media, _, _, ..] if media == "media");
+    p.starts_with(tree) && !on_disk
+}
+
+/// How many folders below `/run/media` a real path is; None outside it.
+fn below_run_media(p: &[String]) -> Option<usize> {
+    match p {
+        [_, run, media, rest @ ..] if run == "run" && media == "media" => Some(rest.len()),
+        _ => None,
+    }
+}
+
+/// Whether another disk begins at `dir`; None when that can't be read. A missing folder is no disk.
+#[cfg(unix)]
+fn is_mount(dir: &Path) -> Option<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(up) = dir.parent() else { return Some(false) };
+    match (std::fs::metadata(dir), std::fs::metadata(up)) {
+        (Ok(a), Ok(b)) => Some(a.dev() != b.dev()),
+        (Err(e), _) | (_, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_mount(_: &Path) -> Option<bool> {
+    Some(false)
+}
+
+/// A whole disk in `/run/media`, or a folder there that may be one: its folders can be deleted, the
+/// disk can't.
+pub fn is_disk(dir: &Path) -> bool {
+    let dir = real(dir);
+    matches!(below_run_media(&parts(&dir)), Some(1 | 2)) && is_mount(&dir) != Some(false)
+}
+
+/// `/run/media/<user>`, whose folders are disks and not projects. `/run/media/<disk>` is a disk.
+pub fn holds_disks(dir: &Path) -> bool {
+    let dir = real(dir);
+    below_run_media(&parts(&dir)) == Some(1) && is_mount(&dir) != Some(true)
+}
+
 /// One of the system's folders, or in one of those that belong to it whole.
 pub fn is_system(dir: &Path, home: &Path) -> bool {
     let p = parts(&real(dir));
     let (trees, only) = system_folders(home);
-    only.iter().any(|d| parts(&real(d)) == p) || trees.iter().any(|d| p.starts_with(&parts(&real(d))))
+    only.iter().any(|d| parts(&real(d)) == p) || trees.iter().any(|d| in_tree(&p, &parts(&real(d))))
 }
 
 /// The rule for one data folder; the folders it compares with are resolved once.
@@ -149,7 +195,7 @@ impl Rule {
         if self.home.starts_with(&p) {
             return why("is your user folder or contains it. Everything in it could be read at the site's address, so it can't be a site.".into());
         }
-        if self.only.contains(&p) || self.trees.iter().any(|t| p.starts_with(t)) {
+        if self.only.contains(&p) || self.trees.iter().any(|t| in_tree(&p, t)) {
             return why("is a system folder, so it can't be a site.".into());
         }
         None
@@ -298,6 +344,52 @@ mod tests {
         for dir in ["/var/www/shop", "/srv/shop", "/opt/shop"] {
             assert_eq!(rule.refusal(Path::new(dir)), None, "{dir}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_on_a_disk_in_run_media_is_taken() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, home) = folders(t.path());
+        let rule = Rule::with_home(&data, &home);
+        for dir in ["/run/media/me/Backup/projects/herd/shop", "/run/media/me/Backup/projects/herd", "/run/media/me/Backup", "/run/media/disk/shop"] {
+            assert_eq!(rule.refusal(Path::new(dir)), None, "{dir}");
+            assert!(!is_system(Path::new(dir), &home), "{dir}");
+        }
+        for dir in ["/run", "/run/media", "/run/media/me", "/run/user/1000/shop", "/run/systemd/media/me/shop"] {
+            assert!(rule.refusal(Path::new(dir)).is_some(), "{dir} was taken");
+            assert!(is_system(Path::new(dir), &home), "{dir}");
+        }
+    }
+
+    #[test]
+    fn the_folder_of_a_users_disks_is_told_from_a_disk() {
+        for (dir, below) in [("/run/media", Some(0)), ("/run/media/me", Some(1)), ("/run/media/me/Backup", Some(2)), ("/run/user/1000", None), ("/media/me/Backup", None)] {
+            assert_eq!(below_run_media(&parts(Path::new(dir))), below, "{dir}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        assert!(is_mount(&t.path().join("none")) == Some(false) && !is_disk(t.path()) && !holds_disks(t.path()));
+        #[cfg(unix)]
+        {
+            std::fs::create_dir(t.path().join("shop")).unwrap();
+            assert_eq!(is_mount(&t.path().join("shop")), Some(false));
+            assert_eq!(is_mount(Path::new("/dev")), Some(true));
+            std::fs::write(t.path().join("file"), "").unwrap();
+            assert_eq!(is_mount(&t.path().join("file").join("x")), None, "what can't be read is not known");
+            assert!(holds_disks(Path::new("/run/media/envkit-none")));
+            assert!(!holds_disks(Path::new("/run/media/envkit-none/Backup")));
+        }
+    }
+
+    #[test]
+    fn only_the_disks_in_run_media_are_not_the_systems() {
+        let is = |dir: &str, tree: &str| in_tree(&parts(Path::new(dir)), &parts(Path::new(tree)));
+        assert!(!is("/run/media/me/Backup/projects/herd/shop", "/run"));
+        for dir in ["/run", "/run/media", "/run/media/me", "/run/user/1000/shop"] {
+            assert!(is(dir, "/run"), "{dir}");
+        }
+        assert!(is("/run/media/me/Backup/.ssh/keys", "/run/media/me/Backup/.ssh"), "a home folder on such a disk keeps its own");
+        assert!(is("/etc/media/me/disk", "/etc"));
     }
 
     #[test]
