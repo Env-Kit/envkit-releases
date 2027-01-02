@@ -22,6 +22,7 @@ pub mod php_prepend;
 pub mod redis_data;
 pub mod typesense;
 pub mod valkey;
+pub mod vite_hot;
 pub mod mercure;
 pub mod rustfs;
 pub mod opensearch;
