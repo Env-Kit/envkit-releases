@@ -75,29 +75,34 @@ fn below_run_media(p: &[String]) -> Option<usize> {
     }
 }
 
-/// Whether another disk begins at `dir`. Unknown (no such folder) is no.
+/// Whether another disk begins at `dir`; None when that can't be read. A missing folder is no disk.
 #[cfg(unix)]
-fn is_mount(dir: &Path) -> bool {
+fn is_mount(dir: &Path) -> Option<bool> {
     use std::os::unix::fs::MetadataExt;
-    let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
-    dir.parent().is_some_and(|up| matches!((dev(dir), dev(up)), (Some(a), Some(b)) if a != b))
+    let Some(up) = dir.parent() else { return Some(false) };
+    match (std::fs::metadata(dir), std::fs::metadata(up)) {
+        (Ok(a), Ok(b)) => Some(a.dev() != b.dev()),
+        (Err(e), _) | (_, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        _ => None,
+    }
 }
 
 #[cfg(not(unix))]
-fn is_mount(_: &Path) -> bool {
-    false
+fn is_mount(_: &Path) -> Option<bool> {
+    Some(false)
 }
 
-/// A whole disk in `/run/media`: its folders can be deleted, the disk can't.
+/// A whole disk in `/run/media`, or a folder there that may be one: its folders can be deleted, the
+/// disk can't.
 pub fn is_disk(dir: &Path) -> bool {
     let dir = real(dir);
-    matches!(below_run_media(&parts(&dir)), Some(1 | 2)) && is_mount(&dir)
+    matches!(below_run_media(&parts(&dir)), Some(1 | 2)) && is_mount(&dir) != Some(false)
 }
 
 /// `/run/media/<user>`, whose folders are disks and not projects. `/run/media/<disk>` is a disk.
 pub fn holds_disks(dir: &Path) -> bool {
     let dir = real(dir);
-    below_run_media(&parts(&dir)) == Some(1) && !is_mount(&dir)
+    below_run_media(&parts(&dir)) == Some(1) && is_mount(&dir) != Some(true)
 }
 
 /// One of the system's folders, or in one of those that belong to it whole.
@@ -363,12 +368,14 @@ mod tests {
             assert_eq!(below_run_media(&parts(Path::new(dir))), below, "{dir}");
         }
         let t = tempfile::tempdir().unwrap();
-        assert!(!is_mount(&t.path().join("none")) && !is_disk(t.path()) && !holds_disks(t.path()));
+        assert!(is_mount(&t.path().join("none")) == Some(false) && !is_disk(t.path()) && !holds_disks(t.path()));
         #[cfg(unix)]
         {
             std::fs::create_dir(t.path().join("shop")).unwrap();
-            assert!(!is_mount(&t.path().join("shop")));
-            assert!(is_mount(Path::new("/dev")));
+            assert_eq!(is_mount(&t.path().join("shop")), Some(false));
+            assert_eq!(is_mount(Path::new("/dev")), Some(true));
+            std::fs::write(t.path().join("file"), "").unwrap();
+            assert_eq!(is_mount(&t.path().join("file").join("x")), None, "what can't be read is not known");
             assert!(holds_disks(Path::new("/run/media/envkit-none")));
             assert!(!holds_disks(Path::new("/run/media/envkit-none/Backup")));
         }
