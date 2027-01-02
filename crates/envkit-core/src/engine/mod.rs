@@ -14351,7 +14351,7 @@ impl Engine {
         let php = self.php_cli(site.php.as_deref()).ok().and_then(|(p, _)| p.parent().map(Path::to_path_buf));
         let note = self.missing_php_note(&site);
         let path = std::env::join_paths(node.into_iter().chain(tool.bin_dir).chain(php).chain(rest)).map_err(|e| e.to_string())?;
-        self.script_runs.start(&site.name, script, &command, note.as_deref(), &site.root, &path, &command_env::vars(&site))
+        self.script_runs.start(&site.name, script, &command, note.as_deref(), &site.root, &path, &command_env::vars(&site), crate::sharing::share_vite::publics(&site))
     }
 
     /// siteTerminalContext: the site's Node, PHP (its pin), Composer on PATH (plus `extra`), the

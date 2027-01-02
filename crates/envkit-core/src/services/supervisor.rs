@@ -1361,6 +1361,7 @@ impl Worker {
     /// ended right away instead of waiting out the timeout.
     async fn stop(&self, mut r: Running) {
         self.set(State::Stopping, Some(r.pid), r.spec.ports.clone(), None);
+        let hot = self.hot_files(&r).await;
         let sent = was_sent(&send_signal(&*self.platform, &r.spec, r.pid, r.spec.stop_signal).await, &r.spec);
         let within = match self.stop_ms.load(Ordering::SeqCst) {
             0 => r.spec.stop_timeout,
@@ -1386,15 +1387,32 @@ impl Worker {
         while Instant::now() < until && r.spec.ports.iter().any(|p| matches!(self.platform.port_state(*p), PortState::InUse { .. })) {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        self.remove_hot_files(hot).await;
         // Before the state change: the status that change returns (the Stop's answer) carries it.
         self.status.guard().graceful_stop = Some(graceful);
         self.set(State::Stopped, None, vec![], reason);
     }
 
     async fn kill_now(&self, mut r: Running) {
+        let hot = self.hot_files(&r).await;
         let _ = self.platform.signal_group(r.pid, Signal::Kill);
         let _ = r.child.wait().await;
         let _ = std::fs::remove_file(&r.spec.pid_file);
+        self.remove_hot_files(hot).await;
+    }
+
+    /// The `public/hot` a dev server about to be stopped wrote (vite_hot.rs).
+    async fn hot_files(&self, r: &Running) -> Vec<crate::services::vite_hot::HotFile> {
+        let Some(root) = r.spec.cwd.as_ref().filter(|_| r.spec.ready_wait == crate::settings::manifest::ReadyWait::DevServer) else { return vec![] };
+        let (platform, pid, publics) = (self.platform.clone(), r.pid, [root.join("public")]);
+        tokio::task::spawn_blocking(move || crate::services::vite_hot::written_by(&*platform, pid, &publics)).await.unwrap_or_default()
+    }
+
+    async fn remove_hot_files(&self, hot: Vec<crate::services::vite_hot::HotFile>) {
+        if !hot.is_empty() {
+            let platform = self.platform.clone();
+            let _ = tokio::task::spawn_blocking(move || crate::services::vite_hot::remove_left(&*platform, &hot)).await;
+        }
     }
 }
 

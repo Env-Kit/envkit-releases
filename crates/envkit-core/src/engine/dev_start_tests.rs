@@ -273,3 +273,19 @@ async fn a_hyde_preview_that_follows_its_php_is_not_waited_for() {
     assert!(gone(&e, pid).await, "it started again");
     e.supervisor.remove("site-app").await.unwrap();
 }
+
+/// #431, for the dev server EnvKit keeps running: `public/hot` goes with the Vite that wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_dev_server_leaves_no_hot_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = engine(tmp.path());
+    let port = port();
+    let answer = save_now(e.clone(), port, ready(port)).await.unwrap();
+    assert_eq!(answer["devServer"]["state"], "running", "{answer}");
+    let public = tmp.path().join("projects").join("app").join("public");
+    std::fs::create_dir_all(&public).unwrap();
+    std::fs::write(public.join("hot"), format!("http://127.0.0.1:{port}")).unwrap();
+    let stopped = e.stop_dev_server("app").await.unwrap();
+    assert_eq!(stopped["state"], "stopped");
+    assert!(!public.join("hot").exists());
+}

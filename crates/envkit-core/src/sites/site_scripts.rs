@@ -266,6 +266,10 @@ struct Run {
     output: String,
     pid: Option<u32>,
     stop_requested: bool,
+    /// Where a Vite of this run keeps its `hot` file.
+    publics: Vec<PathBuf>,
+    /// What a Stop found there, for when the run has ended.
+    hot: Vec<crate::services::vite_hot::HotFile>,
 }
 
 impl Run {
@@ -304,15 +308,16 @@ pub struct ScriptRuns {
 
 impl ScriptRuns {
     /// `note`: a line for the user above the output. `env`: the site's variables (`command_env`).
+    /// `publics`: the site's `public` folders (see vite_hot.rs).
     #[allow(clippy::too_many_arguments)]
-    pub fn start(&self, site: &str, script: &str, command: &str, note: Option<&str>, cwd: &Path, path: &std::ffi::OsStr, env: &crate::sites::command_env::Vars) -> Result<Value, String> {
+    pub fn start(&self, site: &str, script: &str, command: &str, note: Option<&str>, cwd: &Path, path: &std::ffi::OsStr, env: &crate::sites::command_env::Vars, publics: Vec<PathBuf>) -> Result<Value, String> {
         let key = (site.to_string(), script.to_string());
         let mut runs = self.runs.lock().map_err(|e| e.to_string())?;
         if runs.get(&key).is_some_and(|r| r.info["state"] == "running") {
             return Err(format!("\"{script}\" is already running."));
         }
         let info = json!({ "site": site, "script": script, "command": command, "state": "running", "exitCode": null, "startedAt": now_ms(), "endedAt": null });
-        let mut run = Run { info, output: format!("{}$ {command}\n", note.map(|n| format!("[EnvKit] {n}\n")).unwrap_or_default()), pid: None, stop_requested: false };
+        let mut run = Run { info, output: format!("{}$ {command}\n", note.map(|n| format!("[EnvKit] {n}\n")).unwrap_or_default()), pid: None, stop_requested: false, publics, hot: vec![] };
         let (program, args) = crate::base::process::shell_program(command);
         let mut cmd = crate::base::process::command(program);
         crate::base::process::set_args(&mut cmd, &args);
@@ -366,6 +371,11 @@ impl ScriptRuns {
             for r in readers {
                 let _ = r.await;
             }
+            // Before the run counts as stopped: a new one may start right after.
+            let hot = runs.lock().ok().as_mut().and_then(|r| r.get_mut(&key)).map(|r| std::mem::take(&mut r.hot)).unwrap_or_default();
+            if !hot.is_empty() {
+                let _ = tokio::task::spawn_blocking(move || crate::services::vite_hot::remove_left(&*envkit_platform::shared(), &hot)).await;
+            }
             if let Some(run) = runs.lock().ok().as_mut().and_then(|r| r.get_mut(&key)) {
                 match status {
                     Ok(s) => run.finish(if s.success() { "exited" } else { "failed" }, s.code()),
@@ -382,15 +392,23 @@ impl ScriptRuns {
     /// Stops a running script's tree: SIGTERM so watchers clean up, SIGKILL 3 s later
     /// (Windows ends the job at once). False when it isn't running.
     pub fn stop(&self, site: &str, script: &str) -> bool {
-        let pid = {
+        let key = (site.to_string(), script.to_string());
+        let (pid, publics) = {
             let Ok(mut runs) = self.runs.lock() else { return false };
-            let Some(run) = runs.get_mut(&(site.to_string(), script.to_string())).filter(|r| r.info["state"] == "running") else { return false };
+            let Some(run) = runs.get_mut(&key).filter(|r| r.info["state"] == "running") else { return false };
             run.stop_requested = true;
-            run.pid
+            (run.pid, run.publics.clone())
         };
         if let Some(pid) = pid {
             // The instance that adopted it: only that one knows the run's job (Windows).
             let platform = envkit_platform::shared();
+            let hot = crate::services::vite_hot::written_by(&*platform, pid, &publics);
+            // A second Stop finds the port closed: what the first one saw stays.
+            if !hot.is_empty() {
+                if let Some(run) = self.runs.lock().ok().as_mut().and_then(|r| r.get_mut(&key)).filter(|r| r.pid == Some(pid)) {
+                    run.hot = hot;
+                }
+            }
             if cfg!(windows) || platform.signal_group(pid, envkit_platform::Signal::Term).is_err() {
                 let _ = platform.signal_group(pid, envkit_platform::Signal::Kill);
             } else {
@@ -560,9 +578,33 @@ mod tests {
         assert_eq!(plain_output("x\r"), "x");
     }
 
+    /// #431: Windows ends the run at once, so Vite never deletes its `public/hot`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stopped_vite_leaves_no_hot_file() {
+        let d = tempfile::tempdir().unwrap();
+        let public = d.path().join("public");
+        std::fs::create_dir_all(&public).unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let exe = crate::base::process::shell_word(&std::env::current_exe().unwrap());
+        let vite = format!("{exe} {}", crate::services::supervisor::fake::args(&format!("slow:{port}:0")).join(" "));
+        let runs = ScriptRuns::default();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        runs.start("shop", "dev", &vite, None, d.path(), &path, &Default::default(), vec![public.clone()]).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(std::time::Instant::now() < end, "it never listened: {}", runs.output("shop", "dev"));
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        std::fs::write(public.join("hot"), format!("http://127.0.0.1:{port}")).unwrap();
+        assert!(runs.stop("shop", "dev"));
+        assert!(runs.wait_for_exit("shop", "dev", std::time::Duration::from_secs(20)).await);
+        assert_eq!(runs.list("shop")[0]["state"], "stopped");
+        assert!(!public.join("hot").exists(), "the pages would load their styles from a Vite that is gone");
+    }
+
     #[test]
     fn output_buffer_drops_from_a_line_start() {
-        let mut run = Run { info: json!({ "state": "running" }), output: String::new(), pid: None, stop_requested: false };
+        let mut run = Run { info: json!({ "state": "running" }), output: String::new(), pid: None, stop_requested: false, publics: vec![], hot: vec![] };
         for i in 0..40_000 {
             run.append(&format!("line {i}\n"));
         }
